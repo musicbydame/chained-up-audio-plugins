@@ -1,0 +1,151 @@
+#include "TranzitProcessor.h"
+#include "TranzitEditor.h"
+
+using namespace tranzit;
+
+namespace {
+
+juce::NormalisableRange<float> logRange(float lo, float hi) {
+    return { lo, hi,
+             [](float s, float e, float t) { return s * std::pow(e / s, t); },
+             [](float s, float e, float v) { return std::log(v / s) / std::log(e / s); },
+             [](float s, float e, float v) { return juce::jlimit(s, e, v); } };
+}
+
+using Attr = juce::AudioParameterFloatAttributes;
+
+std::unique_ptr<juce::AudioParameterFloat> floatParam(const char* id, const juce::String& name, juce::NormalisableRange<float> range,
+                                                      float def, const juce::String& unit, int decimals) {
+    return std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { id, 1 }, name, range, def,
+        Attr().withLabel(unit).withStringFromValueFunction([unit, decimals](float v, int) {
+            if (std::abs(v) < 0.5f * std::pow(10.0f, (float) -decimals)) v = 0.0f;
+            return juce::String(v, decimals) + (unit.isNotEmpty() ? " " + unit : juce::String());
+        }));
+}
+
+std::unique_ptr<juce::AudioParameterFloat> hzParam(const char* id, const juce::String& name, float def) {
+    return std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { id, 1 }, name, logRange(20.0f, 640.0f), def,
+        Attr().withLabel("Hz")
+            .withStringFromValueFunction([](float v, int) { return juce::String(juce::roundToInt(v)) + " Hz"; })
+            .withValueFromStringFunction([](const juce::String& t) { return t.getFloatValue(); }));
+}
+
+} // namespace
+
+juce::AudioProcessorValueTreeState::ParameterLayout TranzitAudioProcessor::createLayout() {
+    juce::AudioProcessorValueTreeState::ParameterLayout l;
+    l.add(floatParam(TzIds::depth, "Depth", { 0.0f, 24.0f, 0.1f }, 12.0f, "dB", 1));
+    l.add(floatParam(TzIds::threshold, "Threshold", { -60.0f, 0.0f, 0.1f }, -18.0f, "dB", 1));
+    l.add(floatParam(TzIds::range, "Range", { 1.0f, 48.0f, 0.1f }, 18.0f, "dB", 1));
+    l.add(floatParam(TzIds::precision, "Precision", { 0.0f, 100.0f, 0.1f }, 50.0f, "%", 0));
+    l.add(hzParam(TzIds::focusLo, "Focus Low", 30.0f));
+    l.add(hzParam(TzIds::focusHi, "Focus High", 250.0f));
+    l.add(floatParam(TzIds::attack, "Attack", logRange(0.1f, 30.0f), 1.0f, "ms", 1));
+    l.add(floatParam(TzIds::hold, "Hold", { 0.0f, 200.0f, 0.1f }, 15.0f, "ms", 0));
+    l.add(floatParam(TzIds::release, "Release", logRange(10.0f, 1000.0f), 90.0f, "ms", 0));
+    l.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { TzIds::lookahead, 1 }, "Lookahead", juce::StringArray { "Off", "2 ms", "5 ms", "10 ms", "20 ms" }, 3,
+        juce::AudioParameterChoiceAttributes().withAutomatable(false)));
+    l.add(floatParam(TzIds::mix, "Mix", { 0.0f, 100.0f, 0.1f }, 100.0f, "%", 0));
+    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::delta, 1 }, "Delta", false));
+    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::listen, 1 }, "Listen to Sidechain", false));
+    l.add(floatParam(TzIds::output, "Output", { -12.0f, 12.0f, 0.1f }, 0.0f, "dB", 1));
+    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::bypass, 1 }, "Bypass", false));
+    return l;
+}
+
+TranzitAudioProcessor::TranzitAudioProcessor()
+    : AudioProcessor(BusesProperties()
+                         .withInput("Input", juce::AudioChannelSet::stereo(), true)
+                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)
+                         .withInput("Sidechain", juce::AudioChannelSet::stereo(), true)),
+      apvts(*this, nullptr, "Tranzit", createLayout()) {
+    auto get = [this](const char* id) { return apvts.getRawParameterValue(id); };
+    depth = get(TzIds::depth); threshold = get(TzIds::threshold); range = get(TzIds::range);
+    precision = get(TzIds::precision); focusLo = get(TzIds::focusLo); focusHi = get(TzIds::focusHi);
+    attack = get(TzIds::attack); hold = get(TzIds::hold); release = get(TzIds::release);
+    lookahead = get(TzIds::lookahead); mix = get(TzIds::mix); delta = get(TzIds::delta);
+    listen = get(TzIds::listen); output = get(TzIds::output); bypass = get(TzIds::bypass);
+    bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(TzIds::bypass));
+}
+
+bool TranzitAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+    const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
+    if (in != out) return false;
+    if (in != juce::AudioChannelSet::mono() && in != juce::AudioChannelSet::stereo()) return false;
+    if (layouts.inputBuses.size() > 1) {
+        const auto sc = layouts.getChannelSet(true, 1);
+        if (!sc.isDisabled() && sc != juce::AudioChannelSet::mono() && sc != juce::AudioChannelSet::stereo()) return false;
+    }
+    return true;
+}
+
+DuckerParams TranzitAudioProcessor::readParams(bool bypassed) const {
+    DuckerParams p;
+    p.depthDb = depth->load();
+    p.thresholdDb = threshold->load();
+    p.rangeDb = range->load();
+    p.precision = precision->load() / 100.0f;
+    p.focusLoHz = focusLo->load();
+    p.focusHiHz = focusHi->load();
+    p.attackMs = attack->load();
+    p.holdMs = hold->load();
+    p.releaseMs = release->load();
+    p.lookaheadMs = kLookaheads[juce::jlimit(0, 4, juce::roundToInt(lookahead->load()))];
+    // Bypass keeps the latency: mix 0 is the delayed dry signal, bit for bit.
+    p.mix = bypassed ? 0.0f : mix->load() / 100.0f;
+    p.delta = !bypassed && delta->load() > 0.5f;
+    p.listenSc = !bypassed && listen->load() > 0.5f;
+    p.outputDb = bypassed ? 0.0f : output->load();
+    return p;
+}
+
+void TranzitAudioProcessor::prepareToPlay(double sampleRate, int) {
+    sampleRateForUi = sampleRate;
+    ducker.setParams(readParams(bypass->load() > 0.5f));
+    ducker.prepare(sampleRate, juce::jlimit(1, 2, getMainBusNumInputChannels()));
+    reportedLatency = ducker.latencySamples();
+    setLatencySamples(reportedLatency);
+}
+
+void TranzitAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypass) {
+    juce::ScopedNoDenormals noDenormals;
+    auto main = getBusBuffer(buffer, true, 0);
+    const int numCh = juce::jmin(2, main.getNumChannels());
+    const int n = buffer.getNumSamples();
+
+    const float* sc[2] = { nullptr, nullptr };
+    int numSc = 0;
+    if (getBusCount(true) > 1 && getBus(true, 1)->isEnabled()) {
+        auto scBuf = getBusBuffer(buffer, true, 1);
+        numSc = juce::jmin(2, scBuf.getNumChannels());
+        for (int c = 0; c < numSc; ++c) sc[c] = scBuf.getReadPointer(c);
+    }
+    scConnected.store(numSc > 0, std::memory_order_relaxed);
+
+    ducker.setParams(readParams(forceBypass || bypass->load() > 0.5f));
+    ducker.process(main.getArrayOfWritePointers(), numCh, numSc > 0 ? sc : nullptr, numSc, n);
+
+    if (ducker.latencySamples() != reportedLatency) {
+        reportedLatency = ducker.latencySamples();
+        setLatencySamples(reportedLatency);
+    }
+}
+
+void TranzitAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, false); }
+void TranzitAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, true); }
+
+void TranzitAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
+    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, destData);
+}
+
+void TranzitAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
+    if (auto xml = getXmlFromBinary(data, sizeInBytes))
+        if (xml->hasTagName(apvts.state.getType())) apvts.replaceState(juce::ValueTree::fromXml(*xml));
+}
+
+juce::AudioProcessorEditor* TranzitAudioProcessor::createEditor() { return new TranzitEditor(*this); }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new TranzitAudioProcessor(); }

@@ -1,0 +1,255 @@
+#include "Ducker.h"
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstring>
+
+namespace tranzit {
+
+namespace {
+constexpr double kLowestHz = 20.0;
+inline double dbToGain(double db) { return std::pow(10.0, db / 20.0); }
+inline double gainToDb(double g) { return 20.0 * std::log10(std::max(g, 1e-9)); }
+
+inline void finish(double g, double k, double& a1, double& a2, double& a3) {
+    a1 = 1.0 / (1.0 + g * (g + k));
+    a2 = g * a1;
+    a3 = g * a2;
+}
+
+// One TPT state-variable step. Returns v1 (band) and updates the two integrator states.
+inline double svfBand(double x, double a1, double a2, double a3, double& ic1, double& ic2) {
+    const double v3 = x - ic2;
+    const double v1 = a1 * ic1 + a2 * v3;
+    const double v2 = ic2 + a2 * ic1 + a3 * v3;
+    ic1 = 2.0 * v1 - ic1;
+    ic2 = 2.0 * v2 - ic2;
+    return v1;
+}
+} // namespace
+
+double Ducker::bandHz(int i) { return kLowestHz * std::pow(2.0, i / 3.0); }
+
+int Ducker::lookaheadSamples(float ms, double fs) {
+    return (int) std::lround(std::clamp((double) ms, 0.0, (double) kMaxLookaheadMs) * 0.001 * fs);
+}
+
+void Ducker::designBell(Svf& s, double hz, double q, double gainDb, double fs) {
+    const double A = std::pow(10.0, gainDb / 40.0);
+    const double g = std::tan(M_PI * std::min(hz, 0.49 * fs) / fs);
+    s.k = 1.0 / (q * A);
+    s.m1 = s.k * (A * A - 1.0);
+    finish(g, s.k, s.a1, s.a2, s.a3);
+}
+
+void Ducker::designBandpass(Svf& s, double hz, double q, double fs) {
+    const double g = std::tan(M_PI * std::min(hz, 0.49 * fs) / fs);
+    s.k = 1.0 / q;
+    s.m1 = 0.0;
+    finish(g, s.k, s.a1, s.a2, s.a3);
+}
+
+double Ducker::focusWeight(double hz, double lo, double hi) {
+    if (hi < lo) std::swap(lo, hi);
+    const double fade = 0.5; // octaves
+    double w = 1.0;
+    const double below = std::log2(lo / hz), above = std::log2(hz / hi);
+    if (below > 0.0) w = below >= fade ? 0.0 : 0.5 * (1.0 + std::cos(M_PI * below / fade));
+    if (above > 0.0) w = std::min(w, above >= fade ? 0.0 : 0.5 * (1.0 + std::cos(M_PI * above / fade)));
+    return w;
+}
+
+double Ducker::amountFor(double levelDb, double thresholdDb, double rangeDb) {
+    const double r = std::max(1.0, rangeDb);
+    const double x = std::clamp((levelDb - (thresholdDb - r)) / r, 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
+
+// Overlap compensation: neighbouring bells overlap, so a uniform request of X dB per band
+// sums to more than X. Measured at the middle band with every band at -6 dB.
+double Ducker::overlapComp(double fs) {
+    const double t = std::tan(M_PI * bandHz(kBands / 2) / fs);
+    double sum = 0.0;
+    for (int j = 0; j < kBands; ++j) sum += bellDb(bandHz(j), -6.0, t, fs);
+    return sum / -6.0;
+}
+
+double Ducker::bellDb(double hz, double gainDb, double t, double fs) {
+    Svf s;
+    designBell(s, hz, kBellQ, gainDb, fs);
+    const double g = s.a2 / s.a1, W = t / g, W2 = W * W;
+    const std::complex<double> den(1.0 - W2, s.k * W), num(1.0 - W2, (s.k + s.m1) * W);
+    return gainToDb(std::abs(num) / std::abs(den));
+}
+
+double Ducker::responseDb(const float* cutDb, double freqHz, double fs) {
+    if (freqHz <= 0.0 || freqHz >= 0.5 * fs) return 0.0;
+    const double comp = overlapComp(fs), t = std::tan(M_PI * freqHz / fs);
+    double db = 0.0;
+    for (int j = 0; j < kBands; ++j)
+        if (cutDb[j] != 0.0f) db += bellDb(bandHz(j), cutDb[j] / comp, t, fs);
+    return db;
+}
+
+void Ducker::prepare(double sampleRate, int numChannels) {
+    fs_ = sampleRate;
+    numCh_ = std::clamp(numChannels, 1, kMaxChannels);
+    for (int i = 0; i < kBands; ++i) {
+        designBandpass(det_[i], bandHz(i), kDetectQ, fs_);
+        // detector release: long enough to bridge the gaps of a rectified sine at this band
+        const double tau = std::max(1.5 / bandHz(i), 0.004);
+        envRel_[i] = std::exp(-(double) kControlInterval / (fs_ * tau));
+    }
+    comp_ = overlapComp(fs_);
+    const int maxDelay = lookaheadSamples(kMaxLookaheadMs, fs_);
+    for (auto& r : ring_) r.assign((size_t) maxDelay + 1, 0.0f);
+    aSmooth_ = std::exp(-(double) kControlInterval / (fs_ * 0.02));
+    reset();
+}
+
+void Ducker::reset() {
+    std::memset(scIc1_, 0, sizeof(scIc1_)); std::memset(scIc2_, 0, sizeof(scIc2_));
+    std::memset(mnIc1_, 0, sizeof(mnIc1_)); std::memset(mnIc2_, 0, sizeof(mnIc2_));
+    std::memset(ic1_, 0, sizeof(ic1_)); std::memset(ic2_, 0, sizeof(ic2_));
+    for (int i = 0; i < kBands; ++i) {
+        scPeak_[i] = mnPeak_[i] = scEnv_[i] = mnEnv_[i] = amount_[i] = holdLeft_[i] = cutDb_[i] = 0.0;
+        designBell(cut_[i], bandHz(i), kBellQ, 0.0, fs_);
+        ui_[i].cut.store(0.0f); ui_[i].kick.store(-120.0f); ui_[i].bass.store(-120.0f);
+    }
+    for (auto& r : ring_) std::fill(r.begin(), r.end(), 0.0f);
+    ringPos_ = 0;
+    delay_ = lookaheadSamples(target_.lookaheadMs, fs_);
+    mix_ = std::clamp((double) target_.mix, 0.0, 1.0);
+    out_ = dbToGain(target_.outputDb);
+    ctrl_ = 0;
+    scSeen_ = false;
+    scQuiet_ = 0;
+    scActive_.store(false);
+}
+
+void Ducker::controlTick() {
+    const DuckerParams& p = target_;
+    const double dt = kControlInterval / fs_;
+    const double aAtt = std::exp(-dt / std::max(0.0001, p.attackMs * 0.001));
+    const double aRel = std::exp(-dt / std::max(0.001, p.releaseMs * 0.001));
+    const double holdS = std::max(0.0, p.holdMs * 0.001);
+    const double depth = std::clamp((double) p.depthDb, 0.0, 24.0);
+
+    delay_ = lookaheadSamples(p.lookaheadMs, fs_);
+
+    for (int i = 0; i < kBands; ++i) {
+        scEnv_[i] = std::max(scPeak_[i], scEnv_[i] * envRel_[i]);
+        mnEnv_[i] = std::max(mnPeak_[i], mnEnv_[i] * envRel_[i]);
+        scPeak_[i] = mnPeak_[i] = 0.0;
+        if (scEnv_[i] < 1e-9) scEnv_[i] = 0.0;
+        if (mnEnv_[i] < 1e-9) mnEnv_[i] = 0.0;
+    }
+    double loudest = -240.0;
+    for (int i = 0; i < kBands; ++i)
+        if (scEnv_[i] > 0.0 && focusWeight(bandHz(i), p.focusLoHz, p.focusHiHz) > 0.0) loudest = std::max(loudest, gainToDb(scEnv_[i]));
+    const double precision = std::clamp((double) p.precision, 0.0, 1.0);
+
+    for (int i = 0; i < kBands; ++i) {
+        const double kickDb = gainToDb(scEnv_[i]);
+        const double effDb = kickDb - precision * std::max(0.0, loudest - kickDb);
+        const double want = scEnv_[i] > 0.0
+                                ? amountFor(effDb, p.thresholdDb, p.rangeDb) * focusWeight(bandHz(i), p.focusLoHz, p.focusHiHz)
+                                : 0.0;
+        double& a = amount_[i];
+        if (want >= a) {
+            a = want + (a - want) * aAtt;
+            holdLeft_[i] = holdS;
+        } else if (holdLeft_[i] > 0.0) {
+            holdLeft_[i] -= dt;
+        } else {
+            a = want + (a - want) * aRel;
+        }
+        if (want == 0.0 && depth * a < 0.005) a = 0.0; // under 0.005 dB: snap to an exact bypass
+
+        const double cut = -depth * a;
+        if (cut != cutDb_[i]) {
+            cutDb_[i] = cut;
+            designBell(cut_[i], bandHz(i), kBellQ, cut / comp_, fs_);
+        }
+        ui_[i].cut.store((float) cut, std::memory_order_relaxed);
+        ui_[i].kick.store((float) kickDb, std::memory_order_relaxed);
+        ui_[i].bass.store((float) gainToDb(mnEnv_[i]), std::memory_order_relaxed);
+    }
+
+    const double mixT = std::clamp((double) p.mix, 0.0, 1.0), outT = dbToGain(p.outputDb);
+    mix_ = mixT + (mix_ - mixT) * aSmooth_;
+    out_ = outT + (out_ - outT) * aSmooth_;
+    if (std::fabs(mix_ - mixT) < 1e-6) mix_ = mixT;
+    if (std::fabs(out_ - outT) < 1e-7) out_ = outT;
+}
+
+void Ducker::process(float* const* io, int numChannels, const float* const* sc, int numSc, int numSamples) {
+    const int C = std::min(numChannels, numCh_);
+    const int S = sc ? std::min(numSc, kMaxChannels) : 0;
+    const int ringSize = (int) ring_[0].size();
+    const bool delta = target_.delta, listen = target_.listenSc;
+
+    int done = 0;
+    while (done < numSamples) {
+        if (ctrl_ == 0) controlTick();
+        const int n = std::min(numSamples - done, kControlInterval - ctrl_);
+
+        // ---- detection: sidechain bands (drive the cuts) and main bands (display only)
+        bool scNonZero = false;
+        for (int c = 0; c < S; ++c) {
+            const float* x = sc[c] + done;
+            for (int i = 0; i < n; ++i) if (x[i] != 0.0f) { scNonZero = true; break; }
+            for (int b = 0; b < kBands; ++b) {
+                const Svf& d = det_[b];
+                double ic1 = scIc1_[c][b], ic2 = scIc2_[c][b], pk = scPeak_[b];
+                for (int i = 0; i < n; ++i)
+                    pk = std::max(pk, std::fabs(d.k * svfBand(x[i], d.a1, d.a2, d.a3, ic1, ic2)));
+                scIc1_[c][b] = ic1; scIc2_[c][b] = ic2; scPeak_[b] = pk;
+            }
+        }
+        for (int c = 0; c < C; ++c) {
+            const float* x = io[c] + done;
+            for (int b = 0; b < kBands; ++b) {
+                const Svf& d = det_[b];
+                double ic1 = mnIc1_[c][b], ic2 = mnIc2_[c][b], pk = mnPeak_[b];
+                for (int i = 0; i < n; ++i)
+                    pk = std::max(pk, std::fabs(d.k * svfBand(x[i], d.a1, d.a2, d.a3, ic1, ic2)));
+                mnIc1_[c][b] = ic1; mnIc2_[c][b] = ic2; mnPeak_[b] = pk;
+            }
+        }
+        if (scNonZero) { scSeen_ = true; scQuiet_ = 0; }
+        else if (scSeen_ && (scQuiet_ += n) > (int) (2.0 * fs_)) scSeen_ = false;
+        scActive_.store(scSeen_, std::memory_order_relaxed);
+
+        // ---- lookahead delay, cuts, mix
+        const double mix = mix_, out = out_;
+        for (int c = 0; c < C; ++c) {
+            float* x = io[c] + done;
+            float* ring = ring_[c].data();
+            int pos = ringPos_;
+            for (int i = 0; i < n; ++i) {
+                ring[pos] = x[i];
+                int rd = pos - delay_;
+                if (rd < 0) rd += ringSize;
+                const double dry = ring[rd];
+                if (++pos == ringSize) pos = 0;
+
+                double v = dry;
+                for (int b = 0; b < kBands; ++b) {
+                    const Svf& s = cut_[b];
+                    v += s.m1 * svfBand(v, s.a1, s.a2, s.a3, ic1_[c][b], ic2_[c][b]);
+                }
+                double y = delta ? dry - v : dry + mix * (v - dry);
+                if (listen) y = S > 0 ? sc[std::min(c, S - 1)][done + i] : 0.0;
+                x[i] = (float) (y * out);
+            }
+        }
+        ringPos_ = (ringPos_ + n) % ringSize;
+
+        done += n;
+        ctrl_ = (ctrl_ + n) % kControlInterval;
+    }
+}
+
+} // namespace tranzit

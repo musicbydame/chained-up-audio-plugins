@@ -1,0 +1,108 @@
+#pragma once
+// TRANZIT's ducker: cuts the bass only at the frequencies where the kick has energy, only
+// while it has it.
+//
+// Signal path (per channel, stereo-linked):
+//
+//   main ──► lookahead delay ──► 16 dynamic bell cuts (1/3 octave, 20..640 Hz) ──► mix/delta ──► out
+//   sidechain (kick) ──► 16 band-pass detectors ──► threshold/range ──► attack/hold/release ─┘
+//
+// The cuts are TPT bells, the same filters UMBRA's EQ uses. A bell at 0 dB is an exact
+// identity, so while the kick is silent the output is bit-identical to the (delayed) input:
+// no crossover, no phase shift, no latency beyond the lookahead you choose.
+
+#include <atomic>
+#include <vector>
+
+namespace tranzit {
+
+struct DuckerParams {
+    float depthDb     = 12.0f;  // deepest cut, 0..24 dB
+    float thresholdDb = -18.0f; // kick band level that gives the full depth
+    float rangeDb     = 18.0f;  // ducking starts this far below the threshold, 1..48 dB
+    float precision   = 0.5f;   // 0..1: how strictly the cut follows the kick's own spectrum.
+                                // Each band's kick level is pushed down by this fraction of its
+                                // distance from the kick's loudest band, so filter leakage and
+                                // weak kick harmonics stop pulling the bass down.
+    float focusLoHz   = 30.0f;  // ducking fades out below / above these, over half an octave
+    float focusHiHz   = 250.0f;
+    float attackMs    = 1.0f;
+    float holdMs      = 15.0f;
+    float releaseMs   = 90.0f;
+    float lookaheadMs = 10.0f;  // changes the latency; the host must be told
+    float mix         = 1.0f;   // 0..1
+    bool  delta       = false;  // output only what is removed
+    bool  listenSc    = false;  // output the sidechain (to check routing)
+    float outputDb    = 0.0f;
+};
+
+class Ducker {
+public:
+    static constexpr int kBands = 16, kMaxChannels = 2, kControlInterval = 16;
+    static constexpr float kMaxLookaheadMs = 20.0f;
+    static constexpr double kBellQ = 2.0, kDetectQ = 2.0;
+
+    void prepare(double sampleRate, int numChannels);
+    void reset();
+    void setParams(const DuckerParams& p) { target_ = p; }
+
+    // sc may be null / numSc 0 (no sidechain connected): the ducker then only delays.
+    void process(float* const* io, int numChannels, const float* const* sc, int numSc, int numSamples);
+
+    int latencySamples() const { return delay_; }
+    static int lookaheadSamples(float ms, double sampleRate);
+
+    // ---- UI (any thread) ----
+    static double bandHz(int i);
+    float cutDb(int i) const { return ui_[i].cut.load(std::memory_order_relaxed); }       // applied, <= 0
+    float kickDb(int i) const { return ui_[i].kick.load(std::memory_order_relaxed); }     // sidechain band level
+    float bassDb(int i) const { return ui_[i].bass.load(std::memory_order_relaxed); }     // main band level
+    bool sidechainActive() const { return scActive_.load(std::memory_order_relaxed); }
+
+    // Exact magnitude (dB) of the cut filters at freqHz for the given per-band cuts (dB, <= 0).
+    static double responseDb(const float* cutDb, double freqHz, double sampleRate);
+    // Weight of band i for a focus range (1 inside, raised-cosine fade over half an octave).
+    static double focusWeight(double hz, double loHz, double hiHz);
+    // Ducking amount 0..1 for a kick level, threshold and range.
+    static double amountFor(double levelDb, double thresholdDb, double rangeDb);
+
+private:
+    struct Svf { double a1 = 0, a2 = 0, a3 = 0, k = 1, m1 = 0; };
+    static void designBell(Svf& s, double hz, double q, double gainDb, double fs);
+    static void designBandpass(Svf& s, double hz, double q, double fs);
+    static double overlapComp(double fs);
+    static double bellDb(double hz, double gainDb, double tanW, double fs);
+
+    void controlTick();
+
+    DuckerParams target_;
+    double fs_ = 48000.0;
+    int numCh_ = 2, ctrl_ = 0;
+    double comp_ = 1.0; // overlap compensation: bell gain = cut / comp_
+
+    // detection
+    Svf det_[kBands];
+    double scIc1_[kMaxChannels][kBands] {}, scIc2_[kMaxChannels][kBands] {};
+    double mnIc1_[kMaxChannels][kBands] {}, mnIc2_[kMaxChannels][kBands] {};
+    double scPeak_[kBands] {}, mnPeak_[kBands] {};      // per-control-interval peaks
+    double scEnv_[kBands] {}, mnEnv_[kBands] {}, envRel_[kBands] {};
+    double amount_[kBands] {}, holdLeft_[kBands] {};
+    bool scSeen_ = false;
+    int scQuiet_ = 0;
+
+    // cut filters
+    Svf cut_[kBands];
+    double cutDb_[kBands] {};
+    double ic1_[kMaxChannels][kBands] {}, ic2_[kMaxChannels][kBands] {};
+
+    // lookahead + dry path
+    std::vector<float> ring_[kMaxChannels];
+    int ringPos_ = 0, delay_ = 0;
+    double mix_ = 1.0, out_ = 1.0, aSmooth_ = 0.0;
+
+    struct Ui { std::atomic<float> cut { 0.0f }, kick { -120.0f }, bass { -120.0f }; };
+    Ui ui_[kBands];
+    std::atomic<bool> scActive_ { false };
+};
+
+} // namespace tranzit

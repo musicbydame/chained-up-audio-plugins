@@ -61,6 +61,20 @@ if(UMBRA_BUILD_TESTS)
   target_link_libraries(umbra-render PRIVATE umbra_core)
 endif()
 
+# ---------------------------------------------------------------- TRANZIT core + tests
+add_library(tranzit_core STATIC tranzit/core/Ducker.cpp)
+target_include_directories(tranzit_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tranzit/core)
+set_target_properties(tranzit_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(tranzit_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(tranzit_tests tests/main.cpp tranzit/tests/test_ducker.cpp)
+  target_include_directories(tranzit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(tranzit_tests PRIVATE tranzit_core)
+  add_test(NAME tranzit_tests COMMAND tranzit_tests)
+endif()
+
 # ---------------------------------------------------------------- plug-in
 if(UMBRA_BUILD_PLUGIN)
   include(FetchContent)
@@ -127,6 +141,50 @@ if(UMBRA_BUILD_PLUGIN)
     JUCE_USE_CURL=0)
   target_link_libraries(UmbraSnapshot PRIVATE
     umbra_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+  # ---------------------------------------------------------------- TRANZIT plug-in
+  juce_add_plugin(Tranzit
+    PRODUCT_NAME "TRANZIT"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.tranzit"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Tzit
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx Dynamics
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  set(TRANZIT_UI_SOURCES tranzit/plugin/TranzitProcessor.cpp tranzit/plugin/TranzitEditor.cpp tranzit/plugin/TranzitLookAndFeel.cpp)
+  target_sources(Tranzit PRIVATE ${TRANZIT_UI_SOURCES})
+  target_include_directories(Tranzit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin)
+  target_compile_definitions(Tranzit PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Tranzit
+    PRIVATE
+      tranzit_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(TranzitSnapshot PRODUCT_NAME "tranzit-snapshot")
+  target_sources(TranzitSnapshot PRIVATE tranzit/tools/tranzit-snapshot.cpp ${TRANZIT_UI_SOURCES})
+  target_include_directories(TranzitSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin)
+  target_compile_definitions(TranzitSnapshot PRIVATE
+    JucePlugin_Name="TRANZIT"
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+  target_link_libraries(TranzitSnapshot PRIVATE
+    tranzit_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 endif()

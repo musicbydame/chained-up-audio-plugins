@@ -1,0 +1,82 @@
+#pragma once
+
+#include "Ducker.h"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+namespace TzIds {
+inline constexpr const char* depth = "depth";
+inline constexpr const char* threshold = "threshold";
+inline constexpr const char* range = "range";
+inline constexpr const char* precision = "precision";
+inline constexpr const char* focusLo = "focus_lo";
+inline constexpr const char* focusHi = "focus_hi";
+inline constexpr const char* attack = "attack";
+inline constexpr const char* hold = "hold";
+inline constexpr const char* release = "release";
+inline constexpr const char* lookahead = "lookahead";
+inline constexpr const char* mix = "mix";
+inline constexpr const char* delta = "delta";
+inline constexpr const char* listen = "listen";
+inline constexpr const char* output = "output";
+inline constexpr const char* bypass = "bypass";
+} // namespace TzIds
+
+class TranzitAudioProcessor : public juce::AudioProcessor {
+public:
+    // Lookahead choices (ms). Index is the parameter value.
+    static constexpr float kLookaheads[] = { 0.0f, 2.0f, 5.0f, 10.0f, 20.0f };
+
+    TranzitAudioProcessor();
+
+    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
+    void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void reset() override { ducker.reset(); }
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram(int) override {}
+    const juce::String getProgramName(int) override { return {}; }
+    void changeProgramName(int, const juce::String&) override {}
+
+    void getStateInformation(juce::MemoryBlock& destData) override;
+    void setStateInformation(const void* data, int sizeInBytes) override;
+
+    juce::AudioProcessorParameter* getBypassParameter() const override { return bypassParam; }
+
+    // ---- for the editor ----
+    juce::AudioProcessorValueTreeState apvts;
+    const tranzit::Ducker& engine() const { return ducker; }
+    bool sidechainConnected() const { return scConnected.load(std::memory_order_relaxed); }
+    double currentSampleRate() const { return sampleRateForUi.load(); }
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+private:
+    void run(juce::AudioBuffer<float>&, bool forceBypass);
+    tranzit::DuckerParams readParams(bool bypassed) const;
+
+    tranzit::Ducker ducker;
+    std::atomic<float>* depth = nullptr; std::atomic<float>* threshold = nullptr; std::atomic<float>* range = nullptr;
+    std::atomic<float>* precision = nullptr; std::atomic<float>* focusLo = nullptr; std::atomic<float>* focusHi = nullptr;
+    std::atomic<float>* attack = nullptr; std::atomic<float>* hold = nullptr; std::atomic<float>* release = nullptr;
+    std::atomic<float>* lookahead = nullptr; std::atomic<float>* mix = nullptr; std::atomic<float>* delta = nullptr;
+    std::atomic<float>* listen = nullptr; std::atomic<float>* output = nullptr; std::atomic<float>* bypass = nullptr;
+    juce::AudioParameterBool* bypassParam = nullptr;
+
+    int reportedLatency = -1;
+    std::atomic<bool> scConnected { false };
+    std::atomic<double> sampleRateForUi { 48000.0 };
+};
