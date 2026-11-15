@@ -53,6 +53,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout TranzitAudioProcessor::creat
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::listen, 1 }, "Listen to Sidechain", false));
     l.add(floatParam(TzIds::output, "Output", { -12.0f, 12.0f, 0.1f }, 0.0f, "dB", 1));
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::bypass, 1 }, "Bypass", false));
+    l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { TzIds::trigger, 1 }, "Trigger",
+                                                       juce::StringArray { "Audio", "Sync" }, 0));
+    l.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { TzIds::curve, 1 }, "Curve",
+        juce::StringArray { "Follow kick", "Pump", "Smooth", "Tight", "Linear", "Short", "Long", "Swell", "Gate" }, 0));
+    l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { TzIds::length, 1 }, "Length",
+                                                       juce::StringArray { "1/16", "1/8", "1/4", "1/2", "1/1" }, 2));
     return l;
 }
 
@@ -68,6 +75,7 @@ TranzitAudioProcessor::TranzitAudioProcessor()
     attack = get(TzIds::attack); hold = get(TzIds::hold); release = get(TzIds::release);
     lookahead = get(TzIds::lookahead); mix = get(TzIds::mix); delta = get(TzIds::delta);
     listen = get(TzIds::listen); output = get(TzIds::output); bypass = get(TzIds::bypass);
+    trigger = get(TzIds::trigger); curve = get(TzIds::curve); length = get(TzIds::length);
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(TzIds::bypass));
 }
 
@@ -99,6 +107,9 @@ DuckerParams TranzitAudioProcessor::readParams(bool bypassed) const {
     p.delta = !bypassed && delta->load() > 0.5f;
     p.listenSc = !bypassed && listen->load() > 0.5f;
     p.outputDb = bypassed ? 0.0f : output->load();
+    p.trigger = trigger->load() > 0.5f ? Trigger::Sync : Trigger::Audio;
+    p.curve = (Curve) juce::jlimit(0, (int) Curve::Count - 1, juce::roundToInt(curve->load()));
+    p.lengthBeats = kLengths[juce::jlimit(0, 4, juce::roundToInt(length->load()))];
     return p;
 }
 

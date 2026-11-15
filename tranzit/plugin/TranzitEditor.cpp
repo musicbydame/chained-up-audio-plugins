@@ -51,6 +51,24 @@ void TzField::resized() {
     slider.setBounds(r);
 }
 
+TzChoice::TzChoice(const String& caption, TzAPVTS& state, const char* id, const String& tip) {
+    box.addItemList(state.getParameter(id)->getAllValueStrings(), 1);
+    box.setTooltip(tip);
+    attachment = std::make_unique<TzAPVTS::ComboBoxAttachment>(state, id, box);
+    label.setText(caption, dontSendNotification);
+    label.setFont(ChainedUpLookAndFeel::caption());
+    label.setColour(Label::textColourId, Cua::dim);
+    label.setJustificationType(Justification::centredLeft);
+    addAndMakeVisible(label);
+    addAndMakeVisible(box);
+}
+
+void TzChoice::resized() {
+    auto r = getLocalBounds();
+    label.setBounds(r.removeFromLeft(70));
+    box.setBounds(r);
+}
+
 TzToggle::TzToggle(const String& text, TzAPVTS& state, const char* id, const String& tip)
     : TextButton(text), attachment(state, id, *this) {
     setClickingTogglesState(true);
@@ -90,9 +108,10 @@ void TranzitScope::add(const tranzit::ScopeFrame& f) {
         b.outMin = jmin(b.outMin, f.outMin); b.outMax = jmax(b.outMax, f.outMax);
         b.kickMin = jmin(b.kickMin, f.kickMin); b.kickMax = jmax(b.kickMax, f.kickMax);
         b.cut = jmin(b.cut, f.cutDb);
+        if (f.bassHz > 0.0f) b.hz = f.bassHz;
         return;
     }
-    const Bin fresh { f.inMin, f.inMax, f.outMin, f.outMax, f.kickMin, f.kickMax, f.cutDb, true };
+    const Bin fresh { f.inMin, f.inMax, f.outMin, f.outMax, f.kickMin, f.kickMax, f.cutDb, f.bassHz, true };
     // a column wider than a bin: repeat it so the trace stays continuous
     if (lastBin >= 0) {
         const int gap = (bin - lastBin + kBins) % kBins;
@@ -114,22 +133,33 @@ void TranzitScope::tick() {
             kickPeak = jmax(kickPeak, -b.kickMin, b.kickMax);
             bassPeak = jmax(jmax(bassPeak, -b.inMin, b.inMax), jmax(-b.outMin, b.outMax));
         }
-    auto zoom = [](float& scale, float peak) {
-        const float want = 0.9f / jmax(peak, 0.01f);
+    auto zoom = [](float& scale, float peak, float fill) {
+        const float want = fill / jmax(peak, 0.01f);
         scale = (scale <= 0.0f || want < scale) ? want : scale + (want - scale) * 0.02f; // 0 = not set yet
     };
-    zoom(kickScale, kickPeak);
-    zoom(bassScale, bassPeak);
+    zoom(kickScale, kickPeak, 0.95f);
+    zoom(bassScale, bassPeak, 0.8f); // a little smaller than the kick, so the kick reads around it
 
     if (n > 0 || !proc.engine().sidechainActive()) repaint();
 }
 
+namespace {
+// Bass colour by pitch: deep pink for low notes, light pink for higher ones (30..160 Hz, log,
+// where bass fundamentals live).
+Colour bassColour(float hz) {
+    if (hz <= 0.0f) return Colour(0xffe0457b);
+    const float t = jlimit(0.0f, 1.0f, std::log(hz / 30.0f) / std::log(160.0f / 30.0f));
+    return Colour(0xff831843).interpolatedWith(Colour(0xfff9a8d4), t);
+}
+const Colour kBassIn { 0xfffbcfe8 };
+} // namespace
+
 void TranzitScope::paint(Graphics& g) {
     const auto p = plot();
     const float gap = 10.0f;
-    const auto cutLane = p.withHeight(p.getHeight() * 0.18f);
-    const auto kickLane = Rectangle<float>(p.getX(), cutLane.getBottom() + gap, p.getWidth(), p.getHeight() * 0.30f);
-    const auto bassLane = Rectangle<float>(p.getX(), kickLane.getBottom() + gap, p.getWidth(), p.getBottom() - kickLane.getBottom() - gap);
+    const auto cutLane = p.withHeight(p.getHeight() * 0.2f);
+    const auto lane = Rectangle<float>(p.getX(), cutLane.getBottom() + gap, p.getWidth(), p.getBottom() - cutLane.getBottom() - gap);
+    const float binW = p.getWidth() / (float) kBins;
     auto xOf = [&](int i) { return p.getX() + p.getWidth() * ((float) i + 0.5f) / (float) kBins; };
 
     // ---- beat grid: a line per beat, faint 16ths, numbers underneath
@@ -147,13 +177,10 @@ void TranzitScope::paint(Graphics& g) {
             g.drawText(label, Rectangle<float>(x + 4, p.getBottom() + 6, 40, 14), Justification::centredLeft);
         }
     }
-    for (auto lane : { kickLane, bassLane }) {
-        g.setColour(Cua::gridMaj);
-        g.drawHorizontalLine(roundToInt(lane.getCentreY()), p.getX(), p.getRight());
-    }
+    g.setColour(Cua::gridMaj);
+    g.drawHorizontalLine(roundToInt(lane.getCentreY()), p.getX(), p.getRight());
     g.setColour(Cua::line);
-    for (float y : { cutLane.getBottom() + gap * 0.5f, kickLane.getBottom() + gap * 0.5f })
-        g.drawHorizontalLine(roundToInt(y), p.getX(), p.getRight());
+    g.drawHorizontalLine(roundToInt(cutLane.getBottom() + gap * 0.5f), p.getX(), p.getRight());
 
     // runs of filled bins; a run is split at the write head so new and old data never join
     auto forRuns = [&](auto&& fn) {
@@ -165,27 +192,32 @@ void TranzitScope::paint(Graphics& g) {
             if (i > start) fn(start, i);
         }
     };
-    // the waveform itself: each bin's min..max, joined into one filled shape
-    auto wave = [&](int a, int b, Rectangle<float> lane, float scale, auto lo, auto hi) {
-        const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
-        auto y = [&](float v) { return mid - half * jlimit(-1.0f, 1.0f, v * scale); };
+    const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
+    auto yv = [&](float v, float scale) { return mid - half * jlimit(-1.0f, 1.0f, v * scale); };
+    // each bin's min..max joined into one filled shape
+    auto wave = [&](int a, int b, float scale, auto lo, auto hi) {
         Path path;
-        path.startNewSubPath(xOf(a), y(hi(bins[(size_t) a])));
-        for (int i = a + 1; i < b; ++i) path.lineTo(xOf(i), y(hi(bins[(size_t) i])));
-        for (int i = b - 1; i >= a; --i) path.lineTo(xOf(i), y(lo(bins[(size_t) i])) + 0.6f);
+        path.startNewSubPath(xOf(a), yv(hi(bins[(size_t) a]), scale));
+        for (int i = a + 1; i < b; ++i) path.lineTo(xOf(i), yv(hi(bins[(size_t) i]), scale));
+        for (int i = b - 1; i >= a; --i) path.lineTo(xOf(i), yv(lo(bins[(size_t) i]), scale) + 0.6f);
         path.closeSubPath();
         return path;
     };
 
     forRuns([&](int a, int b) {
-        // kick
-        g.setColour(Cua::shade);
-        g.fillPath(wave(a, b, kickLane, kickScale, [](const Bin& x) { return x.kickMin; }, [](const Bin& x) { return x.kickMax; }));
-        // bass before (light) and after (purple) ducking
-        g.setColour(Cua::bass);
-        g.fillPath(wave(a, b, bassLane, bassScale, [](const Bin& x) { return x.inMin; }, [](const Bin& x) { return x.inMax; }));
-        g.setColour(Cua::purple);
-        g.fillPath(wave(a, b, bassLane, bassScale, [](const Bin& x) { return x.outMin; }, [](const Bin& x) { return x.outMax; }));
+        // bass before ducking: a pale pink ghost, so the dip under each kick shows as the gap
+        g.setColour(kBassIn);
+        g.fillPath(wave(a, b, bassScale, [](const Bin& x) { return x.inMin; }, [](const Bin& x) { return x.inMax; }));
+        // bass after ducking, coloured by pitch, column by column
+        for (int i = a; i < b; ++i) {
+            const auto& x = bins[(size_t) i];
+            const float y0 = yv(x.outMax, bassScale), y1 = yv(x.outMin, bassScale) + 0.6f;
+            g.setColour(bassColour(x.hz));
+            g.fillRect(Rectangle<float>(xOf(i) - binW * 0.5f, y0, binW + 0.6f, y1 - y0));
+        }
+        // the kick on top, see-through so the bass under it stays visible
+        g.setColour(Cua::purple.withAlpha(0.5f));
+        g.fillPath(wave(a, b, kickScale, [](const Bin& x) { return x.kickMin; }, [](const Bin& x) { return x.kickMax; }));
 
         // cut, hanging from the top of its lane
         Path cut, line;
@@ -219,31 +251,34 @@ void TranzitScope::paint(Graphics& g) {
         g.drawText(t, r, Justification::centred);
     };
     tag("cut", p.getX() + 6, cutLane.getBottom() - 22);
-    tag("kick", p.getX() + 6, kickLane.getY() + 4);
-    tag("bass", p.getX() + 6, bassLane.getY() + 4);
+    tag("kick + bass", p.getX() + 6, lane.getY() + 4);
     g.setFont(ChainedUpLookAndFeel::font(11.0f));
     g.setColour(Cua::shade);
     for (int db : { 0, -12, -24 })
         g.drawText(String(db), Rectangle<float>(p.getRight() + 6, cutLane.getY() + cutLane.getHeight() * (float) (-db / kCutMaxDb) - 7, 36, 14),
                    Justification::centredLeft);
     {
-        struct Item { const char* name; Colour c; } items[] = {
-            { "kick", Cua::shade }, { "bass in", Cua::bass.darker(0.1f) }, { "bass out", Cua::purple }, { "cut", Cua::shade.withAlpha(0.5f) } };
-        float x = p.getRight() - 300.0f;
         g.setFont(ChainedUpLookAndFeel::font(11.5f));
-        for (auto& it : items) {
-            g.setColour(it.c);
-            g.fillRoundedRectangle(Rectangle<float>(x, p.getY() - 19, 14, 4), 2.0f);
+        float x = p.getRight() - 392.0f;
+        auto item = [&](const String& name, auto swatch, float w) {
+            swatch(Rectangle<float>(x, p.getY() - 19, 14, 4));
             g.setColour(Cua::dim);
-            g.drawText(it.name, Rectangle<float>(x + 19, p.getY() - 26, 60, 18), Justification::centredLeft);
-            x += 76.0f;
-        }
+            g.drawText(name, Rectangle<float>(x + 19, p.getY() - 26, w, 18), Justification::centredLeft);
+            x += w + 24.0f;
+        };
+        item("kick", [&](Rectangle<float> r) { g.setColour(Cua::purple.withAlpha(0.7f)); g.fillRoundedRectangle(r, 2.0f); }, 32);
+        item("bass in", [&](Rectangle<float> r) { g.setColour(kBassIn.darker(0.15f)); g.fillRoundedRectangle(r, 2.0f); }, 48);
+        item("bass out (low to high)", [&](Rectangle<float> r) {
+            g.setGradientFill(ColourGradient(bassColour(30), r.getX(), 0, bassColour(160), r.getRight(), 0, false));
+            g.fillRoundedRectangle(r, 2.0f); }, 134);
+        item("cut", [&](Rectangle<float> r) { g.setColour(Cua::shade); g.fillRoundedRectangle(r, 2.0f); }, 24);
     }
 
-    // ---- sidechain hint
-    if (!proc.sidechainConnected() || !proc.engine().sidechainActive()) {
+    // ---- sidechain hint (Audio mode only: Sync needs no sidechain)
+    const bool audioMode = proc.apvts.getRawParameterValue(TzIds::trigger)->load() < 0.5f;
+    if (audioMode && (!proc.sidechainConnected() || !proc.engine().sidechainActive())) {
         const bool connected = proc.sidechainConnected();
-        auto box = Rectangle<float>(0, 0, 440, connected ? 46.0f : 64.0f).withCentre(kickLane.getCentre());
+        auto box = Rectangle<float>(0, 0, 460, connected ? 46.0f : 64.0f).withCentre(lane.getCentre());
         g.setColour(Colours::white.withAlpha(0.94f));
         g.fillRoundedRectangle(box, 12.0f);
         g.setColour(Cua::line);
@@ -255,7 +290,7 @@ void TranzitScope::paint(Graphics& g) {
         if (!connected) {
             g.setFont(ChainedUpLookAndFeel::font(12.0f));
             g.setColour(Cua::dim);
-            g.drawText("In Live, open the sidechain panel and choose your kick track.", box.reduced(14, 8).withTrimmedTop(24),
+            g.drawText("Choose your kick in the sidechain input, or switch trigger to Sync.", box.reduced(14, 8).withTrimmedTop(24),
                        Justification::centred);
         }
     }
@@ -272,6 +307,9 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
       attack("attack", p.apvts, TzIds::attack, "How fast the cut closes in"),
       hold("hold", p.apvts, TzIds::hold, "How long the cut stays after the kick drops"),
       release("release", p.apvts, TzIds::release, "How fast the bass comes back"),
+      trigger("trigger", p.apvts, TzIds::trigger, "Audio: duck on each kick from the sidechain input. Sync: duck on the beat from the host tempo, no sidechain needed"),
+      curve("curve", p.apvts, TzIds::curve, "Follow kick tracks the kick band by band. The others play a fixed ducking shape on each trigger"),
+      length("length", p.apvts, TzIds::length, "How long the curve lasts (a quarter is one beat). In Sync mode it also sets how often it repeats"),
       scope(p),
       bypass("bypass", p.apvts, TzIds::bypass, "Bypass, keeping the lookahead delay so timing doesn't jump"),
       delta("delta", p.apvts, TzIds::delta, "Hear only what is being removed"),
@@ -281,7 +319,7 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
       mix("mix", p.apvts, TzIds::mix, "Blend of ducked and dry"),
       output("out", p.apvts, TzIds::output, "Output gain") {
     setLookAndFeel(&lnf);
-    for (auto* c : std::initializer_list<Component*> { &depth, &threshold, &range, &precision, &attack, &hold, &release, &scope,
+    for (auto* c : std::initializer_list<Component*> { &depth, &threshold, &range, &precision, &attack, &hold, &release, &trigger, &curve, &length, &scope,
                                                        &bypass, &delta, &listen, &focusLo, &focusHi, &mix, &output })
         addAndMakeVisible(c);
 
@@ -313,10 +351,21 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
     viewLabel.setJustificationType(Justification::centredRight);
     addAndMakeVisible(viewLabel);
     setSize(kWidth, kHeight);
-    startTimerHz(4);
+    timerCallback();
+    startTimerHz(10);
 }
 
 TranzitPanel::~TranzitPanel() { setLookAndFeel(nullptr); }
+
+void TranzitPanel::timerCallback() {
+    const bool sync = proc.apvts.getRawParameterValue(TzIds::trigger)->load() > 0.5f;
+    const bool follow = !sync && juce::roundToInt(proc.apvts.getRawParameterValue(TzIds::curve)->load()) == 0;
+    // Sync needs no detection: threshold, range, precision, lookahead and listen don't apply.
+    for (Component* c : std::initializer_list<Component*> { &threshold, &range, &precision, &lookahead, &listen }) c->setEnabled(!sync);
+    for (Component* c : std::initializer_list<Component*> { &attack, &hold, &release }) c->setEnabled(follow);
+    length.setEnabled(!follow);
+    repaint(268, 16, 168, 28); // status pill
+}
 
 void TranzitPanel::paint(Graphics& g) {
     g.fillAll(Cua::bg);
@@ -337,20 +386,18 @@ void TranzitPanel::paint(Graphics& g) {
     g.setFont(ChainedUpLookAndFeel::font(12.0f));
     g.setColour(Cua::dim);
     g.drawText("kick / bass spectral ducker", Rectangle<float>(lr.getRight() + 12, 44, 170, 16), Justification::centredLeft);
-    g.setColour(Cua::faint);
-    g.setFont(ChainedUpLookAndFeel::font(11.0f));
-    g.drawText("Chained Up Audio", Rectangle<float>(0, (float) kHeight - 30, 250, 16), Justification::centred);
 
     // sidechain status pill
     const bool connected = proc.sidechainConnected(), active = connected && proc.engine().sidechainActive();
+    const bool syncMode = proc.apvts.getRawParameterValue(TzIds::trigger)->load() > 0.5f;
     const auto pill = Rectangle<float>(268, 16, 168, 28);
     g.setColour(Cua::well);
     g.fillRoundedRectangle(pill, 14.0f);
-    g.setColour(active ? Cua::ok : connected ? Cua::faint : Cua::warn);
+    g.setColour(syncMode || active ? Cua::ok : connected ? Cua::faint : Cua::warn);
     g.fillEllipse(Rectangle<float>(0, 0, 8, 8).withCentre({ pill.getX() + 16, pill.getCentreY() }));
     g.setColour(Cua::ink);
     g.setFont(ChainedUpLookAndFeel::font(12.5f));
-    g.drawText(active ? "kick detected" : connected ? "sidechain silent" : "no sidechain", pill.withTrimmedLeft(28),
+    g.drawText(syncMode ? "synced to tempo" : active ? "kick detected" : connected ? "sidechain silent" : "no sidechain", pill.withTrimmedLeft(28),
                Justification::centredLeft);
 
     // waveform card
@@ -359,15 +406,18 @@ void TranzitPanel::paint(Graphics& g) {
 }
 
 void TranzitPanel::resized() {
-    depth.setBounds(35, 84, 180, 200);
-    const int kw = 72, kh = 112;
+    depth.setBounds(55, 76, 140, 166);
+    const int kw = 72, kh = 104;
     const int xs[3] = { 16, 89, 162 };
-    threshold.setBounds(xs[0], 304, kw, kh);
-    range.setBounds(xs[1], 304, kw, kh);
-    precision.setBounds(xs[2], 304, kw, kh);
-    attack.setBounds(xs[0], 432, kw, kh);
-    hold.setBounds(xs[1], 432, kw, kh);
-    release.setBounds(xs[2], 432, kw, kh);
+    threshold.setBounds(xs[0], 252, kw, kh);
+    range.setBounds(xs[1], 252, kw, kh);
+    precision.setBounds(xs[2], 252, kw, kh);
+    trigger.setBounds(20, 368, 210, 28);
+    curve.setBounds(20, 402, 210, 28);
+    length.setBounds(20, 436, 210, 28);
+    attack.setBounds(xs[0], 476, kw, kh);
+    hold.setBounds(xs[1], 476, kw, kh);
+    release.setBounds(xs[2], 476, kw, kh);
 
     listen.setBounds(kWidth - 16 - 128, 16, 128, 28);
     lookahead.setBounds(listen.getX() - 12 - 96, 16, 96, 28);

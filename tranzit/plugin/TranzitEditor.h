@@ -25,14 +25,24 @@ struct TzField : juce::Component {
     TzAPVTS::SliderAttachment attachment;
 };
 
+// Caption on the left, drop-down on the right ("curve  [Pump ▾]").
+struct TzChoice : juce::Component {
+    TzChoice(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip);
+    void resized() override;
+    juce::ComboBox box;
+    juce::Label label;
+    std::unique_ptr<TzAPVTS::ComboBoxAttachment> attachment;
+};
+
 struct TzToggle : juce::TextButton {
     TzToggle(const juce::String& text, TzAPVTS& state, const char* id, const juce::String& tip);
     TzAPVTS::ButtonAttachment attachment;
 };
 
 // The waveform view: time runs left to right, one bar (or the chosen length) wide, locked to
-// the host's beat while it plays. Three lanes: how deep the cut is, the kick's waveform, and the
-// bass waveform before ducking (light) with the ducked bass (purple) on top.
+// the host's beat while it plays. Two lanes: how deep the cut is, and the kick (purple) with the
+// bass (pink) in one lane, so you see the bass dip under each kick. The bass is shaded by pitch:
+// darker for low notes, lighter for higher ones.
 class TranzitScope : public juce::Component {
 public:
     explicit TranzitScope(TranzitAudioProcessor&);
@@ -42,7 +52,7 @@ public:
 
 private:
     static constexpr int kBins = 2048;
-    struct Bin { float inMin = 0, inMax = 0, outMin = 0, outMax = 0, kickMin = 0, kickMax = 0, cut = 0; bool set = false; };
+    struct Bin { float inMin = 0, inMax = 0, outMin = 0, outMax = 0, kickMin = 0, kickMax = 0, cut = 0, hz = 0; bool set = false; };
 
     juce::Rectangle<float> plot() const;
     void add(const tranzit::ScopeFrame&);
@@ -68,11 +78,12 @@ public:
     void refresh() { scope.tick(); repaint(); }
 
 private:
-    void timerCallback() override { repaint(268, 16, 168, 28); } // sidechain status pill
+    void timerCallback() override; // status pill and which controls apply in the current mode
     TranzitAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 600 };
     TzKnob depth, threshold, range, precision, attack, hold, release;
+    TzChoice trigger, curve, length;
     TranzitScope scope;
     TzToggle bypass, delta, listen;
     TzField focusLo, focusHi, mix, output;

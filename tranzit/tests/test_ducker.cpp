@@ -195,3 +195,87 @@ TEST(ducker_lookahead_catches_the_kick_onset) {
     }
     CHECK_MSG(atOnset[2] < atOnset[0] - 1.0, "10 ms lookahead should cut deeper at the onset (%.2f vs %.2f dB)", atOnset[2], atOnset[0]);
 }
+
+namespace {
+// Runs mono main (+ optional sidechain) with a host transport at the given tempo.
+std::vector<float> runWithTransport(const DuckerParams& p, std::vector<float> main, const std::vector<float>* sc, double bpm) {
+    Ducker d;
+    d.setParams(p);
+    d.prepare(kFs, 1);
+    const int block = 256;
+    for (size_t pos = 0; pos < main.size(); pos += (size_t) block) {
+        const int n = (int) std::min<size_t>((size_t) block, main.size() - pos);
+        d.setTransport((double) pos / kFs * bpm / 60.0, bpm, true);
+        float* io = main.data() + pos;
+        const float* s = sc ? sc->data() + pos : nullptr;
+        d.process(&io, 1, sc ? &s : nullptr, sc ? 1 : 0, n);
+    }
+    return main;
+}
+} // namespace
+
+TEST(ducker_sync_mode_pumps_on_the_beat_without_a_sidechain) {
+    const double bpm = 120.0; // one beat = 500 ms
+    const size_t n = (size_t) (kFs * 2.0);
+    auto bass = sine(50.0, 0.3, n);
+    add(bass, sine(400.0, 0.3, n, 0.7));
+    DuckerParams p;
+    p.trigger = Trigger::Sync;
+    p.curve = Curve::Pump;
+    p.lengthBeats = 1.0f;
+    p.depthDb = 12.0f;
+    const auto y = runWithTransport(p, bass, nullptr, bpm);
+    // beat 3 starts at 1.0 s: just after it the 50 Hz is cut hard, late in the beat it is back
+    auto gainAt = [&](double f, double t0, double t1) {
+        const size_t a = (size_t) (t0 * kFs), b = (size_t) (t1 * kFs);
+        return db(amplitude(y, f, a, b) / amplitude(bass, f, a, b));
+    };
+    const double early = gainAt(50.0, 1.0, 1.04), late = gainAt(50.0, 1.40, 1.48), hi = gainAt(400.0, 1.0, 1.5);
+    NOTE("sync pump at 120 BPM: 50 Hz %.1f dB at the beat, %.1f dB late in it; 400 Hz %.2f dB", early, late, hi);
+    CHECK_MSG(early < -8.0, "the beat should duck the low end (%.1f dB)", early);
+    CHECK_MSG(late > -1.5, "the low end should be back late in the beat (%.1f dB)", late);
+    CHECK_MSG(hi > -1.5, "above the focus range (250 Hz) only the fade-out edge may touch 400 Hz (%.2f dB)", hi);
+}
+
+TEST(ducker_audio_curve_plays_its_shape_after_the_kick) {
+    // A short kick at 500 ms. "Long" holds the duck for most of a beat after the kick has gone;
+    // "Follow" lets go soon after the kick ends.
+    const double bpm = 120.0;
+    const size_t n = (size_t) kFs;
+    const auto bass = sine(50.0, 0.3, n);
+    std::vector<float> kick(n, 0.0f);
+    const auto burst = sine(50.0, 0.8, (size_t) (0.06 * kFs));
+    std::copy(burst.begin(), burst.end(), kick.begin() + (long) (0.5 * kFs));
+    auto cutAfter = [&](Curve c) {
+        DuckerParams p;
+        p.curve = c;
+        p.lengthBeats = 1.0f;
+        p.lookaheadMs = 0.0f;
+        const auto y = runWithTransport(p, bass, &kick, bpm);
+        const size_t a = (size_t) (0.78 * kFs), b = (size_t) (0.82 * kFs); // 280-320 ms after the kick
+        return db(amplitude(y, 50.0, a, b) / amplitude(bass, 50.0, a, b));
+    };
+    const double longCut = cutAfter(Curve::Long), followCut = cutAfter(Curve::Follow);
+    NOTE("300 ms after a 60 ms kick: Long %.1f dB, Follow %.1f dB", longCut, followCut);
+    CHECK_MSG(longCut < -8.0, "Long should still be ducking (%.1f dB)", longCut);
+    CHECK_MSG(followCut > -3.0, "Follow should have let go (%.1f dB)", followCut);
+}
+
+TEST(ducker_sync_mode_has_no_latency) {
+    DuckerParams p;
+    p.trigger = Trigger::Sync;
+    Ducker d;
+    d.setParams(p);
+    d.prepare(kFs, 2);
+    CHECK_MSG(d.latencySamples() == 0, "sync latency %d samples", d.latencySamples());
+}
+
+TEST(ducker_curves_start_full_and_end_at_zero) {
+    for (int c = (int) Curve::Pump; c < (int) Curve::Count; ++c) {
+        const double start = Ducker::curveShape((Curve) c, 0.0), end = Ducker::curveShape((Curve) c, 0.999);
+        const double peak = [&] { double m = 0; for (int i = 0; i < 100; ++i) m = std::max(m, Ducker::curveShape((Curve) c, i / 100.0)); return m; }();
+        CHECK_MSG(peak > 0.99 && peak <= 1.0, "curve %d peaks at %.3f", c, peak);
+        CHECK_MSG(end < 0.02, "curve %d ends at %.3f", c, end);
+        if (c != (int) Curve::Swell) CHECK_MSG(start > 0.99, "curve %d starts at %.3f", c, start);
+    }
+}

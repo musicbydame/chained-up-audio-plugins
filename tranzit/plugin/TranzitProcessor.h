@@ -20,12 +20,17 @@ inline constexpr const char* delta = "delta";
 inline constexpr const char* listen = "listen";
 inline constexpr const char* output = "output";
 inline constexpr const char* bypass = "bypass";
+inline constexpr const char* trigger = "trigger";
+inline constexpr const char* curve = "curve";
+inline constexpr const char* length = "length";
 } // namespace TzIds
 
 class TranzitAudioProcessor : public juce::AudioProcessor {
 public:
     // Lookahead choices (ms). Index is the parameter value.
     static constexpr float kLookaheads[] = { 0.0f, 2.0f, 5.0f, 10.0f, 20.0f };
+    // Curve lengths in beats, for "1/16" .. "1/1" (a quarter note is one beat).
+    static constexpr float kLengths[] = { 0.25f, 0.5f, 1.0f, 2.0f, 4.0f };
 
     TranzitAudioProcessor();
 
@@ -75,6 +80,7 @@ private:
     std::atomic<float>* attack = nullptr; std::atomic<float>* hold = nullptr; std::atomic<float>* release = nullptr;
     std::atomic<float>* lookahead = nullptr; std::atomic<float>* mix = nullptr; std::atomic<float>* delta = nullptr;
     std::atomic<float>* listen = nullptr; std::atomic<float>* output = nullptr; std::atomic<float>* bypass = nullptr;
+    std::atomic<float>* trigger = nullptr; std::atomic<float>* curve = nullptr; std::atomic<float>* length = nullptr;
     juce::AudioParameterBool* bypassParam = nullptr;
 
     int reportedLatency = -1;

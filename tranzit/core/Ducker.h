@@ -24,7 +24,15 @@ struct ScopeFrame {
     float cutDb = 0;               // deepest cut across the bands (<= 0)
     double ppq = 0;                // timeline position in beats at the end of the column
     float bpm = 120;
+    float bassHz = 0;              // rough pitch of the bass (0 when silent), for colouring
 };
+
+enum class Trigger { Audio = 0, Sync };
+
+// Ducking shapes. Follow tracks the kick band by band (attack/hold/release apply); the others
+// play a fixed curve once per trigger, Kickstart-style, still limited to the focus range and
+// (in Audio mode) weighted by the kick's spectrum.
+enum class Curve { Follow = 0, Pump, Smooth, Tight, Linear, Short, Long, Swell, Gate, Count };
 
 struct DuckerParams {
     float depthDb     = 12.0f;  // deepest cut, 0..24 dB
@@ -44,6 +52,9 @@ struct DuckerParams {
     bool  delta       = false;  // output only what is removed
     bool  listenSc    = false;  // output the sidechain (to check routing)
     float outputDb    = 0.0f;
+    Trigger trigger   = Trigger::Audio;
+    Curve curve       = Curve::Follow;  // Follow falls back to Pump in Sync mode
+    float lengthBeats = 1.0f;           // curve length (and, in Sync mode, the repeat rate)
 };
 
 class Ducker {
@@ -82,6 +93,8 @@ public:
     static double focusWeight(double hz, double loHz, double hiHz);
     // Ducking amount 0..1 for a kick level, threshold and range.
     static double amountFor(double levelDb, double thresholdDb, double rangeDb);
+    // Duck amount 0..1 of a curve at t = 0..1 of its length (t >= 1 gives 0).
+    static double curveShape(Curve c, double t);
 
 private:
     struct Svf { double a1 = 0, a2 = 0, a3 = 0, k = 1, m1 = 0; };
@@ -104,6 +117,13 @@ private:
     double scPeak_[kBands] {}, mnPeak_[kBands] {};      // per-control-interval peaks
     double scEnv_[kBands] {}, mnEnv_[kBands] {}, envRel_[kBands] {};
     double amount_[kBands] {}, holdLeft_[kBands] {};
+    // curve modes
+    double curveT_ = 1e9;          // seconds since the last kick trigger (Audio mode)
+    double latch_[kBands] {};      // per-band weights caught from the kick at the trigger
+    bool armed_ = true;
+    // bass pitch estimate for the view
+    double pitchLp1_ = 0, pitchLp2_ = 0, pitchPk_ = 0, pitchA_ = 0, pitchDecay_ = 0, pitchHz_ = 0;
+    int pitchSign_ = 0, pitchSince_ = 0;
     bool scSeen_ = false;
     int scQuiet_ = 0;
 

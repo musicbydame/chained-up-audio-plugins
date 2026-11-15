@@ -83,6 +83,25 @@ double Ducker::bellDb(double hz, double gainDb, double t, double fs) {
     return gainToDb(std::abs(num) / std::abs(den));
 }
 
+double Ducker::curveShape(Curve c, double t) {
+    if (t < 0.0) t = 0.0;
+    if (t >= 1.0) return 0.0;
+    auto smoothstep = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); };
+    switch (c) {
+        case Curve::Follow:
+        case Curve::Pump:   return (1.0 - t) * (1.0 - t);
+        case Curve::Smooth: return 0.5 * (1.0 + std::cos(M_PI * t));
+        case Curve::Tight:  return 1.0 - smoothstep((t - 0.2) / 0.4);
+        case Curve::Linear: return 1.0 - t;
+        case Curve::Short:  return t < 0.06 ? 1.0 : std::pow(std::max(0.0, 1.0 - (t - 0.06) / 0.3), 2.0);
+        case Curve::Long:   return 1.0 - smoothstep((t - 0.55) / 0.45);
+        case Curve::Swell:  return t < 0.12 ? smoothstep(t / 0.12) : std::pow(1.0 - (t - 0.12) / 0.88, 1.5);
+        case Curve::Gate:   return t < 0.85 ? 1.0 : 1.0 - smoothstep((t - 0.85) / 0.15);
+        case Curve::Count:  break;
+    }
+    return 0.0;
+}
+
 double Ducker::responseDb(const float* cutDb, double freqHz, double fs) {
     if (freqHz <= 0.0 || freqHz >= 0.5 * fs) return 0.0;
     const double comp = overlapComp(fs), t = std::tan(M_PI * freqHz / fs);
@@ -106,6 +125,8 @@ void Ducker::prepare(double sampleRate, int numChannels) {
     for (auto& r : ring_) r.assign((size_t) maxDelay + 1, 0.0f);
     scRing_.assign((size_t) maxDelay + 1, 0.0f);
     aSmooth_ = std::exp(-(double) kControlInterval / (fs_ * 0.02));
+    pitchA_ = 1.0 - std::exp(-2.0 * M_PI * 180.0 / fs_); // two one-poles at 180 Hz: fundamentals only
+    pitchDecay_ = std::exp(-1.0 / (fs_ * 0.1));
     reset();
 }
 
@@ -123,7 +144,12 @@ void Ducker::reset() {
     ringPos_ = 0;
     acc_ = {};
     accN_ = 0;
-    delay_ = lookaheadSamples(target_.lookaheadMs, fs_);
+    curveT_ = 1e9;
+    armed_ = true;
+    std::fill(std::begin(latch_), std::end(latch_), 0.0);
+    pitchLp1_ = pitchLp2_ = pitchPk_ = pitchHz_ = 0.0;
+    pitchSign_ = pitchSince_ = 0;
+    delay_ = target_.trigger == Trigger::Sync ? 0 : lookaheadSamples(target_.lookaheadMs, fs_);
     mix_ = std::clamp((double) target_.mix, 0.0, 1.0);
     out_ = dbToGain(target_.outputDb);
     ctrl_ = 0;
@@ -164,7 +190,10 @@ void Ducker::controlTick() {
     const double holdS = std::max(0.0, p.holdMs * 0.001);
     const double depth = std::clamp((double) p.depthDb, 0.0, 24.0);
 
-    delay_ = lookaheadSamples(p.lookaheadMs, fs_);
+    // Sync mode needs no detection, so it runs without lookahead (zero latency), like Kickstart.
+    const bool sync = p.trigger == Trigger::Sync;
+    delay_ = sync ? 0 : lookaheadSamples(p.lookaheadMs, fs_);
+    const Curve curve = (sync && p.curve == Curve::Follow) ? Curve::Pump : p.curve;
 
     for (int i = 0; i < kBands; ++i) {
         scEnv_[i] = std::max(scPeak_[i], scEnv_[i] * envRel_[i]);
@@ -178,6 +207,29 @@ void Ducker::controlTick() {
         if (scEnv_[i] > 0.0 && focusWeight(bandHz(i), p.focusLoHz, p.focusHiHz) > 0.0) loudest = std::max(loudest, gainToDb(scEnv_[i]));
     const double precision = std::clamp((double) p.precision, 0.0, 1.0);
 
+    // curve position 0..1 (1 = finished). Sync: from the timeline. Audio: from the last kick,
+    // detected when the kick's loudest band in the focus range crosses the threshold.
+    double curvePos = 0.0;
+    if (curve != Curve::Follow) {
+        const double lenBeats = std::clamp((double) p.lengthBeats, 1.0 / 16.0, 8.0);
+        if (sync) {
+            double ph = std::fmod(ppq_, lenBeats);
+            if (ph < 0.0) ph += lenBeats;
+            curvePos = curveShape(curve, ph / lenBeats);
+        } else {
+            if (armed_ && loudest >= p.thresholdDb) {
+                armed_ = false;
+                curveT_ = 0.0;
+                std::fill(std::begin(latch_), std::end(latch_), 0.0);
+            } else if (!armed_ && loudest < p.thresholdDb - 6.0 && curveT_ > 0.03) {
+                armed_ = true;
+            }
+            const double lenSec = lenBeats * 60.0 / bpm_;
+            curvePos = curveShape(curve, curveT_ / lenSec);
+            curveT_ += dt;
+        }
+    }
+
     for (int i = 0; i < kBands; ++i) {
         const double kickDb = gainToDb(scEnv_[i]);
         const double effDb = kickDb - precision * std::max(0.0, loudest - kickDb);
@@ -185,7 +237,19 @@ void Ducker::controlTick() {
                                 ? amountFor(effDb, p.thresholdDb, p.rangeDb) * focusWeight(bandHz(i), p.focusLoHz, p.focusHiHz)
                                 : 0.0;
         double& a = amount_[i];
-        if (want >= a) {
+        if (curve != Curve::Follow) {
+            // curve modes: a fixed shape per trigger, a 1 ms glide so steps never click
+            double w;
+            if (sync) w = focusWeight(bandHz(i), p.focusLoHz, p.focusHiHz);
+            else {
+                if (curveT_ < 0.03) latch_[i] = std::max(latch_[i], want); // catch the kick's shape
+                w = latch_[i];
+            }
+            const double target = w * curvePos;
+            const double aClick = std::exp(-dt / 0.001);
+            a = target + (a - target) * aClick;
+            if (target == 0.0 && depth * a < 0.005) a = 0.0;
+        } else if (want >= a) {
             a = want + (a - want) * aAtt;
             holdLeft_[i] = holdS;
         } else if (holdLeft_[i] > 0.0) {
@@ -289,6 +353,23 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
                 if (listen) y = S > 0 ? sc[std::min(c, S - 1)][done + i] : 0.0;
                 x[i] = (float) (y * out);
                 inMin = std::min(inMin, (float) dry); inMax = std::max(inMax, (float) dry);
+                if (c == 0) {
+                    // bass pitch from the time between upward crossings of its low-passed signal
+                    pitchLp1_ += pitchA_ * (dry - pitchLp1_);
+                    pitchLp2_ += pitchA_ * (pitchLp1_ - pitchLp2_);
+                    pitchPk_ = std::max(std::fabs(pitchLp2_), pitchPk_ * pitchDecay_);
+                    const double hyst = 0.2 * pitchPk_;
+                    ++pitchSince_;
+                    if (pitchSign_ <= 0 && pitchLp2_ > hyst && pitchPk_ > 1e-4) {
+                        const double hz = fs_ / pitchSince_;
+                        if (hz >= 20.0 && hz <= 1000.0) pitchHz_ = pitchHz_ > 0.0 ? 0.7 * pitchHz_ + 0.3 * hz : hz;
+                        pitchSign_ = 1;
+                        pitchSince_ = 0;
+                    } else if (pitchSign_ >= 0 && pitchLp2_ < -hyst) {
+                        pitchSign_ = -1;
+                    }
+                    if (pitchSince_ > (int) (0.1 * fs_)) pitchHz_ = 0.0; // silent or no clear pitch
+                }
                 outMin = std::min(outMin, x[i]); outMax = std::max(outMax, x[i]);
             }
         }
@@ -302,6 +383,7 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
         if ((accN_ += n) >= kScopeStride) {
             acc_.ppq = ppq_;
             acc_.bpm = (float) bpm_;
+            acc_.bassHz = (float) pitchHz_;
             pushScope();
             acc_ = {};
             accN_ = 0;
