@@ -251,16 +251,17 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
         scActive_.store(scSeen_, std::memory_order_relaxed);
 
         // ---- waveform view: the kick, delayed like the main signal
-        float kickPk = acc_.kick;
+        float kickMin = acc_.kickMin, kickMax = acc_.kickMax;
         {
             int pos = ringPos_;
             for (int i = 0; i < n; ++i) {
                 float k = 0.0f;
-                for (int c = 0; c < S; ++c) k = std::max(k, std::fabs(sc[c][done + i]));
-                scRing_[(size_t) pos] = k;
+                for (int c = 0; c < S; ++c) k += sc[c][done + i];
+                scRing_[(size_t) pos] = S > 0 ? k / (float) S : 0.0f;
                 int rd = pos - delay_;
                 if (rd < 0) rd += ringSize;
-                kickPk = std::max(kickPk, scRing_[(size_t) rd]);
+                kickMin = std::min(kickMin, scRing_[(size_t) rd]);
+                kickMax = std::max(kickMax, scRing_[(size_t) rd]);
                 if (++pos == ringSize) pos = 0;
             }
         }
@@ -295,7 +296,7 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
 
         double deepest = 0.0;
         for (int b = 0; b < kBands; ++b) deepest = std::min(deepest, cutDb_[b]);
-        acc_.inMin = inMin; acc_.inMax = inMax; acc_.outMin = outMin; acc_.outMax = outMax; acc_.kick = kickPk;
+        acc_.inMin = inMin; acc_.inMax = inMax; acc_.outMin = outMin; acc_.outMax = outMax; acc_.kickMin = kickMin; acc_.kickMax = kickMax;
         acc_.cutDb = std::min(acc_.cutDb, (float) deepest);
         ppq_ += (double) n * bpm_ / (60.0 * fs_);
         if ((accN_ += n) >= kScopeStride) {

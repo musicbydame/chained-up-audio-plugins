@@ -20,7 +20,7 @@ namespace tranzit {
 struct ScopeFrame {
     float inMin = 0, inMax = 0;    // bass before ducking (the delayed dry signal)
     float outMin = 0, outMax = 0;  // bass after ducking
-    float kick = 0;                // kick peak, delayed to line up with the output
+    float kickMin = 0, kickMax = 0; // kick (mono), delayed to line up with the output
     float cutDb = 0;               // deepest cut across the bands (<= 0)
     double ppq = 0;                // timeline position in beats at the end of the column
     float bpm = 120;
@@ -66,7 +66,7 @@ public:
     void setTransport(double ppqAtBlockStart, double bpm, bool playing);
     // UI thread: copies up to maxFrames waiting columns into out and returns how many.
     int popScope(ScopeFrame* out, int maxFrames);
-    static constexpr int kScopeStride = 64, kScopeCapacity = 8192;
+    static constexpr int kScopeStride = 32, kScopeCapacity = 16384;
     static int lookaheadSamples(float ms, double sampleRate);
 
     // ---- UI (any thread) ----

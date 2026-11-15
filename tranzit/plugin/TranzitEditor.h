@@ -31,8 +31,8 @@ struct TzToggle : juce::TextButton {
 };
 
 // The waveform view: time runs left to right, one bar (or the chosen length) wide, locked to
-// the host's beat while it plays. The top lane shows how deep the cut is; the lower lane shows
-// the bass before ducking (light), after ducking (purple) and the kick's outline on top.
+// the host's beat while it plays. Three lanes: how deep the cut is, the kick's waveform, and the
+// bass waveform before ducking (light) with the ducked bass (purple) on top.
 class TranzitScope : public juce::Component {
 public:
     explicit TranzitScope(TranzitAudioProcessor&);
@@ -41,8 +41,8 @@ public:
     void setBeats(double beatsInWindow);
 
 private:
-    static constexpr int kBins = 1024;
-    struct Bin { float inMin = 0, inMax = 0, outMin = 0, outMax = 0, kick = 0, cut = 0; bool set = false; };
+    static constexpr int kBins = 2048;
+    struct Bin { float inMin = 0, inMax = 0, outMin = 0, outMax = 0, kickMin = 0, kickMax = 0, cut = 0; bool set = false; };
 
     juce::Rectangle<float> plot() const;
     void add(const tranzit::ScopeFrame&);
@@ -53,6 +53,7 @@ private:
     int lastBin = -1;
     double beats = 4.0;
     float bpm = 120.0f;
+    float kickScale = 0.0f, bassScale = 0.0f; // lane zoom, eased so it doesn't jump (0 = not set yet)
     juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
 };
 

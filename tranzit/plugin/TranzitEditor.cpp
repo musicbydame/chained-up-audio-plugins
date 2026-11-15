@@ -60,13 +60,9 @@ TzToggle::TzToggle(const String& text, TzAPVTS& state, const char* id, const Str
 // ------------------------------------------------------------------------------------ waveform view
 
 namespace {
-constexpr float kCutLane = 0.28f;  // share of the plot height for the cut lane
-constexpr double kCutMaxDb = 24.0;
-// Waveform amplitude -> share of the half-height. A gentle power curve, so a bass at -12 dBFS
-// still fills a good part of the lane while peaks near 0 dBFS reach the edge.
-float shape(float a) { return std::pow(jlimit(0.0f, 1.0f, std::abs(a)), 0.6f); }
 const Identifier kViewProp { "scopeView" };
 constexpr double kViewBeats[] = { 1.0, 2.0, 4.0, 8.0 };
+constexpr double kCutMaxDb = 24.0;
 } // namespace
 
 TranzitScope::TranzitScope(TranzitAudioProcessor& p) : proc(p) { setOpaque(false); }
@@ -87,16 +83,17 @@ void TranzitScope::add(const tranzit::ScopeFrame& f) {
     double pos = std::fmod(f.ppq, beats);
     if (pos < 0.0) pos += beats;
     const int bin = jlimit(0, kBins - 1, (int) (pos / beats * kBins));
+    bpm = f.bpm;
     if (bin == lastBin && bins[(size_t) bin].set) { // several columns land in one bin: merge them
         auto& b = bins[(size_t) bin];
         b.inMin = jmin(b.inMin, f.inMin); b.inMax = jmax(b.inMax, f.inMax);
         b.outMin = jmin(b.outMin, f.outMin); b.outMax = jmax(b.outMax, f.outMax);
-        b.kick = jmax(b.kick, f.kick); b.cut = jmin(b.cut, f.cutDb);
+        b.kickMin = jmin(b.kickMin, f.kickMin); b.kickMax = jmax(b.kickMax, f.kickMax);
+        b.cut = jmin(b.cut, f.cutDb);
         return;
     }
-    bpm = f.bpm;
-    const Bin fresh { f.inMin, f.inMax, f.outMin, f.outMax, f.kick, f.cutDb, true };
-    // fill small gaps (a bin narrower than a column) so the trace stays continuous
+    const Bin fresh { f.inMin, f.inMax, f.outMin, f.outMax, f.kickMin, f.kickMax, f.cutDb, true };
+    // a column wider than a bin: repeat it so the trace stays continuous
     if (lastBin >= 0) {
         const int gap = (bin - lastBin + kBins) % kBins;
         if (gap > 1 && gap < kBins / 8)
@@ -109,15 +106,30 @@ void TranzitScope::add(const tranzit::ScopeFrame& f) {
 void TranzitScope::tick() {
     const int n = proc.popScope(scratch.data(), (int) scratch.size());
     for (int i = 0; i < n; ++i) add(scratch[(size_t) i]);
+
+    // lane zoom: the loudest peak in view fills about 90 % of its lane; grows at once, shrinks slowly
+    float kickPeak = 0.0f, bassPeak = 0.0f;
+    for (const auto& b : bins)
+        if (b.set) {
+            kickPeak = jmax(kickPeak, -b.kickMin, b.kickMax);
+            bassPeak = jmax(jmax(bassPeak, -b.inMin, b.inMax), jmax(-b.outMin, b.outMax));
+        }
+    auto zoom = [](float& scale, float peak) {
+        const float want = 0.9f / jmax(peak, 0.01f);
+        scale = (scale <= 0.0f || want < scale) ? want : scale + (want - scale) * 0.02f; // 0 = not set yet
+    };
+    zoom(kickScale, kickPeak);
+    zoom(bassScale, bassPeak);
+
     if (n > 0 || !proc.engine().sidechainActive()) repaint();
 }
 
 void TranzitScope::paint(Graphics& g) {
     const auto p = plot();
-    const float laneH = p.getHeight() * kCutLane;
-    const auto cutLane = p.withHeight(laneH);
-    const auto wave = p.withTrimmedTop(laneH + 10.0f);
-    const float mid = wave.getCentreY(), half = wave.getHeight() * 0.5f - 2.0f;
+    const float gap = 10.0f;
+    const auto cutLane = p.withHeight(p.getHeight() * 0.18f);
+    const auto kickLane = Rectangle<float>(p.getX(), cutLane.getBottom() + gap, p.getWidth(), p.getHeight() * 0.30f);
+    const auto bassLane = Rectangle<float>(p.getX(), kickLane.getBottom() + gap, p.getWidth(), p.getBottom() - kickLane.getBottom() - gap);
     auto xOf = [&](int i) { return p.getX() + p.getWidth() * ((float) i + 0.5f) / (float) kBins; };
 
     // ---- beat grid: a line per beat, faint 16ths, numbers underneath
@@ -135,89 +147,51 @@ void TranzitScope::paint(Graphics& g) {
             g.drawText(label, Rectangle<float>(x + 4, p.getBottom() + 6, 40, 14), Justification::centredLeft);
         }
     }
+    for (auto lane : { kickLane, bassLane }) {
+        g.setColour(Cua::gridMaj);
+        g.drawHorizontalLine(roundToInt(lane.getCentreY()), p.getX(), p.getRight());
+    }
     g.setColour(Cua::line);
-    g.drawHorizontalLine(roundToInt(cutLane.getBottom() + 5.0f), p.getX(), p.getRight());
-    g.setColour(Cua::gridMaj);
-    g.drawHorizontalLine(roundToInt(mid), p.getX(), p.getRight());
+    for (float y : { cutLane.getBottom() + gap * 0.5f, kickLane.getBottom() + gap * 0.5f })
+        g.drawHorizontalLine(roundToInt(y), p.getX(), p.getRight());
 
-    // contiguous runs of filled bins, leaving a short gap ahead of the write head
-    const int gapAhead = kBins / 48;
-    auto visible = [&](int i) {
-        if (!bins[(size_t) i].set) return false;
-        if (lastBin < 0) return true;
-        const int ahead = (i - lastBin + kBins) % kBins;
-        return ahead == 0 || ahead > gapAhead;
-    };
+    // runs of filled bins; a run is split at the write head so new and old data never join
     auto forRuns = [&](auto&& fn) {
         int i = 0;
         while (i < kBins) {
-            while (i < kBins && !visible(i)) ++i;
+            while (i < kBins && !bins[(size_t) i].set) ++i;
             const int start = i;
-            while (i < kBins && visible(i) && !(i > start && i - 1 == lastBin)) ++i;
+            while (i < kBins && bins[(size_t) i].set && !(i > start && i - 1 == lastBin)) ++i;
             if (i > start) fn(start, i);
         }
     };
-    // Smoothed outlines: each bin shows the loudest peak within about 12 ms either side, so the
-    // view reads as the shape of each sound rather than every cycle of the bass.
-    const double binSeconds = beats * 60.0 / jmax(20.0, (double) bpm) / kBins;
-    const int radius = jlimit(0, 64, (int) std::ceil(0.012 / binSeconds));
-    std::vector<float> envIn((size_t) kBins), envOut((size_t) kBins), envKick((size_t) kBins);
-    auto smooth = [&](int a, int b) {
-        for (int i = a; i < b; ++i) {
-            float vi = 0, vo = 0, vk = 0;
-            for (int j = jmax(a, i - radius); j < jmin(b, i + radius + 1); ++j) {
-                const auto& x = bins[(size_t) j];
-                vi = jmax(vi, jmax(-x.inMin, x.inMax));
-                vo = jmax(vo, jmax(-x.outMin, x.outMax));
-                vk = jmax(vk, x.kick);
-            }
-            envIn[(size_t) i] = vi; envOut[(size_t) i] = vo; envKick[(size_t) i] = vk;
-        }
-        // then a short moving average, so the outlines are smooth rather than stepped
-        const int r2 = jmax(1, radius / 2);
-        std::vector<float> tmp((size_t) (b - a));
-        for (auto* env : { &envIn, &envOut, &envKick }) {
-            for (int i = a; i < b; ++i) {
-                float sum = 0; int n = 0;
-                for (int j = jmax(a, i - r2); j < jmin(b, i + r2 + 1); ++j) { sum += (*env)[(size_t) j]; ++n; }
-                tmp[(size_t) (i - a)] = sum / (float) n;
-            }
-            std::copy(tmp.begin(), tmp.end(), env->begin() + a);
-        }
-    };
-    auto mirrored = [&](int a, int b, const std::vector<float>& env) {
+    // the waveform itself: each bin's min..max, joined into one filled shape
+    auto wave = [&](int a, int b, Rectangle<float> lane, float scale, auto lo, auto hi) {
+        const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
+        auto y = [&](float v) { return mid - half * jlimit(-1.0f, 1.0f, v * scale); };
         Path path;
-        path.startNewSubPath(xOf(a), mid - half * shape(env[(size_t) a]));
-        for (int i = a + 1; i < b; ++i) path.lineTo(xOf(i), mid - half * shape(env[(size_t) i]));
-        for (int i = b - 1; i >= a; --i) path.lineTo(xOf(i), mid + half * shape(env[(size_t) i]));
+        path.startNewSubPath(xOf(a), y(hi(bins[(size_t) a])));
+        for (int i = a + 1; i < b; ++i) path.lineTo(xOf(i), y(hi(bins[(size_t) i])));
+        for (int i = b - 1; i >= a; --i) path.lineTo(xOf(i), y(lo(bins[(size_t) i])) + 0.6f);
         path.closeSubPath();
         return path;
     };
 
-    // ---- bass before (light) and after (purple) ducking, kick outline on top
     forRuns([&](int a, int b) {
-        smooth(a, b);
+        // kick
+        g.setColour(Cua::shade);
+        g.fillPath(wave(a, b, kickLane, kickScale, [](const Bin& x) { return x.kickMin; }, [](const Bin& x) { return x.kickMax; }));
+        // bass before (light) and after (purple) ducking
         g.setColour(Cua::bass);
-        g.fillPath(mirrored(a, b, envIn));
-        g.setColour(Cua::purple.withAlpha(0.85f));
-        g.fillPath(mirrored(a, b, envOut));
-        Path top, bottom;
-        float loudestKick = 0.0f;
-        for (int i = a; i < b; ++i) loudestKick = jmax(loudestKick, envKick[(size_t) i]);
-        for (int i = a; i < b && loudestKick > 1e-3f; ++i) {
-            const float k = half * shape(envKick[(size_t) i]);
-            if (i == a) { top.startNewSubPath(xOf(i), mid - k); bottom.startNewSubPath(xOf(i), mid + k); }
-            else { top.lineTo(xOf(i), mid - k); bottom.lineTo(xOf(i), mid + k); }
-        }
-        g.setColour(Cua::shade.withAlpha(0.8f));
-        g.strokePath(top, PathStrokeType(1.6f, PathStrokeType::curved, PathStrokeType::rounded));
-        g.strokePath(bottom, PathStrokeType(1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.fillPath(wave(a, b, bassLane, bassScale, [](const Bin& x) { return x.inMin; }, [](const Bin& x) { return x.inMax; }));
+        g.setColour(Cua::purple);
+        g.fillPath(wave(a, b, bassLane, bassScale, [](const Bin& x) { return x.outMin; }, [](const Bin& x) { return x.outMax; }));
 
-        // ---- cut lane: how deep the cut is, hanging from the top
+        // cut, hanging from the top of its lane
         Path cut, line;
         cut.startNewSubPath(xOf(a), cutLane.getY());
         for (int i = a; i < b; ++i) {
-            const float y = cutLane.getY() + laneH * (float) (jlimit(0.0, kCutMaxDb, (double) -bins[(size_t) i].cut) / kCutMaxDb);
+            const float y = cutLane.getY() + cutLane.getHeight() * (float) (jlimit(0.0, kCutMaxDb, (double) -bins[(size_t) i].cut) / kCutMaxDb);
             cut.lineTo(xOf(i), y);
             if (i == a) line.startNewSubPath(xOf(i), y); else line.lineTo(xOf(i), y);
         }
@@ -231,21 +205,30 @@ void TranzitScope::paint(Graphics& g) {
 
     // ---- write head
     if (lastBin >= 0) {
-        g.setColour(Cua::purpleLo.withAlpha(0.5f));
-        g.drawVerticalLine(roundToInt(xOf(lastBin)) + 1, p.getY(), p.getBottom());
+        g.setColour(Cua::purpleLo.withAlpha(0.6f));
+        g.fillRect(Rectangle<float>(xOf(lastBin) + 0.5f, p.getY(), 1.5f, p.getHeight()));
     }
 
-    // ---- axes and legend
+    // ---- lane labels, cut scale, legend
+    g.setFont(ChainedUpLookAndFeel::font(11.5f, true));
+    auto tag = [&](const String& t, float x, float y) {
+        const auto r = Rectangle<float>(x, y, GlyphArrangement::getStringWidth(g.getCurrentFont(), t) + 14.0f, 18.0f);
+        g.setColour(Colours::white.withAlpha(0.9f));
+        g.fillRoundedRectangle(r, 9.0f);
+        g.setColour(Cua::dim);
+        g.drawText(t, r, Justification::centred);
+    };
+    tag("cut", p.getX() + 6, cutLane.getBottom() - 22);
+    tag("kick", p.getX() + 6, kickLane.getY() + 4);
+    tag("bass", p.getX() + 6, bassLane.getY() + 4);
     g.setFont(ChainedUpLookAndFeel::font(11.0f));
     g.setColour(Cua::shade);
     for (int db : { 0, -12, -24 })
-        g.drawText(String(db), Rectangle<float>(p.getRight() + 6, cutLane.getY() + laneH * (float) (-db / kCutMaxDb) - 7, 36, 14),
+        g.drawText(String(db), Rectangle<float>(p.getRight() + 6, cutLane.getY() + cutLane.getHeight() * (float) (-db / kCutMaxDb) - 7, 36, 14),
                    Justification::centredLeft);
-    g.setColour(Cua::dim);
-    g.drawText("cut", Rectangle<float>(p.getX() + 6, cutLane.getY() + 2, 40, 14), Justification::centredLeft);
     {
         struct Item { const char* name; Colour c; } items[] = {
-            { "bass in", Cua::bass.darker(0.1f) }, { "bass out", Cua::purple }, { "kick", Cua::shade.withAlpha(0.75f) }, { "cut", Cua::shade } };
+            { "kick", Cua::shade }, { "bass in", Cua::bass.darker(0.1f) }, { "bass out", Cua::purple }, { "cut", Cua::shade.withAlpha(0.5f) } };
         float x = p.getRight() - 300.0f;
         g.setFont(ChainedUpLookAndFeel::font(11.5f));
         for (auto& it : items) {
@@ -260,8 +243,8 @@ void TranzitScope::paint(Graphics& g) {
     // ---- sidechain hint
     if (!proc.sidechainConnected() || !proc.engine().sidechainActive()) {
         const bool connected = proc.sidechainConnected();
-        auto box = Rectangle<float>(0, 0, 440, connected ? 46.0f : 64.0f).withCentre(wave.getCentre());
-        g.setColour(Colours::white.withAlpha(0.92f));
+        auto box = Rectangle<float>(0, 0, 440, connected ? 46.0f : 64.0f).withCentre(kickLane.getCentre());
+        g.setColour(Colours::white.withAlpha(0.94f));
         g.fillRoundedRectangle(box, 12.0f);
         g.setColour(Cua::line);
         g.drawRoundedRectangle(box, 12.0f, 1.0f);
