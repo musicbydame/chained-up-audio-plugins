@@ -30,39 +30,29 @@ struct TzToggle : juce::TextButton {
     TzAPVTS::ButtonAttachment attachment;
 };
 
-// The graph: bass and kick levels per band, the threshold, the focus range and the live cut.
-class TranzitGraph : public juce::Component {
+// The waveform view: time runs left to right, one bar (or the chosen length) wide, locked to
+// the host's beat while it plays. The top lane shows how deep the cut is; the lower lane shows
+// the bass before ducking (light), after ducking (purple) and the kick's outline on top.
+class TranzitScope : public juce::Component {
 public:
-    explicit TranzitGraph(TranzitAudioProcessor&);
+    explicit TranzitScope(TranzitAudioProcessor&);
     void paint(juce::Graphics&) override;
-    void mouseMove(const juce::MouseEvent&) override;
-    void mouseDown(const juce::MouseEvent&) override;
-    void mouseDrag(const juce::MouseEvent&) override;
-    void mouseUp(const juce::MouseEvent&) override;
-    void mouseDoubleClick(const juce::MouseEvent&) override;
-    void mouseExit(const juce::MouseEvent&) override { hover = None; repaint(); }
-    void tick(); // pull the latest levels and cuts from the engine and repaint
+    void tick(); // pull new columns from the engine and repaint
+    void setBeats(double beatsInWindow);
 
 private:
-    enum Target { None, FocusLo, FocusHi, Threshold };
+    static constexpr int kBins = 1024;
+    struct Bin { float inMin = 0, inMax = 0, outMin = 0, outMax = 0, kick = 0, cut = 0; bool set = false; };
+
     juce::Rectangle<float> plot() const;
-    float xOf(double hz) const;
-    double hzAt(float x) const;
-    float yLevel(double db) const;  // spectra and threshold: -60..0 dBFS
-    float yCut(double db) const;    // cut curve: 0..-24 dB hanging from the top
-    double levelAt(float y) const;
-    float handleY() const;
-    Target hit(juce::Point<float>) const;
-    juce::RangedAudioParameter* paramFor(Target) const;
+    void add(const tranzit::ScopeFrame&);
 
     TranzitAudioProcessor& proc;
-    juce::RangedAudioParameter* thrParam;
-    juce::RangedAudioParameter* rangeParam;
-    juce::RangedAudioParameter* loParam;
-    juce::RangedAudioParameter* hiParam;
-    float kick[tranzit::Ducker::kBands] {}, bass[tranzit::Ducker::kBands] {}, cut[tranzit::Ducker::kBands] {};
-    bool kickPresent = false;
-    Target hover = None, drag = None;
+    std::vector<Bin> bins = std::vector<Bin>(kBins);
+    std::vector<tranzit::ScopeFrame> scratch = std::vector<tranzit::ScopeFrame>(tranzit::Ducker::kScopeCapacity);
+    int lastBin = -1;
+    double beats = 4.0;
+    float bpm = 120.0f;
     juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
 };
 
@@ -74,7 +64,7 @@ public:
     ~TranzitPanel() override;
     void paint(juce::Graphics&) override;
     void resized() override;
-    void refresh() { graph.tick(); repaint(); }
+    void refresh() { scope.tick(); repaint(); }
 
 private:
     void timerCallback() override { repaint(268, 16, 168, 28); } // sidechain status pill
@@ -82,9 +72,11 @@ private:
     ChainedUpLookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 600 };
     TzKnob depth, threshold, range, precision, attack, hold, release;
-    TranzitGraph graph;
+    TranzitScope scope;
     TzToggle bypass, delta, listen;
-    TzField mix, output;
+    TzField focusLo, focusHi, mix, output;
+    juce::ComboBox view;
+    juce::Label viewLabel;
     juce::ComboBox lookahead;
     juce::Label lookaheadLabel;
     std::unique_ptr<TzAPVTS::ComboBoxAttachment> lookaheadAttachment;

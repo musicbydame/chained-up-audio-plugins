@@ -104,6 +104,7 @@ void Ducker::prepare(double sampleRate, int numChannels) {
     comp_ = overlapComp(fs_);
     const int maxDelay = lookaheadSamples(kMaxLookaheadMs, fs_);
     for (auto& r : ring_) r.assign((size_t) maxDelay + 1, 0.0f);
+    scRing_.assign((size_t) maxDelay + 1, 0.0f);
     aSmooth_ = std::exp(-(double) kControlInterval / (fs_ * 0.02));
     reset();
 }
@@ -118,7 +119,10 @@ void Ducker::reset() {
         ui_[i].cut.store(0.0f); ui_[i].kick.store(-120.0f); ui_[i].bass.store(-120.0f);
     }
     for (auto& r : ring_) std::fill(r.begin(), r.end(), 0.0f);
+    std::fill(scRing_.begin(), scRing_.end(), 0.0f);
     ringPos_ = 0;
+    acc_ = {};
+    accN_ = 0;
     delay_ = lookaheadSamples(target_.lookaheadMs, fs_);
     mix_ = std::clamp((double) target_.mix, 0.0, 1.0);
     out_ = dbToGain(target_.outputDb);
@@ -126,6 +130,30 @@ void Ducker::reset() {
     scSeen_ = false;
     scQuiet_ = 0;
     scActive_.store(false);
+}
+
+void Ducker::setTransport(double ppqAtBlockStart, double bpm, bool playing) {
+    if (bpm > 1.0) bpm_ = bpm;
+    if (playing) ppq_ = ppqAtBlockStart;
+}
+
+void Ducker::pushScope() {
+    const int w = scopeWrite_.load(std::memory_order_relaxed);
+    const int next = (w + 1) % kScopeCapacity;
+    if (next == scopeRead_.load(std::memory_order_acquire)) return; // UI not reading: drop
+    scope_[(size_t) w] = acc_;
+    scopeWrite_.store(next, std::memory_order_release);
+}
+
+int Ducker::popScope(ScopeFrame* out, int maxFrames) {
+    int r = scopeRead_.load(std::memory_order_relaxed), n = 0;
+    const int w = scopeWrite_.load(std::memory_order_acquire);
+    while (r != w && n < maxFrames) {
+        out[n++] = scope_[(size_t) r];
+        r = (r + 1) % kScopeCapacity;
+    }
+    scopeRead_.store(r, std::memory_order_release);
+    return n;
 }
 
 void Ducker::controlTick() {
@@ -222,6 +250,22 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
         else if (scSeen_ && (scQuiet_ += n) > (int) (2.0 * fs_)) scSeen_ = false;
         scActive_.store(scSeen_, std::memory_order_relaxed);
 
+        // ---- waveform view: the kick, delayed like the main signal
+        float kickPk = acc_.kick;
+        {
+            int pos = ringPos_;
+            for (int i = 0; i < n; ++i) {
+                float k = 0.0f;
+                for (int c = 0; c < S; ++c) k = std::max(k, std::fabs(sc[c][done + i]));
+                scRing_[(size_t) pos] = k;
+                int rd = pos - delay_;
+                if (rd < 0) rd += ringSize;
+                kickPk = std::max(kickPk, scRing_[(size_t) rd]);
+                if (++pos == ringSize) pos = 0;
+            }
+        }
+        float inMin = acc_.inMin, inMax = acc_.inMax, outMin = acc_.outMin, outMax = acc_.outMax;
+
         // ---- lookahead delay, cuts, mix
         const double mix = mix_, out = out_;
         for (int c = 0; c < C; ++c) {
@@ -243,9 +287,24 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
                 double y = delta ? dry - v : dry + mix * (v - dry);
                 if (listen) y = S > 0 ? sc[std::min(c, S - 1)][done + i] : 0.0;
                 x[i] = (float) (y * out);
+                inMin = std::min(inMin, (float) dry); inMax = std::max(inMax, (float) dry);
+                outMin = std::min(outMin, x[i]); outMax = std::max(outMax, x[i]);
             }
         }
         ringPos_ = (ringPos_ + n) % ringSize;
+
+        double deepest = 0.0;
+        for (int b = 0; b < kBands; ++b) deepest = std::min(deepest, cutDb_[b]);
+        acc_.inMin = inMin; acc_.inMax = inMax; acc_.outMin = outMin; acc_.outMax = outMax; acc_.kick = kickPk;
+        acc_.cutDb = std::min(acc_.cutDb, (float) deepest);
+        ppq_ += (double) n * bpm_ / (60.0 * fs_);
+        if ((accN_ += n) >= kScopeStride) {
+            acc_.ppq = ppq_;
+            acc_.bpm = (float) bpm_;
+            pushScope();
+            acc_ = {};
+            accN_ = 0;
+        }
 
         done += n;
         ctrl_ = (ctrl_ + n) % kControlInterval;

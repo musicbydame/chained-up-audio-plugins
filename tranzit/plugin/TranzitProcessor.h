@@ -59,6 +59,7 @@ public:
     // ---- for the editor ----
     juce::AudioProcessorValueTreeState apvts;
     const tranzit::Ducker& engine() const { return ducker; }
+    int popScope(tranzit::ScopeFrame* out, int maxFrames) { return ducker.popScope(out, maxFrames); }
     bool sidechainConnected() const { return scConnected.load(std::memory_order_relaxed); }
     double currentSampleRate() const { return sampleRateForUi.load(); }
 

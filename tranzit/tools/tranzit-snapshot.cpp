@@ -7,6 +7,19 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+// A host transport playing at 124 BPM from the start.
+struct FakePlayHead : juce::AudioPlayHead {
+    double fs = 48000.0, bpm = 124.0;
+    long samples = 0;
+    juce::Optional<PositionInfo> getPosition() const override {
+        PositionInfo info;
+        info.setBpm(bpm);
+        info.setIsPlaying(true);
+        info.setPpqPosition((double) samples / fs * bpm / 60.0);
+        return info;
+    }
+};
+
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "tranzit-snapshot.png"));
@@ -29,6 +42,9 @@ int main(int argc, char** argv) {
     proc.setRateAndBufferSizeDetails(fs, block);
     proc.prepareToPlay(fs, block);
 
+    FakePlayHead head;
+    head.fs = fs;
+    proc.setPlayHead(&head);
     juce::AudioBuffer<float> buf(proc.getTotalNumInputChannels(), block);
     juce::MidiBuffer midi;
     const double twoPi = juce::MathConstants<double>::twoPi;
@@ -36,9 +52,11 @@ int main(int argc, char** argv) {
     double kickPh = 0, bassPh = 0;
     long n = 0;
 
-    // Run 2.5 beats' worth, then stop 25 ms after the kick on beat 3.
-    const long stopAt = (long) ((2.0 * beat + 0.025) * fs);
+    // Run a bar and a half, then stop just after the kick on beat 3 of the second bar, so the
+    // view shows a full bar with the write head past the newest kick.
+    const long stopAt = (long) ((6.0 * beat + 0.12) * fs);
     while (n < stopAt) {
+        head.samples = n;
         buf.clear();
         for (int i = 0; i < block; ++i, ++n) {
             const double t = (double) n / fs, tb = std::fmod(t, beat);

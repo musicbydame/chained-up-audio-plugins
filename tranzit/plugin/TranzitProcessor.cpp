@@ -125,6 +125,10 @@ void TranzitAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypa
     }
     scConnected.store(numSc > 0, std::memory_order_relaxed);
 
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+            ducker.setTransport(pos->getPpqPosition().orFallback(0.0), pos->getBpm().orFallback(0.0), pos->getIsPlaying());
+
     ducker.setParams(readParams(forceBypass || bypass->load() > 0.5f));
     ducker.process(main.getArrayOfWritePointers(), numCh, numSc > 0 ? sc : nullptr, numSc, n);
 

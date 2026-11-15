@@ -16,6 +16,16 @@
 
 namespace tranzit {
 
+// One column of the waveform view: what happened over kScopeStride output samples.
+struct ScopeFrame {
+    float inMin = 0, inMax = 0;    // bass before ducking (the delayed dry signal)
+    float outMin = 0, outMax = 0;  // bass after ducking
+    float kick = 0;                // kick peak, delayed to line up with the output
+    float cutDb = 0;               // deepest cut across the bands (<= 0)
+    double ppq = 0;                // timeline position in beats at the end of the column
+    float bpm = 120;
+};
+
 struct DuckerParams {
     float depthDb     = 12.0f;  // deepest cut, 0..24 dB
     float thresholdDb = -18.0f; // kick band level that gives the full depth
@@ -50,6 +60,13 @@ public:
     void process(float* const* io, int numChannels, const float* const* sc, int numSc, int numSamples);
 
     int latencySamples() const { return delay_; }
+
+    // Host transport for the waveform view. When the host is stopped the position keeps
+    // running at the last tempo, so the view still scrolls.
+    void setTransport(double ppqAtBlockStart, double bpm, bool playing);
+    // UI thread: copies up to maxFrames waiting columns into out and returns how many.
+    int popScope(ScopeFrame* out, int maxFrames);
+    static constexpr int kScopeStride = 64, kScopeCapacity = 8192;
     static int lookaheadSamples(float ms, double sampleRate);
 
     // ---- UI (any thread) ----
@@ -99,6 +116,15 @@ private:
     std::vector<float> ring_[kMaxChannels];
     int ringPos_ = 0, delay_ = 0;
     double mix_ = 1.0, out_ = 1.0, aSmooth_ = 0.0;
+
+    // waveform view
+    std::vector<float> scRing_;
+    ScopeFrame acc_;
+    int accN_ = 0;
+    double ppq_ = 0.0, bpm_ = 120.0;
+    std::vector<ScopeFrame> scope_ = std::vector<ScopeFrame>(kScopeCapacity);
+    std::atomic<int> scopeWrite_ { 0 }, scopeRead_ { 0 };
+    void pushScope();
 
     struct Ui { std::atomic<float> cut { 0.0f }, kick { -120.0f }, bass { -120.0f }; };
     Ui ui_[kBands];
