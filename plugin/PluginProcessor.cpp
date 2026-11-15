@@ -36,6 +36,7 @@ std::unique_ptr<juce::AudioParameterFloat> floatParam(const juce::String& id, co
     return std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID { id, 1 }, name, range, def,
         Attr().withLabel(unit).withStringFromValueFunction([unit, decimals](float v, int) {
+            if (std::abs(v) < 0.5f * std::pow(10.0f, (float) -decimals)) v = 0.0f; // no "-0.0"
             return juce::String(v, decimals) + (unit.isNotEmpty() ? " " + unit : juce::String());
         }));
 }
@@ -54,7 +55,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout QuellAudioProcessor::createL
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
     auto res = std::make_unique<juce::AudioProcessorParameterGroup>("res", "Resonance", "|");
-    res->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::resOn, 1 }, "Resonance On", true));
+    res->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::resOn, 1 }, "Resonance On", false)); // load neutral: nothing processes until you turn it on
     res->addChild(floatParam(ParamIDs::depth, "Depth", { 0.0f, 20.0f, 0.1f }, 8.0f, "dB", 1));
     res->addChild(floatParam(ParamIDs::sharpness, "Sharpness", { 0.0f, 10.0f, 0.01f }, 5.0f, "", 2));
     res->addChild(floatParam(ParamIDs::selectivity, "Selectivity", { 0.0f, 10.0f, 0.01f }, 6.0f, "", 2));

@@ -117,6 +117,25 @@ TEST(null_test_depth0_all_qualities_and_rates) {
     }
 }
 
+// The plug-in loads with the resonance section off. Off must leave audio untouched, even at the
+// default Depth and on material it would otherwise cut.
+TEST(disabled_is_transparent_at_default_settings) {
+    for (Quality q : { Quality::LowLatency, Quality::Standard, Quality::High }) {
+        Suppressor s;
+        s.prepare(48000, 2, q);
+        auto p = defaults();
+        p.enabled = false;
+        s.setParams(p);
+        s.reset();
+        const size_t n = 48000;
+        std::vector<std::vector<float>> in { pinkNoise(n, 5, 0.3), pinkNoise(n, 6, 0.3) };
+        for (auto& ch : in) peaking(ch, 48000, 3200, 16, 18); // a resonance it would cut if enabled
+        auto out = run(s, in, [] { return 480; });
+        const double eL = qt::errorDb(out[0].data(), in[0].data(), n), eR = qt::errorDb(out[1].data(), in[1].data(), n);
+        CHECK_MSG(eL < -120 && eR < -120, "q=%d: %.1f / %.1f dB", (int) q, eL, eR);
+    }
+}
+
 TEST(latency_values_match_writeup) {
     CHECK(fftSizeFor(Quality::LowLatency, 48000) == 1024);
     CHECK(fftSizeFor(Quality::Standard, 48000) == 2048);

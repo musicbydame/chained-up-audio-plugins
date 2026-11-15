@@ -24,6 +24,7 @@ int main(int argc, char** argv) {
         auto* p = proc.apvts.getParameter(id);
         p->setValueNotifyingHost(p->convertTo0to1(v));
     };
+    set(ParamIDs::resOn, 1);
     set(ParamIDs::band(0, "on"), 1); set(ParamIDs::band(0, "freq"), 60); set(ParamIDs::band(0, "type"), 3);
     set(ParamIDs::band(1, "on"), 1); set(ParamIDs::band(1, "freq"), 220); set(ParamIDs::band(1, "gain"), 3.5f); set(ParamIDs::band(1, "q"), 0.8f);
     set(ParamIDs::band(3, "on"), 1); set(ParamIDs::band(3, "freq"), 1500); set(ParamIDs::band(3, "gain"), -2.0f); set(ParamIDs::band(3, "q"), 1.4f);

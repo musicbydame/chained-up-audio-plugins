@@ -8,9 +8,11 @@
 
 using APVTS = juce::AudioProcessorValueTreeState;
 
+// Caption on top, dial, value pill underneath.
 struct Knob : juce::Component {
     explicit Knob(const juce::String& name);
     void attach(APVTS& state, const juce::String& id);
+    void setAccent(juce::Colour c);
     void resized() override;
 
     juce::Slider slider;
@@ -19,7 +21,7 @@ struct Knob : juce::Component {
 };
 
 struct Toggle : juce::TextButton {
-    explicit Toggle(const juce::String& text);
+    explicit Toggle(const juce::String& text, bool pill = false);
     void attach(APVTS& state, const juce::String& id);
     std::unique_ptr<APVTS::ButtonAttachment> attachment;
 };
@@ -45,6 +47,7 @@ public:
 private:
     void timerCallback() override;
     void selectBand(int b);
+    void paintCard(juce::Graphics&, juce::Rectangle<int> r, juce::Colour tint) const;
 
     QuellAudioProcessor& proc;
     QuellLookAndFeel lnf;
@@ -58,7 +61,7 @@ private:
     juce::Label latency;
 
     // resonance section
-    Toggle resOn { "ON" };
+    Toggle resOn { "ON", true };
     Knob depth { "DEPTH" }, sharpness { "SHARPNESS" }, selectivity { "SELECTIVITY" }, attack { "ATTACK" },
          release { "RELEASE" }, mix { "MIX" }, output { "OUTPUT" }, link { "LINK" };
     Choice mode { "MODE", { "Soft", "Hard" } };
@@ -74,5 +77,9 @@ private:
          bandAtt { "ATTACK" }, bandRel { "RELEASE" };
 
     int selectedBand = 0;
-    juce::Rectangle<int> resPanel, bandPanel;
+    juce::Rectangle<int> displayCard, resPanel, bandPanel;
+    juce::Rectangle<int> latencyChip, qualityCaption, cutChip, liveCell, dynHeader, resDivider, bandDivider;
+
+    // live readouts (smoothed in the timer)
+    float cutShown = 0.0f, liveGainShown = 0.0f;
 };

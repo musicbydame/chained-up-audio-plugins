@@ -17,6 +17,8 @@ public:
 
     std::function<void(int)> onBandSelected;
     void setSelectedBand(int b) { selected = b; repaint(); }
+    // Deepest current resonance cut, in dB (<= 0), from the smoothed display data.
+    float maxCutDb() const;
 
     void paint(juce::Graphics&) override;
     void resized() override;
