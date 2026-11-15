@@ -1,5 +1,5 @@
-// quell-render: offline renderer for the Quell core.
-//   quell-render in.wav out.wav [--depth 8] [--sharpness 5] [--selectivity 6] [--attack 5]
+// umbra-render: offline renderer for the UMBRA core.
+//   umbra-render in.wav out.wav [--depth 8] [--sharpness 5] [--selectivity 6] [--attack 5]
 //                [--release 100] [--hard] [--focus-lo 200] [--focus-hi 18000] [--mix 100]
 //                [--delta] [--stereo lr|ms|mid|side] [--link 100] [--quality low|standard|high]
 // Output is 32-bit float WAV, latency-compensated (same length and alignment as the input).
@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-using namespace quell;
+using namespace umbra;
 
 namespace {
 
@@ -81,7 +81,7 @@ bool writeWav(const char* path, const Audio& a) {
 }
 
 int usage() {
-    std::fprintf(stderr, "usage: quell-render in.wav out.wav [--depth dB] [--sharpness 0-10] [--selectivity 0-10]\n"
+    std::fprintf(stderr, "usage: umbra-render in.wav out.wav [--depth dB] [--sharpness 0-10] [--selectivity 0-10]\n"
                          "       [--attack ms] [--release ms] [--hard] [--focus-lo Hz] [--focus-hi Hz] [--mix %%]\n"
                          "       [--delta] [--stereo lr|ms|mid|side] [--link %%] [--quality low|standard|high]\n");
     return 2;

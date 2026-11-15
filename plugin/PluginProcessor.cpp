@@ -1,7 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-using namespace quell;
+using namespace umbra;
 
 namespace {
 
@@ -51,7 +51,7 @@ constexpr float kDefaultBandFreqs[DynamicEq::kNumBands] = { 40, 120, 350, 900, 2
 
 } // namespace
 
-juce::AudioProcessorValueTreeState::ParameterLayout QuellAudioProcessor::createLayout() {
+juce::AudioProcessorValueTreeState::ParameterLayout UmbraAudioProcessor::createLayout() {
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
     auto res = std::make_unique<juce::AudioProcessorParameterGroup>("res", "Resonance", "|");
@@ -101,12 +101,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout QuellAudioProcessor::createL
     return layout;
 }
 
-QuellAudioProcessor::QuellAudioProcessor()
+UmbraAudioProcessor::UmbraAudioProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)
                          .withInput("Sidechain", juce::AudioChannelSet::stereo(), true)),
-      apvts(*this, nullptr, "QuellEQ", createLayout()) {
+      apvts(*this, nullptr, "Umbra", createLayout()) {
     for (int i = 0; i < pCount; ++i) p[i] = apvts.getRawParameterValue(kGlobalIds[i]);
     for (int b = 0; b < DynamicEq::kNumBands; ++b) {
         auto get = [&](const char* n) { return apvts.getRawParameterValue(ParamIDs::band(b, n)); };
@@ -116,7 +116,7 @@ QuellAudioProcessor::QuellAudioProcessor()
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(ParamIDs::bypass));
 }
 
-bool QuellAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+bool UmbraAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
     const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
     if (in != out) return false;
     if (in != juce::AudioChannelSet::mono() && in != juce::AudioChannelSet::stereo()) return false;
@@ -127,7 +127,7 @@ bool QuellAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) con
     return true;
 }
 
-void QuellAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+void UmbraAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     numMainChannels = juce::jlimit(1, 2, getMainBusNumInputChannels());
     sampleRateForUi = sampleRate;
     suppressor.prepare(sampleRate, numMainChannels, (Quality) juce::roundToInt(p[pQuality]->load()));
@@ -138,22 +138,22 @@ void QuellAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) 
 
     const int maxN = fftSizeFor(Quality::High, sampleRate);
     scratchSize = juce::jmax(64, samplesPerBlock);
-    bypassRing.assign(2, std::vector<float>((size_t) maxN, 0.0f));
-    bypassScratch.assign(2, std::vector<float>((size_t) scratchSize, 0.0f));
+    bypassRing.assign((size_t) numMainChannels, std::vector<float>((size_t) maxN, 0.0f));
+    bypassScratch.assign((size_t) numMainChannels, std::vector<float>((size_t) scratchSize, 0.0f));
     bypassPos = 0;
     bypassMix = p[pBypass]->load() > 0.5f ? 1.0 : 0.0;
     bypassStep = 1.0 / juce::jmax(1.0, 0.02 * sampleRate);
     setLatencySamples(suppressor.latencySamples());
 }
 
-void QuellAudioProcessor::reset() {
+void UmbraAudioProcessor::reset() {
     suppressor.reset();
     eq.reset();
     for (auto& r : bypassRing) std::fill(r.begin(), r.end(), 0.0f);
     bypassPos = 0;
 }
 
-SuppressorParams QuellAudioProcessor::readSuppressor() const {
+SuppressorParams UmbraAudioProcessor::readSuppressor() const {
     SuppressorParams s;
     s.enabled = p[pResOn]->load() > 0.5f;
     s.depth = p[pDepth]->load();
@@ -173,7 +173,7 @@ SuppressorParams QuellAudioProcessor::readSuppressor() const {
     return s;
 }
 
-BandParams QuellAudioProcessor::readBand(int i) const {
+BandParams UmbraAudioProcessor::readBand(int i) const {
     const auto& r = bandRefs[i];
     BandParams b;
     b.on = r.on->load() > 0.5f;
@@ -190,7 +190,7 @@ BandParams QuellAudioProcessor::readBand(int i) const {
     return b;
 }
 
-void QuellAudioProcessor::applyQuality() {
+void UmbraAudioProcessor::applyQuality() {
     const auto q = (Quality) juce::jlimit(0, 2, juce::roundToInt(p[pQuality]->load()));
     if (q == suppressor.quality()) return;
     suppressor.setQuality(q);           // no allocation: buffers are sized for High
@@ -199,10 +199,10 @@ void QuellAudioProcessor::applyQuality() {
     setLatencySamples(suppressor.latencySamples()); // the VST3 wrapper forwards this to the host asynchronously
 }
 
-void QuellAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, false); }
-void QuellAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, true); }
+void UmbraAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, false); }
+void UmbraAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, true); }
 
-void QuellAudioProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBypass) {
+void UmbraAudioProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBypass) {
     juce::ScopedNoDenormals noDenormals;
     applyQuality();
 
@@ -228,7 +228,7 @@ void QuellAudioProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBy
     }
 }
 
-void QuellAudioProcessor::processChunk(float* const* io, int numCh, const float* const* sc, int numSc, int n, bool bypassed) {
+void UmbraAudioProcessor::processChunk(float* const* io, int numCh, const float* const* sc, int numSc, int n, bool bypassed) {
     // 1. remember the raw input, delayed by the latency, for bypass
     const int L = suppressor.latencySamples();
     for (int c = 0; c < numCh; ++c) {
@@ -258,15 +258,15 @@ void QuellAudioProcessor::processChunk(float* const* io, int numCh, const float*
     }
 }
 
-juce::AudioProcessorEditor* QuellAudioProcessor::createEditor() { return new QuellAudioProcessorEditor(*this); }
+juce::AudioProcessorEditor* UmbraAudioProcessor::createEditor() { return new UmbraAudioProcessorEditor(*this); }
 
-void QuellAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
+void UmbraAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, destData);
 }
 
-void QuellAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
+void UmbraAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
         if (xml->hasTagName(apvts.state.getType())) apvts.replaceState(juce::ValueTree::fromXml(*xml));
 }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new QuellAudioProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new UmbraAudioProcessor(); }

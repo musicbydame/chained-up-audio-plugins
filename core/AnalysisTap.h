@@ -6,7 +6,7 @@
 #include <atomic>
 #include <cmath>
 
-namespace quell {
+namespace umbra {
 
 template <typename T>
 class TripleBuffer {
@@ -44,4 +44,4 @@ struct AnalysisFrame {
     }
 };
 
-} // namespace quell
+} // namespace umbra

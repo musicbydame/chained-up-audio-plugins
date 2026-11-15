@@ -11,7 +11,7 @@
 #include <atomic>
 #include <cmath>
 
-namespace quell {
+namespace umbra {
 
 enum class BandType { Bell = 0, LowShelf, HighShelf, LowCut, HighCut, Notch };
 enum class CutSlope { dB12 = 0, dB24, dB48 };
@@ -78,4 +78,4 @@ private:
     float scratch_[kMaxChannels][kControlInterval] {};
 };
 
-} // namespace quell
+} // namespace umbra

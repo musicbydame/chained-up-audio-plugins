@@ -4,7 +4,7 @@
 #include <complex>
 #include <cstring>
 
-namespace quell {
+namespace umbra {
 
 namespace {
 constexpr double kButter24[2] = { 0.54119610, 1.30656296 };
@@ -234,4 +234,4 @@ void DynamicEq::process(float* const* io, int numChannels, int numSamples) {
     }
 }
 
-} // namespace quell
+} // namespace umbra

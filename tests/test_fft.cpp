@@ -3,7 +3,7 @@
 
 #include <complex>
 
-using namespace quell;
+using namespace umbra;
 
 namespace {
 void checkFft(Fft& fft, int maxN, int n) {

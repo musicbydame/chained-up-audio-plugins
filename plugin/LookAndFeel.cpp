@@ -6,7 +6,7 @@ namespace {
 constexpr int kValuePillH = 20;
 } // namespace
 
-QuellLookAndFeel::QuellLookAndFeel() {
+UmbraLookAndFeel::UmbraLookAndFeel() {
     setColour(ResizableWindow::backgroundColourId, Palette::face);
     setColour(Label::textColourId, Palette::ink);
     setColour(Slider::textBoxTextColourId, Palette::ink);
@@ -37,17 +37,17 @@ QuellLookAndFeel::QuellLookAndFeel() {
     setColour(TooltipWindow::outlineColourId, Palette::ink);
 }
 
-Font QuellLookAndFeel::font(float height, bool bold) {
+Font UmbraLookAndFeel::font(float height, bool bold) {
     return Font(FontOptions(height, bold ? Font::bold : Font::plain));
 }
 
-Font QuellLookAndFeel::caption() {
+Font UmbraLookAndFeel::caption() {
     return font(10.0f, true).withExtraKerningFactor(0.09f);
 }
 
 // ------------------------------------------------------------------------------------ knobs
 
-Slider::SliderLayout QuellLookAndFeel::getSliderLayout(Slider& s) {
+Slider::SliderLayout UmbraLookAndFeel::getSliderLayout(Slider& s) {
     if (!s.isRotary()) return LookAndFeel_V4::getSliderLayout(s);
     // knob on top, value pill underneath
     Slider::SliderLayout l;
@@ -59,7 +59,7 @@ Slider::SliderLayout QuellLookAndFeel::getSliderLayout(Slider& s) {
     return l;
 }
 
-void QuellLookAndFeel::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float start, float end, Slider& s) {
+void UmbraLookAndFeel::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float start, float end, Slider& s) {
     const float size = (float) jmin(w, h);
     const auto c = Rectangle<int>(x, y, w, h).toFloat().getCentre();
     const float r = size * 0.5f - 1.0f;
@@ -106,7 +106,7 @@ void QuellLookAndFeel::drawRotarySlider(Graphics& g, int x, int y, int w, int h,
     }
 }
 
-Label* QuellLookAndFeel::createSliderTextBox(Slider& s) {
+Label* UmbraLookAndFeel::createSliderTextBox(Slider& s) {
     auto* l = LookAndFeel_V4::createSliderTextBox(s);
     l->setFont(font(12.5f, true));
     l->setColour(Label::textColourId, Palette::ink);
@@ -116,7 +116,7 @@ Label* QuellLookAndFeel::createSliderTextBox(Slider& s) {
     return l;
 }
 
-void QuellLookAndFeel::drawLabel(Graphics& g, Label& l) {
+void UmbraLookAndFeel::drawLabel(Graphics& g, Label& l) {
     // a slider's value box is drawn as a pill tinted with the knob's colour
     if (auto* s = dynamic_cast<Slider*>(l.getParentComponent()); s != nullptr && s->isRotary()) {
         const auto r = l.getLocalBounds().toFloat();
@@ -135,7 +135,7 @@ void QuellLookAndFeel::drawLabel(Graphics& g, Label& l) {
 
 // ------------------------------------------------------------------------------------ buttons
 
-void QuellLookAndFeel::drawButtonBackground(Graphics& g, Button& b, const Colour&, bool highlighted, bool down) {
+void UmbraLookAndFeel::drawButtonBackground(Graphics& g, Button& b, const Colour&, bool highlighted, bool down) {
     const auto r = b.getLocalBounds().toFloat().reduced(0.5f);
     const bool on = b.getToggleState();
     const auto accent = b.findColour(TextButton::buttonOnColourId);
@@ -177,7 +177,7 @@ void QuellLookAndFeel::drawButtonBackground(Graphics& g, Button& b, const Colour
     }
 }
 
-void QuellLookAndFeel::drawButtonText(Graphics& g, TextButton& b, bool, bool) {
+void UmbraLookAndFeel::drawButtonText(Graphics& g, TextButton& b, bool, bool) {
     const bool on = b.getToggleState();
     Colour c = on ? b.findColour(TextButton::textColourOnId) : b.findColour(TextButton::textColourOffId);
     if (b.getProperties().contains("tab") && !on && (bool) b.getProperties()["bandOn"]) c = Palette::ink;
@@ -190,11 +190,11 @@ void QuellLookAndFeel::drawButtonText(Graphics& g, TextButton& b, bool, bool) {
                      Justification::centred, 1);
 }
 
-Font QuellLookAndFeel::getTextButtonFont(TextButton&, int h) { return font(jmin(12.5f, (float) h * 0.42f), true); }
+Font UmbraLookAndFeel::getTextButtonFont(TextButton&, int h) { return font(jmin(12.5f, (float) h * 0.42f), true); }
 
 // ------------------------------------------------------------------------------------ combo boxes
 
-void QuellLookAndFeel::drawComboBox(Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box) {
+void UmbraLookAndFeel::drawComboBox(Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box) {
     const auto r = Rectangle<int>(0, 0, w, h).toFloat().reduced(0.5f);
     const bool enabled = box.isEnabled();
     g.setColour(box.findColour(ComboBox::backgroundColourId).withMultipliedAlpha(enabled ? 1.0f : 0.5f));
@@ -211,16 +211,16 @@ void QuellLookAndFeel::drawComboBox(Graphics& g, int w, int h, bool, int, int, i
     g.strokePath(arrow, PathStrokeType(1.6f, PathStrokeType::curved, PathStrokeType::rounded));
 }
 
-Font QuellLookAndFeel::getComboBoxFont(ComboBox&) { return font(13.5f); }
+Font UmbraLookAndFeel::getComboBoxFont(ComboBox&) { return font(13.5f); }
 
-void QuellLookAndFeel::positionComboBoxText(ComboBox& box, Label& l) {
+void UmbraLookAndFeel::positionComboBoxText(ComboBox& box, Label& l) {
     l.setBounds(10, 1, box.getWidth() - 34, box.getHeight() - 2);
     l.setFont(getComboBoxFont(box));
 }
 
-Font QuellLookAndFeel::getLabelFont(Label& l) { return l.getFont(); }
+Font UmbraLookAndFeel::getLabelFont(Label& l) { return l.getFont(); }
 
-void QuellLookAndFeel::drawPopupMenuBackground(Graphics& g, int w, int h) {
+void UmbraLookAndFeel::drawPopupMenuBackground(Graphics& g, int w, int h) {
     g.fillAll(Palette::panel);
     g.setColour(Palette::line);
     g.drawRect(0, 0, w, h);

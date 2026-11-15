@@ -8,17 +8,19 @@
 // the EQ curve with draggable band nodes, and the two focus handles.
 //
 //   drag node          frequency / gain          double-click empty   add a band
-//   wheel over node    Q                         double-click node    remove band
-//   right-click node   type / dynamic menu       drag focus handles   focus range
+//   wheel over node    Q                         double-click node    turn band off
+//   right-click node   type / dynamic menu       drag focus handles   focus range (resonance on)
 class SpectrumDisplay : public juce::Component, private juce::Timer {
 public:
-    explicit SpectrumDisplay(QuellAudioProcessor&);
+    explicit SpectrumDisplay(UmbraAudioProcessor&);
     ~SpectrumDisplay() override;
 
     std::function<void(int)> onBandSelected;
     void setSelectedBand(int b) { selected = b; repaint(); }
     // Deepest current resonance cut, in dB (<= 0), from the smoothed display data.
     float maxCutDb() const;
+    // The dynamic gain of a band as drawn (smoothed), so readouts move with the display.
+    float shownDynamicGainDb(int b) const { return dyn[b & 7]; }
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -31,7 +33,11 @@ public:
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
-    void timerCallback() override;
+    void tick();
+    void paintStatic(juce::Graphics&, bool resOn) const;
+    void updateCurves();
+    void timerCallback() override; // fallback when vblank callbacks are not arriving
+    bool resonanceOn() const;
 
     juce::Rectangle<float> plot() const;
     float xForFreq(double f) const;
@@ -51,16 +57,29 @@ private:
     void setParam(juce::RangedAudioParameter*, float value);
     void showBandMenu(int b);
 
-    QuellAudioProcessor& proc;
-    quell::BandParams bands[quell::DynamicEq::kNumBands];
-    float dyn[quell::DynamicEq::kNumBands] {};
+    UmbraAudioProcessor& proc;
+    umbra::BandParams bands[umbra::DynamicEq::kNumBands];
+    float dyn[umbra::DynamicEq::kNumBands] {};
 
-    static constexpr int P = quell::AnalysisFrame::kPoints;
+    static constexpr int P = umbra::AnalysisFrame::kPoints;
     float specIn[P], specOut[P], gr[P];
     bool haveFrame = false;
 
     int selected = 0, hover = -1, dragBand = -1, dragFocus = -1;
     juce::Point<float> mousePos { -1, -1 };
     bool mouseInside = false;
+    double lastTick = 0.0;
+    // EQ curves, cached per band and recomputed only when that band (or its live gain) changes
+    static constexpr int kCurvePts = 384;
+    float curveHz[kCurvePts] {};
+    float bandLive[umbra::DynamicEq::kNumBands][kCurvePts] {}, bandStatic[umbra::DynamicEq::kNumBands][kCurvePts] {};
+    float liveSum[kCurvePts] {}, staticSum[kCurvePts] {};
+    struct CurveKey { bool valid = false; umbra::BandType type {}; umbra::CutSlope slope {}; float freq = 0, q = 0, gain = 0, dyn = 0; double fs = 0; };
+    CurveKey liveKey[umbra::DynamicEq::kNumBands], staticKey[umbra::DynamicEq::kNumBands];
+
+    juce::Image staticLayer, sweepStrip; // sweepStrip: 1 px tall, stretched
+    float staticScale = 0.0f;
+    bool staticResOn = false;
+    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
     std::vector<juce::RangedAudioParameter*> gestureParams;
 };

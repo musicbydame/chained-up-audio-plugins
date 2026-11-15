@@ -2,7 +2,7 @@
 #include "LookAndFeel.h"
 
 using namespace juce;
-using namespace quell;
+using namespace umbra;
 
 namespace {
 constexpr double kMinHz = 20.0, kMaxHz = 20000.0;
@@ -17,15 +17,22 @@ String hzLabel(double f) {
 }
 } // namespace
 
-SpectrumDisplay::SpectrumDisplay(QuellAudioProcessor& p) : proc(p) {
+SpectrumDisplay::SpectrumDisplay(UmbraAudioProcessor& p) : proc(p) {
     for (int i = 0; i < P; ++i) { specIn[i] = -120.0f; specOut[i] = -120.0f; gr[i] = 0.0f; }
+    for (int i = 0; i < kCurvePts; ++i) curveHz[i] = (float) (kMinHz * std::pow(kMaxHz / kMinHz, (double) i / (kCurvePts - 1)));
     setOpaque(true);
-    startTimerHz(60);
+    startTimerHz(30);
 }
 
 SpectrumDisplay::~SpectrumDisplay() { stopTimer(); }
 
-void SpectrumDisplay::resized() {}
+void SpectrumDisplay::timerCallback() {
+    if (Time::getMillisecondCounterHiRes() / 1000.0 - lastTick > 0.1) tick();
+}
+
+bool SpectrumDisplay::resonanceOn() const { return proc.apvts.getRawParameterValue(ParamIDs::resOn)->load() > 0.5f; }
+
+void SpectrumDisplay::resized() { staticLayer = {}; sweepStrip = {}; }
 
 Rectangle<float> SpectrumDisplay::plot() const {
     return getLocalBounds().toFloat().withTrimmedLeft(38).withTrimmedRight(34).withTrimmedTop(30).withTrimmedBottom(22);
@@ -62,29 +69,61 @@ float SpectrumDisplay::yForGr(double db) const {
     return r.getY() + (float) (jlimit(0.0, kGrRange, -db) / kGrRange) * r.getHeight() * 0.5f;
 }
 
-void SpectrumDisplay::timerCallback() {
+// Runs once per screen refresh. All easing uses the real elapsed time, so motion is smooth and
+// the same speed whatever the display rate (60 or 120 Hz) or if a frame is dropped.
+void SpectrumDisplay::tick() {
+    const double t = Time::getMillisecondCounterHiRes() / 1000.0;
+    const float dt = lastTick > 0.0 ? (float) jlimit(0.0, 0.1, t - lastTick) : 1.0f / 60.0f;
+    lastTick = t;
+    auto ease = [dt](float tau) { return 1.0f - std::exp(-dt / tau); };
+
     auto& tap = proc.analysis();
     if (tap.fetch()) {
         const auto& f = tap.front();
+        // meter ballistics: quick rise, slow fall, so the analyzer glides instead of flickering
+        const float up = haveFrame ? ease(0.025f) : 1.0f, down = haveFrame ? ease(0.14f) : 1.0f;
+        const float grIn = haveFrame ? ease(0.02f) : 1.0f, grOut = haveFrame ? ease(0.12f) : 1.0f;
         for (int i = 0; i < P; ++i) {
-            // meter ballistics: quick rise, slow fall, so the analyzer glides instead of flickering
-            auto ease = [&](float& v, float target, float up, float down) {
-                v += (target - v) * (haveFrame ? (target > v ? up : down) : 1.0f);
-            };
-            ease(specIn[i], f.inputDb[i], 0.45f, 0.12f);
-            ease(specOut[i], f.outputDb[i], 0.45f, 0.12f);
-            ease(gr[i], f.gainDb[i], 0.15f, 0.5f); // gr <= 0: deeper cuts arrive fast, release slowly
+            specIn[i] += (f.inputDb[i] - specIn[i]) * (f.inputDb[i] > specIn[i] ? up : down);
+            specOut[i] += (f.outputDb[i] - specOut[i]) * (f.outputDb[i] > specOut[i] ? up : down);
+            gr[i] += (f.gainDb[i] - gr[i]) * (f.gainDb[i] < gr[i] ? grIn : grOut); // gr <= 0: deeper cuts arrive fast
         }
         haveFrame = true;
     } else if (haveFrame) {
         // transport stopped or plug-in bypassed by the host: let the display fall away
-        for (int i = 0; i < P; ++i) { specIn[i] -= 0.8f; specOut[i] -= 0.8f; gr[i] *= 0.9f; }
+        const float fall = 48.0f * dt, rel = ease(0.15f);
+        for (int i = 0; i < P; ++i) { specIn[i] -= fall; specOut[i] -= fall; gr[i] -= gr[i] * rel; }
     }
+    // dynamic EQ gain: the audio-side value moves in blocks; glide between them
+    const float dynEase = ease(0.045f);
     for (int b = 0; b < DynamicEq::kNumBands; ++b) {
         bands[b] = proc.readBand(b);
-        dyn[b] = proc.bandDynamicGainDb(b);
+        const float target = (bands[b].on && bands[b].dynamic && bandHasGain(bands[b].type)) ? proc.bandDynamicGainDb(b) : 0.0f;
+        dyn[b] += (target - dyn[b]) * dynEase;
     }
+    updateCurves();
     repaint();
+}
+
+void SpectrumDisplay::updateCurves() {
+    const double fs = proc.currentSampleRate();
+    auto refresh = [&](CurveKey& key, float* out, const BandParams& p, float gain) {
+        const bool same = key.valid && key.type == p.type && key.slope == p.slope && std::abs(key.freq - p.freqHz) < 1e-4f
+                          && std::abs(key.q - p.q) < 1e-5f && std::abs(key.gain - gain) < 0.002f && std::abs(key.fs - fs) < 0.5;
+        if (same) return;
+        key = { true, p.type, p.slope, p.freqHz, p.q, gain, 0.0f, fs };
+        for (int i = 0; i < kCurvePts; ++i) out[i] = (float) DynamicEq::magnitudeDb(p, gain, curveHz[i], fs);
+    };
+    std::fill(std::begin(liveSum), std::end(liveSum), 0.0f);
+    std::fill(std::begin(staticSum), std::end(staticSum), 0.0f);
+    for (int b = 0; b < DynamicEq::kNumBands; ++b) {
+        if (!bands[b].on) continue;
+        refresh(liveKey[b], bandLive[b], bands[b], bands[b].gainDb + dyn[b]);
+        const bool moving = std::abs(dyn[b]) > 0.01f;
+        if (moving) refresh(staticKey[b], bandStatic[b], bands[b], bands[b].gainDb);
+        const float* st = moving ? bandStatic[b] : bandLive[b];
+        for (int i = 0; i < kCurvePts; ++i) { liveSum[i] += bandLive[b][i]; staticSum[i] += st[i]; }
+    }
 }
 
 double SpectrumDisplay::eqCurveDb(double f, bool includeDynamic) const {
@@ -109,7 +148,7 @@ int SpectrumDisplay::hitBand(Point<float> pt) const {
     int best = -1;
     float bestD = kNodeR + 4.0f;
     for (int b = 0; b < DynamicEq::kNumBands; ++b) {
-        if (!bands[b].on && b != selected) continue;
+        if (!bands[b].on) continue;
         const float d = nodePosition(b).getDistanceFrom(pt);
         if (d < bestD) { bestD = d; best = b; }
     }
@@ -117,6 +156,7 @@ int SpectrumDisplay::hitBand(Point<float> pt) const {
 }
 
 int SpectrumDisplay::hitFocus(Point<float> pt) const {
+    if (!resonanceOn()) return -1; // the focus range belongs to the resonance section
     const auto r = plot();
     if (pt.y < r.getY() || pt.y > r.getBottom()) return -1;
     const float xl = xForFreq(proc.apvts.getRawParameterValue(ParamIDs::focusLo)->load());
@@ -147,15 +187,14 @@ float SpectrumDisplay::maxCutDb() const {
     return m;
 }
 
-void SpectrumDisplay::paint(Graphics& g) {
+void SpectrumDisplay::paintStatic(Graphics& g, bool resOn) const {
     g.fillAll(Palette::panel);
     const auto r = plot();
-    const bool resOn = proc.apvts.getRawParameterValue(ParamIDs::resOn)->load() > 0.5f;
 
     // legend
     {
         auto lg = getLocalBounds().toFloat().withHeight(18.0f).withTrimmedLeft(r.getX() - 2);
-        g.setFont(QuellLookAndFeel::font(12.0f));
+        g.setFont(UmbraLookAndFeel::font(12.0f));
         auto item = [&](const String& t, auto swatch) {
             const float tw = GlyphArrangement::getStringWidth(g.getCurrentFont(), t);
             auto sw = lg.removeFromLeft(14.0f).withSizeKeepingCentre(14.0f, 4.0f);
@@ -188,7 +227,7 @@ void SpectrumDisplay::paint(Graphics& g) {
         g.setColour(Palette::grid);
         g.drawVerticalLine(roundToInt(xForFreq(f)), r.getY(), r.getBottom());
     }
-    g.setFont(QuellLookAndFeel::font(11.5f));
+    g.setFont(UmbraLookAndFeel::font(11.5f));
     for (double f : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 }) {
         const float x = xForFreq(f);
         g.setColour(Palette::gridMaj);
@@ -206,22 +245,46 @@ void SpectrumDisplay::paint(Graphics& g) {
                    Justification::centredLeft);
     }
     g.setColour(Palette::coral);
-    g.drawText("GR", Rectangle<float>(r.getX() - 34, r.getY() - 1, 28, 14), Justification::centredRight);
+    if (resOn) g.drawText("GR", Rectangle<float>(r.getX() - 34, r.getY() - 1, 28, 14), Justification::centredRight);
     for (double db : { -6.0, -12.0, -18.0 }) {
+        if (!resOn) break;
         const float y = yForGr(db);
         g.setColour(Palette::coral.withAlpha(0.8f));
         g.drawText(String((int) db), Rectangle<float>(r.getX() - 34, y - 7, 28, 14), Justification::centredRight);
     }
+}
+
+void SpectrumDisplay::paint(Graphics& g) {
+    const auto r = plot();
+    const bool resOn = resonanceOn();
+
+    // static layer (legend, plot background, grid, labels) is cached at the on-screen pixel density.
+    // The context knows the real device-pixel scale (editor transform x retina); multiplying the
+    // display and peer scales by hand double-counts on some platforms and makes a 4x larger image.
+    // The cap keeps the cache bounded on very large windows; beyond it the layer is upscaled a little.
+    const float scale = jlimit(0.5f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    if (staticLayer.isNull() || std::abs(staticScale - scale) > 1e-3f || staticResOn != resOn
+        || staticLayer.getWidth() != roundToInt((float) getWidth() * scale)) {
+        staticLayer = Image(Image::RGB, jmax(1, roundToInt((float) getWidth() * scale)), jmax(1, roundToInt((float) getHeight() * scale)), true);
+        Graphics sg(staticLayer);
+        sg.addTransform(AffineTransform::scale(scale));
+        paintStatic(sg, resOn);
+        staticScale = scale;
+        staticResOn = resOn;
+    }
+    g.drawImageTransformed(staticLayer, AffineTransform::scale(1.0f / staticScale));
 
     g.saveState();
     g.reduceClipRegion(r.toNearestInt());
 
-    // focus band: shade what lies outside it
+    // focus band (resonance only): shade what lies outside it
     const float fLo = proc.apvts.getRawParameterValue(ParamIDs::focusLo)->load();
     const float fHi = proc.apvts.getRawParameterValue(ParamIDs::focusHi)->load();
-    g.setColour(Palette::ink.withAlpha(0.045f));
-    g.fillRect(Rectangle<float>(r.getX(), r.getY(), xForFreq(fLo) - r.getX(), r.getHeight()));
-    g.fillRect(Rectangle<float>(xForFreq(fHi), r.getY(), r.getRight() - xForFreq(fHi), r.getHeight()));
+    if (resOn) {
+        g.setColour(Palette::ink.withAlpha(0.045f));
+        g.fillRect(Rectangle<float>(r.getX(), r.getY(), xForFreq(fLo) - r.getX(), r.getHeight()));
+        g.fillRect(Rectangle<float>(xForFreq(fHi), r.getY(), r.getRight() - xForFreq(fHi), r.getHeight()));
+    }
 
     // spectra: input as a grey line, output filled with the colour sweep
     auto specPath = [&](const float* db, bool closed) {
@@ -248,8 +311,23 @@ void SpectrumDisplay::paint(Graphics& g) {
         g.setColour(Palette::faint);
         g.strokePath(specPath(specIn, false), PathStrokeType(1.1f));
     }
-    g.setGradientFill(sweep(1.0f));
-    g.strokePath(specPath(main, false), PathStrokeType(1.5f));
+    // The outline's colour sweep is blitted through the stroke shape, which is much cheaper than a
+    // gradient stroke every frame. The sweep is horizontal, so a 1-pixel-tall strip stretched to
+    // the full height is enough: a few KB instead of a second full-size bitmap.
+    if (sweepStrip.getWidth() != staticLayer.getWidth()) {
+        sweepStrip = Image(Image::ARGB, staticLayer.getWidth(), 1, true);
+        Graphics sg(sweepStrip);
+        sg.addTransform(AffineTransform::scale(staticScale, 1.0f));
+        sg.setGradientFill(sweep(1.0f));
+        sg.fillRect(getLocalBounds().withHeight(1));
+    }
+    {
+        Path line;
+        PathStrokeType(1.5f).createStrokedPath(line, specPath(main, false));
+        Graphics::ScopedSaveState ss(g);
+        g.reduceClipRegion(line);
+        g.drawImageTransformed(sweepStrip, AffineTransform::scale(1.0f / staticScale, (float) getHeight()));
+    }
 
     // resonance gain reduction, hanging from the top
     if (resOn) {
@@ -270,21 +348,19 @@ void SpectrumDisplay::paint(Graphics& g) {
         g.strokePath(grl, PathStrokeType(1.8f));
     }
 
-    // EQ: selected band's own curve, then the total (static thin, live thick)
-    const int W = jmax(2, (int) r.getWidth() / 2);
-    auto curve = [&](auto fn) {
+    // EQ: selected band's own curve, then the total (static thin, live thick), all from the cache
+    auto curve = [&](const float* db) {
         Path p;
-        for (int i = 0; i <= W; ++i) {
-            const float x = r.getX() + r.getWidth() * (float) i / (float) W;
-            const float y = yForEqDb(jlimit(-kEqRange * 1.3, kEqRange * 1.3, fn(freqForX(x))));
+        p.preallocateSpace(kCurvePts * 3 + 3);
+        for (int i = 0; i < kCurvePts; ++i) {
+            const float x = xForFreq(curveHz[i]);
+            const float y = yForEqDb(jlimit(-kEqRange * 1.3, kEqRange * 1.3, (double) db[i]));
             if (i == 0) p.startNewSubPath(x, y); else p.lineTo(x, y);
         }
         return p;
     };
-    const double fs = proc.currentSampleRate();
     if (bands[selected].on) {
-        const auto& sb = bands[selected];
-        Path p = curve([&](double f) { return DynamicEq::magnitudeDb(sb, sb.gainDb + dyn[selected], f, fs); });
+        Path p = curve(bandLive[selected]);
         Path fill = p;
         fill.lineTo(r.getRight(), yForEqDb(0));
         fill.lineTo(r.getX(), yForEqDb(0));
@@ -298,10 +374,16 @@ void SpectrumDisplay::paint(Graphics& g) {
     for (int b = 0; b < DynamicEq::kNumBands; ++b) anyDyn |= bands[b].on && std::abs(dyn[b]) > 0.01f;
     if (anyDyn) {
         g.setColour(Palette::curve.withAlpha(0.3f));
-        g.strokePath(curve([&](double f) { return eqCurveDb(f, false); }), PathStrokeType(1.0f));
+        g.strokePath(curve(staticSum), PathStrokeType(1.0f));
     }
-    {
-        const Path total = curve([&](double f) { return eqCurveDb(f, true); });
+    bool anyOn = false;
+    for (int b = 0; b < DynamicEq::kNumBands; ++b) anyOn |= bands[b].on;
+    if (!anyOn) {
+        // nothing engaged: just a quiet 0 dB reference
+        g.setColour(Palette::curve.withAlpha(0.25f));
+        g.drawHorizontalLine(roundToInt(yForEqDb(0.0)), r.getX(), r.getRight());
+    } else {
+        const Path total = curve(liveSum);
         g.setColour(Palette::curve.withAlpha(0.12f));
         g.strokePath(total, PathStrokeType(4.0f, PathStrokeType::curved, PathStrokeType::rounded),
                      AffineTransform::translation(0.0f, 1.5f));
@@ -310,7 +392,7 @@ void SpectrumDisplay::paint(Graphics& g) {
     }
 
     // focus handles
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < (resOn ? 2 : 0); ++i) {
         const float x = xForFreq(i == 0 ? fLo : fHi);
         g.setColour(Palette::blue.withAlpha(dragFocus == i ? 0.9f : 0.55f));
         g.drawLine(x, r.getY(), x, r.getBottom(), 1.5f);
@@ -322,12 +404,14 @@ void SpectrumDisplay::paint(Graphics& g) {
     }
 
     // band nodes
-    g.setFont(QuellLookAndFeel::font(11.5f, true));
+    g.setFont(UmbraLookAndFeel::font(11.5f, true));
     for (int b = 0; b < DynamicEq::kNumBands; ++b) {
-        if (!bands[b].on && b != selected) continue;
+        if (!bands[b].on) continue;
         const auto pos = nodePosition(b);
         const auto col = Palette::band(b);
-        if (bands[b].on && bandHasGain(bands[b].type) && std::abs(dyn[b]) > 0.05f) {
+        if (bandHasGain(bands[b].type) && std::abs(dyn[b]) > 0.02f) {
+            // fade the stem in with the amount of movement, so it never pops on or off
+            const float vis = jlimit(0.0f, 1.0f, std::abs(dyn[b]) / 0.6f);
             const float yd = yForEqDb(jlimit(-kEqRange, kEqRange, (double) (bands[b].gainDb + dyn[b])));
             Path stem;
             stem.startNewSubPath(pos.x, pos.y);
@@ -335,10 +419,10 @@ void SpectrumDisplay::paint(Graphics& g) {
             Path dashed;
             const float dashes[] = { 3.0f, 4.0f };
             PathStrokeType(2.0f).createDashedStroke(dashed, stem, dashes, 2);
-            g.setColour(col);
+            g.setColour(col.withAlpha(vis));
             g.fillPath(dashed);
             g.fillEllipse(pos.x - 5, yd - 5, 10, 10);
-            g.setColour(Colours::white);
+            g.setColour(Colours::white.withAlpha(vis));
             g.drawEllipse(pos.x - 5, yd - 5, 10, 10, 1.5f);
         }
         const float rr = kNodeR + (b == hover || b == dragBand ? 1.5f : 0.0f);
@@ -350,19 +434,13 @@ void SpectrumDisplay::paint(Graphics& g) {
             g.drawEllipse(pos.x - sr, pos.y - sr, sr * 2, sr * 2, 1.5f);
         }
         const auto node = Rectangle<float>(rr * 2, rr * 2).withCentre(pos);
-        if (bands[b].on) {
+        {
             g.setColour(Palette::ink.withAlpha(0.18f));
             g.fillEllipse(node.translated(0, 1.5f).expanded(1.0f));
             g.setColour(col);
             g.fillEllipse(node);
             g.setColour(Colours::white);
             g.drawEllipse(node.expanded(1.0f), 2.5f);
-            g.drawText(String(b + 1), node, Justification::centred);
-        } else {
-            g.setColour(Colours::white);
-            g.fillEllipse(node);
-            g.setColour(col);
-            g.drawEllipse(node, 2.0f);
             g.drawText(String(b + 1), node, Justification::centred);
         }
         if (bands[b].dynamic && bandHasGain(bands[b].type)) {
@@ -378,7 +456,7 @@ void SpectrumDisplay::paint(Graphics& g) {
         const int idx = jlimit(0, P - 1, roundToInt(std::log(f / AnalysisFrame::kMinHz) / std::log(AnalysisFrame::kMaxHz / AnalysisFrame::kMinHz) * (P - 1)));
         String t = hzLabel(f) + "   EQ " + String(eqCurveDb(f, true), 1) + " dB";
         if (resOn) t << "   cut " << String(gr[idx], 1) << " dB";
-        g.setFont(QuellLookAndFeel::font(12.0f));
+        g.setFont(UmbraLookAndFeel::font(12.0f));
         const float tw = GlyphArrangement::getStringWidth(g.getCurrentFont(), t) + 20.0f;
         const auto box = Rectangle<float>(r.getRight() - tw - 8, r.getBottom() - 30, tw, 22);
         g.setColour(Colours::white.withAlpha(0.92f));

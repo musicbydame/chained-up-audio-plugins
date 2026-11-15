@@ -3,13 +3,13 @@
 //   forward(): N real samples  -> K+1 complex bins (true DFT, no scaling), K = N/2
 //   inverse(): K+1 complex bins -> N real samples (true inverse DFT, includes 1/N)
 // Backends: Apple Accelerate (vDSP) on Apple platforms, a portable radix-2 FFT elsewhere.
-// Define QUELL_FFT_PORTABLE to force the portable backend (used by the tests).
+// Define UMBRA_FFT_PORTABLE to force the portable backend (used by the tests).
 
 #include <cstddef>
 #include <memory>
 #include <vector>
 
-namespace quell {
+namespace umbra {
 
 class Fft {
 public:
@@ -33,4 +33,4 @@ private:
     int n_ = 0;
 };
 
-} // namespace quell
+} // namespace umbra

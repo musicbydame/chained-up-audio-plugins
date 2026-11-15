@@ -1,15 +1,15 @@
 #include "PluginEditor.h"
+#include "DameLogo.h"
 
 using namespace juce;
 
 namespace {
-constexpr int kWidth = 1180, kHeight = 900;
-constexpr int kPad = 20, kHeaderH = 52, kGap = 14, kDisplayCardH = 400;
+constexpr int kPad = 20, kHeaderH = 52, kGap = 14, kPanelsH = 380, kBandPanelW = 520;
 constexpr int kKnobH = 100, kCaptionH = 14;
 
 void styleCaption(Label& l, const String& text, Justification j = Justification::centred) {
     l.setText(text, dontSendNotification);
-    l.setFont(QuellLookAndFeel::caption());
+    l.setFont(UmbraLookAndFeel::caption());
     l.setColour(Label::textColourId, Palette::dim);
     l.setJustificationType(j);
     l.setBorderSize({});
@@ -88,11 +88,11 @@ void Choice::resized() {
 
 // ---------------------------------------------------------------------------------- editor
 
-QuellAudioProcessorEditor::QuellAudioProcessorEditor(QuellAudioProcessor& p)
-    : AudioProcessorEditor(&p), proc(p), display(p) {
+UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p) {
     auto& s = proc.apvts;
 
     addAndMakeVisible(display);
+    display.setComponentID("display");
     display.onBandSelected = [this](int b) { selectBand(b); };
 
     bypass.attach(s, ParamIDs::bypass);
@@ -101,7 +101,7 @@ QuellAudioProcessorEditor::QuellAudioProcessorEditor(QuellAudioProcessor& p)
     quality.label.setVisible(false);
     quality.box.setColour(ComboBox::backgroundColourId, Palette::panel);
     quality.box.setTooltip("FFT size. Changes the plug-in latency, so it is not automatable.");
-    latency.setFont(QuellLookAndFeel::font(12.5f));
+    latency.setFont(UmbraLookAndFeel::font(12.5f));
     latency.setColour(Label::textColourId, Palette::dim);
     latency.setJustificationType(Justification::centredLeft);
     latency.setInterceptsMouseClicks(false, false);
@@ -143,7 +143,7 @@ QuellAudioProcessorEditor::QuellAudioProcessorEditor(QuellAudioProcessor& p)
                                                             &output, &link, &mode, &stereo, &sidechain, &delta })
         addAndMakeVisible(c);
 
-    for (int b = 0; b < quell::DynamicEq::kNumBands; ++b) {
+    for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) {
         auto& btn = bandButtons[b];
         btn.setButtonText(String(b + 1));
         btn.getProperties().set("tab", true);
@@ -168,19 +168,23 @@ QuellAudioProcessorEditor::QuellAudioProcessorEditor(QuellAudioProcessor& p)
 
     // start on the first enabled band, if any
     int first = 0;
-    for (int b = 0; b < quell::DynamicEq::kNumBands; ++b)
+    for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b)
         if (proc.readBand(b).on) { first = b; break; }
     selectBand(first);
 
     setLookAndFeel(&lnf); // after the children exist, so they all pick it up
     setSize(kWidth, kHeight);
+    tick();
     startTimerHz(30);
-    timerCallback();
 }
 
-QuellAudioProcessorEditor::~QuellAudioProcessorEditor() { setLookAndFeel(nullptr); }
+void UmbraPanel::timerCallback() {
+    if (Time::getMillisecondCounterHiRes() - lastTickMs > 100.0) tick();
+}
 
-void QuellAudioProcessorEditor::selectBand(int b) {
+UmbraPanel::~UmbraPanel() { stopTimer(); setLookAndFeel(nullptr); }
+
+void UmbraPanel::selectBand(int b) {
     selectedBand = b;
     auto& s = proc.apvts;
     bandOn.attach(s, ParamIDs::band(b, "on"));
@@ -200,16 +204,16 @@ void QuellAudioProcessorEditor::selectBand(int b) {
     for (auto* k : { &bandFreq, &bandGain, &bandQ, &bandThr, &bandRange, &bandAtt, &bandRel }) k->setAccent(col);
     display.setSelectedBand(b);
     liveGainShown = proc.readBand(b).gainDb;
-    timerCallback();
+    tick();
     repaint();
 }
 
-void QuellAudioProcessorEditor::timerCallback() {
+void UmbraPanel::tick() {
     const double fs = proc.currentSampleRate();
     const int lat = proc.getLatencySamples();
     latency.setText("Latency " + String(lat) + String(CharPointer_UTF8(" smp  \xc2\xb7  ")) + String(1000.0 * lat / fs, 1) + " ms", dontSendNotification);
 
-    for (int b = 0; b < quell::DynamicEq::kNumBands; ++b) {
+    for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) {
         auto& btn = bandButtons[b];
         const bool on = proc.readBand(b).on;
         btn.setToggleState(b == selectedBand, dontSendNotification);
@@ -219,8 +223,8 @@ void QuellAudioProcessorEditor::timerCallback() {
         }
     }
     const auto band = proc.readBand(selectedBand);
-    const bool hasGain = quell::bandHasGain(band.type);
-    const bool isCut = band.type == quell::BandType::LowCut || band.type == quell::BandType::HighCut;
+    const bool hasGain = umbra::bandHasGain(band.type);
+    const bool isCut = band.type == umbra::BandType::LowCut || band.type == umbra::BandType::HighCut;
     bandGain.setEnabled(hasGain);
     bandSlope.setEnabled(isCut);
     bandDyn.setEnabled(hasGain);
@@ -234,20 +238,29 @@ void QuellAudioProcessorEditor::timerCallback() {
     stereo.setEnabled(stereoBus);
     link.setEnabled(stereoBus);
 
-    // live readouts: ease toward the target so the meters glide
+    // live readouts: ease toward the target by elapsed time, so the meters glide at any frame rate
+    const double now = Time::getMillisecondCounterHiRes();
+    const float dt = lastTickMs > 0.0 ? (float) jlimit(0.0, 0.1, (now - lastTickMs) / 1000.0) : 1.0f;
+    lastTickMs = now;
+    auto ease = [dt](float tau) { return 1.0f - std::exp(-dt / tau); };
     const float cut = res ? display.maxCutDb() : 0.0f;
-    cutShown += (cut - cutShown) * (cut > cutShown ? 0.5f : 0.15f);
-    const float live = (band.on && hasGain) ? band.gainDb + (band.dynamic ? proc.bandDynamicGainDb(selectedBand) : 0.0f) : 0.0f;
-    liveGainShown += (live - liveGainShown) * 0.35f;
-    repaint(cutChip);
-    repaint(liveCell);
+    cutShown += (cut - cutShown) * ease(cut < cutShown ? 0.04f : 0.25f);
+    const float live = (band.on && hasGain) ? band.gainDb + (band.dynamic ? display.shownDynamicGainDb(selectedBand) : 0.0f) : 0.0f;
+    liveGainShown += (live - liveGainShown) * ease(0.05f);
+    // only repaint the readouts when what they show has actually moved
+    if (std::abs(cutShown - cutDrawn) > 0.01f) { cutDrawn = cutShown; repaint(cutChip); }
+    if (std::abs(liveGainShown - liveDrawn) > 0.01f) { liveDrawn = liveGainShown; repaint(liveCell); }
 }
 
-void QuellAudioProcessorEditor::paintCard(Graphics& g, Rectangle<int> r, Colour tint) const {
+void UmbraPanel::paintCard(Graphics& g, Rectangle<int> r, Colour tint) const {
     const auto rf = r.toFloat();
     Path shape;
     shape.addRoundedRectangle(rf, 18.0f);
-    DropShadow(Colour(0x12161a23), 22, { 0, 8 }).drawForPath(g, shape);
+    // soft shadow from a few translucent layers: much cheaper than a blur on every repaint
+    for (int i = 6; i >= 1; --i) {
+        g.setColour(Colour(0x04161a23));
+        g.fillRoundedRectangle(rf.translated(0.0f, 2.0f + (float) i).expanded((float) i * 1.6f), 18.0f + (float) i * 1.6f);
+    }
     g.setColour(Palette::panel);
     g.fillPath(shape);
     if (!tint.isTransparent()) {
@@ -261,29 +274,24 @@ void QuellAudioProcessorEditor::paintCard(Graphics& g, Rectangle<int> r, Colour 
     g.drawRoundedRectangle(rf.reduced(0.5f), 18.0f, 1.0f);
 }
 
-void QuellAudioProcessorEditor::paint(Graphics& g) {
+void UmbraPanel::paint(Graphics& g) {
     g.fillAll(Palette::face);
 
     // ---- header: logo, name, latency chip, quality caption
     {
-        const auto logo = Rectangle<float>((float) kPad, (float) kPad + 7, 38, 38);
-        ColourGradient logoFill(Palette::blue, logo.getX(), logo.getY(), Palette::band(5), logo.getRight(), logo.getBottom(), false);
-        logoFill.addColour(0.5, Palette::band(6));
-        g.setGradientFill(logoFill);
-        g.fillRoundedRectangle(logo, 11.0f);
-        Path wave;
-        wave.startNewSubPath(logo.getX() + 7, logo.getY() + 24);
-        wave.cubicTo(logo.getX() + 11, logo.getY() + 24, logo.getX() + 12.5f, logo.getY() + 13, logo.getX() + 17, logo.getY() + 14.5f);
-        wave.cubicTo(logo.getX() + 21.5f, logo.getY() + 16, logo.getX() + 22, logo.getY() + 28, logo.getX() + 31, logo.getY() + 12);
-        g.setColour(Colours::white);
-        g.strokePath(wave, PathStrokeType(3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        // The DAME logo, fitted to the header height.
+        static const Path dameLogo = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
+        const float logoH = 50.0f, logoW = logoH * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
+        const auto logo = Rectangle<float>((float) kPad, (float) kPad + 1, logoW, logoH);
+        g.setColour(Palette::ink);
+        g.fillPath(dameLogo, dameLogo.getTransformToScaleToFit(logo, true));
 
         g.setColour(Palette::ink);
-        g.setFont(QuellLookAndFeel::font(21.0f, true));
-        g.drawText("Quell EQ", (int) logo.getRight() + 12, kPad + 6, 200, 24, Justification::centredLeft);
+        g.setFont(UmbraLookAndFeel::font(21.0f, true));
+        g.drawText("UMBRA", (int) logo.getRight() + 14, kPad + 6, 200, 24, Justification::centredLeft);
         g.setColour(Palette::dim);
-        g.setFont(QuellLookAndFeel::font(12.0f));
-        g.drawText("Resonance suppressor + dynamic EQ", (int) logo.getRight() + 12, kPad + 30, 260, 16, Justification::centredLeft);
+        g.setFont(UmbraLookAndFeel::font(12.0f));
+        g.drawText("Resonance suppressor + dynamic EQ", (int) logo.getRight() + 14, kPad + 30, 260, 16, Justification::centredLeft);
 
         g.setColour(Palette::panel);
         g.fillRoundedRectangle(latencyChip.toFloat(), 10.0f);
@@ -293,7 +301,7 @@ void QuellAudioProcessorEditor::paint(Graphics& g) {
         g.fillEllipse((float) latencyChip.getX() + 14, (float) latencyChip.getCentreY() - 3.5f, 7, 7);
 
         g.setColour(Palette::dim);
-        g.setFont(QuellLookAndFeel::caption());
+        g.setFont(UmbraLookAndFeel::caption());
         g.drawText("QUALITY", qualityCaption, Justification::centredRight);
     }
 
@@ -304,7 +312,7 @@ void QuellAudioProcessorEditor::paint(Graphics& g) {
 
     auto title = [&](int x, int y, const String& t) {
         g.setColour(Palette::ink);
-        g.setFont(QuellLookAndFeel::font(17.0f, true));
+        g.setFont(UmbraLookAndFeel::font(17.0f, true));
         g.drawText(t, x, y, 140, 26, Justification::centredLeft);
     };
 
@@ -324,7 +332,7 @@ void QuellAudioProcessorEditor::paint(Graphics& g) {
         const auto chip = cutChip.toFloat();
         g.setColour(Colour(0xfffff0f4));
         g.fillRoundedRectangle(chip, chip.getHeight() * 0.5f);
-        g.setFont(QuellLookAndFeel::font(12.0f));
+        g.setFont(UmbraLookAndFeel::font(12.0f));
         g.setColour(Palette::dim);
         g.drawText("Max cut", chip.withWidth(64).withTrimmedLeft(12), Justification::centredLeft);
         const auto bar = Rectangle<float>(chip.getX() + 70, chip.getCentreY() - 3, 80, 6);
@@ -336,7 +344,7 @@ void QuellAudioProcessorEditor::paint(Graphics& g) {
             g.fillRoundedRectangle(bar.withWidth(jmax(6.0f, bar.getWidth() * frac)), 3.0f);
         }
         g.setColour(Colour(0xffc42a5c));
-        g.setFont(QuellLookAndFeel::font(12.0f, true));
+        g.setFont(UmbraLookAndFeel::font(12.0f, true));
         g.drawText(dbText(-std::abs(cutShown)), chip.withTrimmedLeft(158).withTrimmedRight(10), Justification::centredLeft);
     }
 
@@ -347,7 +355,7 @@ void QuellAudioProcessorEditor::paint(Graphics& g) {
         g.setColour(col);
         g.fillRoundedRectangle(badge, 8.0f);
         g.setColour(Colours::white);
-        g.setFont(QuellLookAndFeel::font(13.0f, true));
+        g.setFont(UmbraLookAndFeel::font(13.0f, true));
         g.drawText(String(selectedBand + 1), badge, Justification::centred);
         title((int) badge.getRight() + 10, (int) badge.getY(), "EQ Band");
     }
@@ -360,13 +368,13 @@ void QuellAudioProcessorEditor::paint(Graphics& g) {
     // ---- dynamics header
     {
         const auto band = proc.readBand(selectedBand);
-        const bool dynOn = band.dynamic && quell::bandHasGain(band.type);
+        const bool dynOn = band.dynamic && umbra::bandHasGain(band.type);
         g.setColour(dynOn ? Palette::band(selectedBand) : Colour(0xffc9cfda));
         g.fillEllipse((float) dynHeader.getX(), (float) dynHeader.getCentreY() - 4, 8, 8);
         g.setColour(Palette::dim);
-        g.setFont(QuellLookAndFeel::caption());
+        g.setFont(UmbraLookAndFeel::caption());
         g.drawText("DYNAMICS", dynHeader.withTrimmedLeft(16), Justification::centredLeft);
-        g.setFont(QuellLookAndFeel::font(11.0f));
+        g.setFont(UmbraLookAndFeel::font(11.0f));
         g.setColour(Colour(0xff6b7385));
         g.drawText(String(CharPointer_UTF8("Drag up/down  \xc2\xb7  double-click resets")), dynHeader, Justification::centredRight);
     }
@@ -374,12 +382,12 @@ void QuellAudioProcessorEditor::paint(Graphics& g) {
     // ---- live gain cell: caption, meter well, value pill
     {
         const auto band = proc.readBand(selectedBand);
-        const bool active = band.on && quell::bandHasGain(band.type);
+        const bool active = band.on && umbra::bandHasGain(band.type);
         const auto col = Palette::band(selectedBand);
         const float a = active ? 1.0f : 0.35f;
         auto r = liveCell;
         g.setColour(Palette::dim.withMultipliedAlpha(a));
-        g.setFont(QuellLookAndFeel::caption());
+        g.setFont(UmbraLookAndFeel::caption());
         g.drawText("LIVE GAIN", r.removeFromTop(kCaptionH), Justification::centred);
         r.removeFromTop(4);
         auto pill = r.removeFromBottom(20).withSizeKeepingCentre(72, 20).toFloat();
@@ -403,12 +411,12 @@ void QuellAudioProcessorEditor::paint(Graphics& g) {
         g.setColour(col.withAlpha(active ? 0.11f : 0.05f));
         g.fillRoundedRectangle(pill, 10.0f);
         g.setColour(Palette::ink.withMultipliedAlpha(a));
-        g.setFont(QuellLookAndFeel::font(12.5f, true));
+        g.setFont(UmbraLookAndFeel::font(12.5f, true));
         g.drawText(dbText(active ? liveGainShown : 0.0f), pill, Justification::centred);
     }
 }
 
-void QuellAudioProcessorEditor::resized() {
+void UmbraPanel::resized() {
     auto r = getLocalBounds().reduced(kPad);
 
     // header
@@ -422,14 +430,17 @@ void QuellAudioProcessorEditor::resized() {
     latencyChip = header.removeFromRight(210).withSizeKeepingCentre(210, 36);
     latency.setBounds(latencyChip.withTrimmedLeft(28).withTrimmedRight(8));
 
+    // responsive: the control panels keep their design height, the graph takes whatever is left;
+    // on wide windows both panels widen (knobs spread out, they never stretch)
     r.removeFromTop(kGap);
-    displayCard = r.removeFromTop(kDisplayCardH);
+    auto panels = r.removeFromBottom(kPanelsH);
+    r.removeFromBottom(kGap);
+    displayCard = r;
     display.setBounds(displayCard.reduced(10, 10));
-    r.removeFromTop(kGap);
 
-    bandPanel = r.removeFromRight(520);
-    r.removeFromRight(kGap);
-    resPanel = r;
+    bandPanel = panels.removeFromRight(jmax(kBandPanelW, roundToInt((float) panels.getWidth() * 0.44f)));
+    panels.removeFromRight(kGap);
+    resPanel = panels;
 
     // resonance panel
     {
@@ -465,7 +476,7 @@ void QuellAudioProcessorEditor::resized() {
     {
         auto p = bandPanel.reduced(20, 18);
         auto top = p.removeFromTop(26);
-        for (int b = quell::DynamicEq::kNumBands - 1; b >= 0; --b) {
+        for (int b = umbra::DynamicEq::kNumBands - 1; b >= 0; --b) {
             bandButtons[b].setBounds(top.removeFromRight(32).withSizeKeepingCentre(32, 30));
             if (b > 0) top.removeFromRight(5);
         }
@@ -496,5 +507,51 @@ void QuellAudioProcessorEditor::resized() {
         auto rowC = p.removeFromTop(kKnobH);
         Knob* dyn4[] = { &bandThr, &bandRange, &bandAtt, &bandRel };
         for (int i = 0; i < 4; ++i) dyn4[i]->setBounds(rowC.getX() + i * cw, rowC.getY(), cw, kKnobH);
+    }
+}
+
+// ---------------------------------------------------------------------------------- editor (scaling shell)
+
+namespace {
+const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
+constexpr int kMinW = 760, kMinH = 580;
+
+// First open: a comfortable size for the screen it is on (about 93% of its height),
+// never smaller than the design size if that fits.
+Rectangle<int> defaultEditorSize() {
+    const double aspect = (double) UmbraPanel::kWidth / UmbraPanel::kHeight;
+    auto area = Rectangle<int>(0, 0, 1600, 1000); // fallback when no display information is available
+    if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        if (d->userBounds.getWidth() > 0 && d->userBounds.getHeight() > 0) area = d->userBounds.toNearestInt();
+    int h = roundToInt(area.getHeight() * 0.93), w = roundToInt(h * aspect);
+    if (w > area.getWidth() * 0.94) { w = roundToInt(area.getWidth() * 0.94); h = roundToInt(w / aspect); }
+    if (w < UmbraPanel::kWidth && UmbraPanel::kWidth <= area.getWidth() && UmbraPanel::kHeight <= area.getHeight())
+        { w = UmbraPanel::kWidth; h = UmbraPanel::kHeight; }
+    return { jmax(kMinW, w), jmax(kMinH, h) };
+}
+} // namespace
+
+UmbraAudioProcessorEditor::UmbraAudioProcessorEditor(UmbraAudioProcessor& p) : AudioProcessorEditor(&p), proc(p), panel(p) {
+    addAndMakeVisible(panel);
+    // reopen at the size the user left it (saved with the plug-in state), else size for the screen.
+    // Read it before setResizeLimits: that call resizes the empty editor, which would overwrite it.
+    auto size = defaultEditorSize();
+    const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
+    if (savedW >= kMinW && savedH >= kMinH) size = { savedW, savedH };
+    setResizable(true, true);
+    setResizeLimits(kMinW, kMinH, 5120, 3200); // any shape: the layout adapts, the scale stays uniform
+    setSize(size.getWidth(), size.getHeight());
+    constructed = true;
+}
+
+void UmbraAudioProcessorEditor::resized() {
+    // uniform scale from the tighter axis; the panel's layout absorbs the other axis
+    const float scale = jmin((float) getWidth() / (float) UmbraPanel::kWidth, (float) getHeight() / (float) UmbraPanel::kHeight);
+    panel.setTransform({});
+    panel.setBounds(0, 0, roundToInt((float) getWidth() / scale), roundToInt((float) getHeight() / scale));
+    panel.setTransform(AffineTransform::scale(scale));
+    if (constructed) {
+        proc.apvts.state.setProperty(kUiWidth, getWidth(), nullptr);
+        proc.apvts.state.setProperty(kUiHeight, getHeight(), nullptr);
     }
 }

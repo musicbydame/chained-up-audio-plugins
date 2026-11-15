@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quell — a dynamic resonance suppressor for Ableton Live (design write-up)</title>
+<title>UMBRA — a dynamic resonance suppressor for Ableton Live (design write-up)</title>
 <style>
   :root {
     --page-bg: var(--background, #f9f9f7);
@@ -116,7 +116,7 @@
 <article class="doc">
 
 <div class="kicker">Design write-up · v0.1 · 15 Nov 2026</div>
-<h1>Quell: a dynamic resonance suppressor for Ableton Live</h1>
+<h1>UMBRA: a dynamic resonance suppressor for Ableton Live</h1>
 <p class="dek">A from-scratch take on the soothe idea: find the frequencies that ring louder than the ones around them <em>right now</em>, turn only those down, then let go.</p>
 
 <div class="tldr">
@@ -149,10 +149,10 @@
 
 <h2 id="s2">2. Signal flow</h2>
 <figure>
-  <div class="panel"><div class="fig-title">Figure 1. One frame through Quell</div>
+  <div class="panel"><div class="fig-title">Figure 1. One frame through UMBRA</div>
   <div class="fig-sub">Left column: the audio path. Right column: the detector that computes the gain mask. Everything in the right column runs once per hop (every 512 samples at 48 kHz).</div>
   <div id="fig-flow"></div></div>
-  <figcaption>The audio is only multiplied by a real, zero-phase gain per bin, so Quell changes magnitudes and adds a fixed delay. It never changes phase relationships, which keeps it mono- and parallel-safe.</figcaption>
+  <figcaption>The audio is only multiplied by a real, zero-phase gain per bin, so UMBRA changes magnitudes and adds a fixed delay. It never changes phase relationships, which keeps it mono- and parallel-safe.</figcaption>
 </figure>
 
 <section class="s3wrap">
@@ -160,7 +160,7 @@
 <p>The controls below drive every figure in this section. The test clip is 1.6 s at 48 kHz: a vocal-like harmonic tone with broad formants, a <b>fixed narrow resonance at 3.2 kHz</b>, a <b>whistle at about 6 kHz from 0.45 to 1.05 s</b>, a snare-like noise burst at 0.20 s and a sibilant burst at 1.20 s (details in <a href="#appA">Appendix A</a>). The spectrum figures show one <em>snapshot</em> frame, which you choose with the last slider.</p>
 
 <div class="controls" id="controls">
-  <div class="hdr"><b>Quell controls (drive Figures 2–8)</b><span><span id="busy">computing…</span> <button class="resetbtn" id="reset" style="margin-left:8px">Reset</button></span></div>
+  <div class="hdr"><b>UMBRA controls (drive Figures 2–8)</b><span><span id="busy">computing…</span> <button class="resetbtn" id="reset" style="margin-left:8px">Reset</button></span></div>
   <div class="ctl-grid">
     <div class="ctl"><label>Depth <output id="o-depth"></output></label><input id="depth" type="range" min="0" max="20" step="0.5"></div>
     <div class="ctl"><label>Sharpness <output id="o-sharpness"></output></label><input id="sharpness" type="range" min="0" max="10" step="0.1"></div>
@@ -189,7 +189,7 @@ y[tH + n] += ½ · w[n] · IFFT(G_t · X_t)[n]</pre>
 <p>15 ms is short enough to catch a resonance on a single syllable and long enough to settle the noise. The attack and release controls come later, on the gain, not on the detector.</p>
 
 <h3>3.3 Robust spectral envelope (Sharpness)</h3>
-<p>This step is the core of the plugin. "Resonance" means "louder than the spectrum around it", so we need a good estimate of <em>the spectrum around it</em>. Quell uses a log-frequency moving average in the <b>power</b> domain, in two passes:</p>
+<p>This step is the core of the plugin. "Resonance" means "louder than the spectrum around it", so we need a good estimate of <em>the spectrum around it</em>. UMBRA uses a log-frequency moving average in the <b>power</b> domain, in two passes:</p>
 <pre>E1 = box_b(P)                    b = 2^(−Sharpness/3.3) octaves, never narrower than 500 Hz
 E  = box_b( min(P, E1 · 10^(6/10)) )    clip anything > 6 dB over the first pass, average again</pre>
 <p>Three choices matter here:</p>
@@ -256,7 +256,7 @@ G_t[k] = c·G_{t−1}[k] + (1−c)·ĝ[k],   c = exp(−H/(fs·τ)),  τ = Attac
 </figure>
 
 <h3>3.7 Resynthesis, Mix and Delta</h3>
-<p>The applied gain multiplies both the positive- and negative-frequency bins (real, zero-phase), followed by an inverse FFT, √Hann and overlap-add. The dry signal is delayed by exactly the STFT latency inside the plugin, so <b>Mix</b> is a true parallel blend with no comb filtering. <b>Delta</b> outputs <code>dry − wet</code>: only what Quell is removing. It's the fastest way to hear whether you're cutting the resonance or the vocal.</p>
+<p>The applied gain multiplies both the positive- and negative-frequency bins (real, zero-phase), followed by an inverse FFT, √Hann and overlap-add. The dry signal is delayed by exactly the STFT latency inside the plugin, so <b>Mix</b> is a true parallel blend with no comb filtering. <b>Delta</b> outputs <code>dry − wet</code>: only what UMBRA is removing. It's the fastest way to hear whether you're cutting the resonance or the vocal.</p>
 <figure>
   <div class="panel"><div class="fig-title">Figure 6. Before and after, snapshot frame</div>
   <div class="fig-sub">Input spectrum versus output spectrum. The output is measured from the processed audio with the same analysis, not estimated.</div>
@@ -308,7 +308,7 @@ G_t[k] = c·G_{t−1}[k] + (1−c)·ĝ[k],   c = exp(−H/(fs·τ)),  τ = Attac
   <li>Universal binary (arm64 + x86_64) on macOS, signed and notarized, or Live on Apple Silicon won't load it cleanly.</li>
 </ul>
 <h3>Latency and delay compensation</h3>
-<p>Quell reports its latency to the host (<code>setLatencySamples(N)</code>). Live's delay compensation (on by default, in the Options menu) delays everything else so playback stays in sync. The cost shows up only when you play <em>through</em> it live:</p>
+<p>UMBRA reports its latency to the host (<code>setLatencySamples(N)</code>). Live's delay compensation (on by default, in the Options menu) delays everything else so playback stays in sync. The cost shows up only when you play <em>through</em> it live:</p>
 <div class="tablewrap"><table>
   <thead><tr><th>Quality</th><th class="num">N at 44.1 / 48 kHz</th><th class="num">Latency at 44.1 kHz</th><th class="num">Latency at 48 kHz</th><th class="num">Latency at 96 kHz*</th><th class="num">Bin spacing (48 kHz)</th></tr></thead>
   <tbody>
@@ -319,9 +319,9 @@ G_t[k] = c·G_{t−1}[k] + (1−c)·ĝ[k],   c = exp(−H/(fs·τ)),  τ = Attac
 </table></div>
 <p class="footnote">* N doubles at 96 kHz, so the latency in milliseconds stays the same.</p>
 <ul>
-  <li><b>Tracking:</b> on a record-armed, monitored track, use Low-latency, or bypass while recording. Live's <i>Reduced Latency When Monitoring</i> option skips compensation on monitored tracks, so Quell's delay will be audible there.</li>
+  <li><b>Tracking:</b> on a record-armed, monitored track, use Low-latency, or bypass while recording. Live's <i>Reduced Latency When Monitoring</i> option skips compensation on monitored tracks, so UMBRA's delay will be audible there.</li>
   <li><b>Changing Quality changes latency.</b> The plugin tells the host, but some hosts only re-align on transport stop. Quality is not automatable for that reason and the UI shows "applies on stop".</li>
-  <li><b>Racks:</b> Live compensates parallel chains, and Mix is already compensated internally, so Quell in one chain of an Audio Effect Rack won't comb-filter against the others.</li>
+  <li><b>Racks:</b> Live compensates parallel chains, and Mix is already compensated internally, so UMBRA in one chain of an Audio Effect Rack won't comb-filter against the others.</li>
 </ul>
 <h3>Host behaviour we have to survive</h3>
 <ul>
@@ -333,7 +333,7 @@ G_t[k] = c·G_{t−1}[k] + (1−c)·ĝ[k],   c = exp(−H/(fs·τ)),  τ = Attac
 
 <h2 id="s7">7. Implementation plan</h2>
 <h3>Architecture</h3>
-<pre>quell/
+<pre>umbra/
 ├─ core/                    # pure C++17, no JUCE: testable on its own
 │  ├─ Stft.h                # FIFO, √Hann windows, overlap-add, latency = N
 │  ├─ Detector.h            # integration, robust envelope, excess, gain curve, focus
@@ -345,7 +345,7 @@ G_t[k] = c·G_{t−1}[k] + (1−c)·ĝ[k],   c = exp(−H/(fs·τ)),  τ = Attac
 │  ├─ PluginEditor.*        # spectrum + GR display, knobs, focus handles
 │  └─ AnalysisTap.h         # lock-free triple buffer: audio thread → UI
 ├─ tests/                   # null test, sweep tests, determinism, block-size fuzz
-└─ tools/quell-render       # offline CLI: wav in → wav out + CSV of internals</pre>
+└─ tools/umbra-render       # offline CLI: wav in → wav out + CSV of internals</pre>
 <h3>Real-time rules</h3>
 <ul>
   <li>No allocation, locks, logging or system calls on the audio thread. Every buffer is sized in <code>prepareToPlay</code>.</li>
@@ -379,7 +379,7 @@ G_t[k] = c·G_{t−1}[k] + (1−c)·ĝ[k],   c = exp(−H/(fs·τ)),  τ = Attac
 <h2 id="s9">9. Test plan</h2>
 <ul>
   <li><b>Null test:</b> Depth 0 must reproduce the delayed input with error below −120 dB (the reference model reaches the figure in the first tile). Run it at every sample rate and Quality setting.</li>
-  <li><b>Latency truth:</b> in Live, duplicate a track, put Quell at Depth 0 on one copy and a phase-inverted Utility on the other. With compensation on, the sum must be silent.</li>
+  <li><b>Latency truth:</b> in Live, duplicate a track, put UMBRA at Depth 0 on one copy and a phase-inverted Utility on the other. With compensation on, the sum must be silent.</li>
   <li><b>Targeted cuts:</b> a static peaking boost on pink noise has to be cut at the right frequency and within ±1 dB of the predicted depth. A swept narrow boost must be followed with a delay set by Attack.</li>
   <li><b>Leave-alone cases:</b> on pink noise, white noise, a clean drum loop and a dry vocal, the average cut must stay under a fixed budget at default settings (catches over-eager detection).</li>
   <li><b>Determinism:</b> real-time render, offline render, and renders at block sizes 1…4,096 (fuzzed) must match bit for bit.</li>
@@ -392,7 +392,7 @@ G_t[k] = c·G_{t−1}[k] + (1−c)·ĝ[k],   c = exp(−H/(fs·τ)),  τ = Attac
 <div class="tablewrap"><table>
   <thead><tr><th>#</th><th>Deliverable</th><th>Done when</th></tr></thead>
   <tbody>
-    <tr><td>M0</td><td>C++ core plus the offline <code>quell-render</code> CLI, matching this JS reference</td><td>Null and targeted-cut tests pass; C++ and JS outputs agree to −90 dB on the test clip.</td></tr>
+    <tr><td>M0</td><td>C++ core plus the offline <code>umbra-render</code> CLI, matching this JS reference</td><td>Null and targeted-cut tests pass; C++ and JS outputs agree to −90 dB on the test clip.</td></tr>
     <tr><td>M1</td><td>JUCE VST3 shell: parameters, latency reporting, a basic generic UI</td><td>Loads in Live 12 on Windows; latency-truth test passes; CPU measured.</td></tr>
     <tr><td>M2</td><td>The real editor: spectrum and GR display, focus handles, Delta</td><td>60 fps display with no audio-thread contention under load.</td></tr>
     <tr><td>M3</td><td>Link, M/S, external sidechain, Quality modes</td><td>Sidechain routing verified in Live 11 and 12; image stays stable at Link 100%.</td></tr>
@@ -419,13 +419,13 @@ G_t[k] = c·G_{t−1}[k] + (1−c)·ĝ[k],   c = exp(−H/(fs·τ)),  τ = Attac
   <li>A noise floor at about −56 dBFS.</li>
 </ul>
 <h2 id="appB">Appendix B: about this document</h2>
-<p>The figures come from <code>docs/figures/quell-ref.js</code>, a direct transcription of §3 into JavaScript (about 250 lines, its own FFT, no dependencies). It's the spec the C++ core has to match in M0. Nothing here is the plugin itself; that gets built after this write-up is signed off.</p>
-<p class="footnote">"Quell" is a working name. This is an independent design for the dynamic-resonance-suppression category that oeksound's soothe popularized. It uses none of their code, assets or naming, and soothe is a trademark of oeksound.</p>
+<p>The figures come from <code>docs/figures/umbra-ref.js</code>, a direct transcription of §3 into JavaScript (about 250 lines, its own FFT, no dependencies). It's the spec the C++ core has to match in M0. Nothing here is the plugin itself; that gets built after this write-up is signed off.</p>
+<p class="footnote">UMBRA is made by Chained Up Audio. It is an independent design for the dynamic-resonance-suppression category that oeksound's soothe popularized. It uses none of their code, assets or naming, and soothe is a trademark of oeksound.</p>
 
 </article>
 
 <script>
-// Quell reference model (JavaScript).
+// UMBRA reference model (JavaScript).
 // This is NOT the plugin. It is a direct, offline transcription of the algorithm in the
 // write-up, used to generate every figure from real computation instead of hand-drawn curves.
 // Runs in the browser (inlined into the write-up) and in Node (for sanity checks).
@@ -686,14 +686,14 @@ G_t[k] = c·G_{t−1}[k] + (1−c)·ĝ[k],   c = exp(−H/(fs·τ)),  τ = Attac
   }
 
   const api = { makeTestClip, processClip, analyzeFrame, mapParams, transferCurve, focusWeight, dB };
-  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.QuellRef = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.UmbraRef = api;
 })(typeof self !== "undefined" ? self : this);
 
 </script>
 <script>
 (function () {
   "use strict";
-  const Q = window.QuellRef;
+  const Q = window.UmbraRef;
   const NS = "http://www.w3.org/2000/svg";
   const root = document.documentElement;
 
@@ -944,7 +944,7 @@ G_t[k] = c·G_{t−1}[k] + (1−c)·ĝ[k],   c = exp(−H/(fs·τ)),  τ = Attac
     const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Proposed plug-in interface" }, host);
     el("rect", { x: 0, y: 0, width: W, height: H, rx: 12, fill: face }, svg);
     const T = (x, y, t, o = {}) => { const e = el("text", { x, y, fill: o.fill || ink, "font-size": o.size || 12, "font-weight": o.weight || 400, "text-anchor": o.anchor || "start", "letter-spacing": o.ls || 0 }, svg); e.textContent = t; return e; };
-    T(22, 34, "QUELL", { size: 17, weight: 700, ls: 3 });
+    T(22, 34, "UMBRA", { size: 17, weight: 700, ls: 3 });
     T(102, 34, "resonance suppressor", { size: 12, fill: dim });
     el("rect", { x: 330, y: 16, width: 240, height: 26, rx: 6, fill: panel, stroke: line }, svg);
     T(450, 34, "Vocal · de-harsh", { anchor: "middle" });

@@ -4,7 +4,7 @@
 
 #include <cmath>
 
-namespace quell {
+namespace umbra {
 
 enum class Mode { Soft = 0, Hard = 1 };
 enum class StereoMode { LR = 0, MS = 1, Mid = 2, Side = 3 };
@@ -29,7 +29,7 @@ struct SuppressorParams {
 };
 
 // Internal values derived from the user-facing controls. Mirrors mapParams() in
-// docs/figures/quell-ref.js exactly.
+// docs/figures/umbra-ref.js exactly.
 struct MappedParams {
     double depth, envOct, maskOct, theta, knee, attack, release, fLo, fHi;
     static constexpr double envMinHz   = 500.0;  // envelope never narrower than this (full width)
@@ -59,4 +59,4 @@ inline int fftSizeFor(Quality q, double sampleRate) {
     return base * mult;
 }
 
-} // namespace quell
+} // namespace umbra

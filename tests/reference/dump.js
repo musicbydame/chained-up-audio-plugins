@@ -1,9 +1,9 @@
 // Runs the JS reference model on the write-up's test clip and prints "x y" per sample.
-// Usage: jsc docs/figures/quell-ref.js tests/reference/dump.js -- <config>
+// Usage: jsc docs/figures/umbra-ref.js tests/reference/dump.js -- <config>
 // Kept in sync with the configs in tests/test_suppressor.cpp.
 const cliArgs = typeof arguments !== "undefined" ? arguments : [];
 (function () {
-  const Q = QuellRef;
+  const Q = UmbraRef;
   const configs = {
     default: { depth: 8, sharpness: 5, selectivity: 6, attack: 5, release: 100, mode: "soft", focusLo: 200, focusHi: 18000 },
     hard: { depth: 14, sharpness: 8, selectivity: 3, attack: 2, release: 300, mode: "hard", focusLo: 100, focusHi: 12000 },

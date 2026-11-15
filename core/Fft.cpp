@@ -3,18 +3,18 @@
 #include <cassert>
 #include <cmath>
 
-#if defined(__APPLE__) && !defined(QUELL_FFT_PORTABLE)
-  #define QUELL_USE_VDSP 1
+#if defined(__APPLE__) && !defined(UMBRA_FFT_PORTABLE)
+  #define UMBRA_USE_VDSP 1
   #include <Accelerate/Accelerate.h>
 #else
-  #define QUELL_USE_VDSP 0
+  #define UMBRA_USE_VDSP 0
 #endif
 
-namespace quell {
+namespace umbra {
 
 static int log2i(int n) { int l = 0; while ((1 << l) < n) ++l; return l; }
 
-#if QUELL_USE_VDSP
+#if UMBRA_USE_VDSP
 
 struct Fft::Impl {
     FFTSetup setup = nullptr;
@@ -164,4 +164,4 @@ void Fft::inverse(const float* re, const float* im, float* time) {
 
 #endif
 
-} // namespace quell
+} // namespace umbra

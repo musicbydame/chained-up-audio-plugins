@@ -5,7 +5,7 @@
 #include <cstring>
 #include <memory>
 
-using namespace quell;
+using namespace umbra;
 
 namespace {
 
@@ -296,10 +296,10 @@ TEST(sidechain_drives_detection) {
 
 // ---- equivalence with the JS reference model (M0 acceptance: C++ and JS agree to -90 dB) ----
 
-#ifdef QUELL_JSC
+#ifdef UMBRA_JSC
 static bool loadReference(const char* config, std::vector<float>& x, std::vector<double>& y) {
-    const std::string cmd = std::string("\"") + QUELL_JSC + "\" \"" + QUELL_SOURCE_DIR + "/docs/figures/quell-ref.js\" \""
-                          + QUELL_SOURCE_DIR + "/tests/reference/dump.js\" -- " + config;
+    const std::string cmd = std::string("\"") + UMBRA_JSC + "\" \"" + UMBRA_SOURCE_DIR + "/docs/figures/umbra-ref.js\" \""
+                          + UMBRA_SOURCE_DIR + "/tests/reference/dump.js\" -- " + config;
     FILE* f = popen(cmd.c_str(), "r");
     if (!f) return false;
     double a, b;

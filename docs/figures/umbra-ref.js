@@ -1,4 +1,4 @@
-// Quell reference model (JavaScript).
+// UMBRA reference model (JavaScript).
 // This is NOT the plugin. It is a direct, offline transcription of the algorithm in the
 // write-up, used to generate every figure from real computation instead of hand-drawn curves.
 // Runs in the browser (inlined into the write-up) and in Node (for sanity checks).
@@ -259,5 +259,5 @@
   }
 
   const api = { makeTestClip, processClip, analyzeFrame, mapParams, transferCurve, focusWeight, dB };
-  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.QuellRef = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.UmbraRef = api;
 })(typeof self !== "undefined" ? self : this);

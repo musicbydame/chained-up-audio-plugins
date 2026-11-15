@@ -34,9 +34,9 @@ inline juce::Colour band(int i) {
 inline juce::Colour resonance(float t) { return coral.interpolatedWith(amber, juce::jlimit(0.0f, 1.0f, t)); }
 } // namespace Palette
 
-class QuellLookAndFeel : public juce::LookAndFeel_V4 {
+class UmbraLookAndFeel : public juce::LookAndFeel_V4 {
 public:
-    QuellLookAndFeel();
+    UmbraLookAndFeel();
 
     void drawRotarySlider(juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;

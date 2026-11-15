@@ -1,12 +1,12 @@
 #pragma once
 // The per-bin building blocks of the detector and mask shaper (§3.3 – §3.6).
-// Each function is a direct port of its namesake in docs/figures/quell-ref.js.
+// Each function is a direct port of its namesake in docs/figures/umbra-ref.js.
 // All buffers are caller-owned; nothing here allocates.
 
 #include <algorithm>
 #include <cmath>
 
-namespace quell {
+namespace umbra {
 
 struct BinWindow { int lo, hi; };
 
@@ -68,4 +68,4 @@ inline double gainCurve(double excessDb, double depth, double knee) {
     return excessDb > 0.0 ? -depth * (1.0 - std::exp(-excessDb / knee)) : 0.0;
 }
 
-} // namespace quell
+} // namespace umbra

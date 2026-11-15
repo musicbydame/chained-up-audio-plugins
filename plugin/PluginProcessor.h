@@ -28,10 +28,10 @@ inline constexpr const char* bypass = "bypass";
 inline juce::String band(int index, const char* name) { return "b" + juce::String(index + 1) + "_" + name; }
 } // namespace ParamIDs
 
-class QuellAudioProcessor : public juce::AudioProcessor {
+class UmbraAudioProcessor : public juce::AudioProcessor {
 public:
-    QuellAudioProcessor();
-    ~QuellAudioProcessor() override = default;
+    UmbraAudioProcessor();
+    ~UmbraAudioProcessor() override = default;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -62,28 +62,28 @@ public:
 
     // ---- for the editor ----
     juce::AudioProcessorValueTreeState apvts;
-    quell::TripleBuffer<quell::AnalysisFrame>& analysis() { return suppressor.analysis(); }
+    umbra::TripleBuffer<umbra::AnalysisFrame>& analysis() { return suppressor.analysis(); }
     float bandDynamicGainDb(int i) const { return eq.dynamicGainDb(i); }
     double currentSampleRate() const { return sampleRateForUi.load(); }
-    quell::BandParams readBand(int i) const;
+    umbra::BandParams readBand(int i) const;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
 private:
     void process(juce::AudioBuffer<float>& buffer, bool forceBypass);
     void processChunk(float* const* io, int numCh, const float* const* sc, int numSc, int n, bool bypassed);
-    quell::SuppressorParams readSuppressor() const;
+    umbra::SuppressorParams readSuppressor() const;
     void applyQuality();
 
-    quell::Suppressor suppressor;
-    quell::DynamicEq eq;
+    umbra::Suppressor suppressor;
+    umbra::DynamicEq eq;
 
     struct BandRefs {
         std::atomic<float>* on; std::atomic<float>* type; std::atomic<float>* freq; std::atomic<float>* gain;
         std::atomic<float>* q; std::atomic<float>* slope; std::atomic<float>* dyn; std::atomic<float>* thr;
         std::atomic<float>* range; std::atomic<float>* att; std::atomic<float>* rel;
     };
-    BandRefs bandRefs[quell::DynamicEq::kNumBands] {};
+    BandRefs bandRefs[umbra::DynamicEq::kNumBands] {};
     std::atomic<float>* p[17] {};
     juce::AudioParameterBool* bypassParam = nullptr;
 

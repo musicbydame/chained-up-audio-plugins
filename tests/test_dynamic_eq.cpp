@@ -3,7 +3,7 @@
 
 #include <cstring>
 
-using namespace quell;
+using namespace umbra;
 
 namespace {
 

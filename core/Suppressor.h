@@ -14,7 +14,7 @@
 #include <cmath>
 #include <vector>
 
-namespace quell {
+namespace umbra {
 
 class Suppressor {
 public:
@@ -39,10 +39,16 @@ public:
     TripleBuffer<AnalysisFrame>& analysis() { return tap_; }
 
 private:
+    // State that must persist per channel between frames (or across the channel loop).
     struct Channel {
         std::vector<float> inFifo, scFifo, outAcc, outBuf, dry;
         std::vector<float> re, im;
-        std::vector<double> P, Pl, E1, Pc, E, Gt, Gm, Gs, G;
+        std::vector<double> P, Pl, G;
+    };
+    // Intermediate mask buffers, fully rewritten for each channel inside processFrame(), so one
+    // set is shared by all channels.
+    struct Scratch {
+        std::vector<double> E1, Pc, E, Gt, Gm, Gs;
     };
 
     struct Smoother {
@@ -75,6 +81,7 @@ private:
 
     Fft fft_;
     Channel ch_[kMaxChannels];
+    Scratch sx_;
     std::vector<float> window_, frame_, scRe_, scIm_;
     std::vector<double> prefix_, focus_, anaIn_, anaOut_, anaG_;
     std::vector<int> deque_;
@@ -90,4 +97,4 @@ private:
     Smoother mix_, delta_, outGain_;
 };
 
-} // namespace quell
+} // namespace umbra

@@ -36,21 +36,26 @@ struct Choice : juce::Component {
     std::unique_ptr<APVTS::ComboBoxAttachment> attachment;
 };
 
-class QuellAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer {
+// The whole UI, laid out at a fixed design size. The editor scales it as one piece, so every
+// knob, panel and font keeps its proportions at any window size.
+class UmbraPanel : public juce::Component, private juce::Timer {
 public:
-    explicit QuellAudioProcessorEditor(QuellAudioProcessor&);
-    ~QuellAudioProcessorEditor() override;
+    static constexpr int kWidth = 1180, kHeight = 900;
+
+    explicit UmbraPanel(UmbraAudioProcessor&);
+    ~UmbraPanel() override;
 
     void paint(juce::Graphics&) override;
     void resized() override;
 
 private:
-    void timerCallback() override;
+    void tick(); // once per screen refresh (vblank), so the meters run at the display rate
+    void timerCallback() override; // fallback when vblank callbacks are not arriving
     void selectBand(int b);
     void paintCard(juce::Graphics&, juce::Rectangle<int> r, juce::Colour tint) const;
 
-    QuellAudioProcessor& proc;
-    QuellLookAndFeel lnf;
+    UmbraAudioProcessor& proc;
+    UmbraLookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 600 };
 
     SpectrumDisplay display;
@@ -69,7 +74,7 @@ private:
     Toggle sidechain { "SIDECHAIN" }, delta { "DELTA" };
 
     // band section
-    juce::TextButton bandButtons[quell::DynamicEq::kNumBands];
+    juce::TextButton bandButtons[umbra::DynamicEq::kNumBands];
     Toggle bandOn { "ON" }, bandDyn { "DYNAMIC" };
     Choice bandType { "TYPE", { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch" } };
     Choice bandSlope { "SLOPE", { "12 dB/oct", "24 dB/oct", "48 dB/oct" } };
@@ -81,5 +86,18 @@ private:
     juce::Rectangle<int> latencyChip, qualityCaption, cutChip, liveCell, dynHeader, resDivider, bandDivider;
 
     // live readouts (smoothed in the timer)
-    float cutShown = 0.0f, liveGainShown = 0.0f;
+    float cutShown = 0.0f, liveGainShown = 0.0f, cutDrawn = 1.0f, liveDrawn = 1e9f;
+    double lastTickMs = 0.0;
+    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
+};
+
+class UmbraAudioProcessorEditor : public juce::AudioProcessorEditor {
+public:
+    explicit UmbraAudioProcessorEditor(UmbraAudioProcessor&);
+    void resized() override;
+
+private:
+    UmbraAudioProcessor& proc;
+    UmbraPanel panel;
+    bool constructed = false;
 };
