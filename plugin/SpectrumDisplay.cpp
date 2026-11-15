@@ -205,7 +205,7 @@ void SpectrumDisplay::paintStatic(Graphics& g, bool resOn) const {
             lg.removeFromLeft(18.0f);
         };
         item("Output", [&](Rectangle<float> s) {
-            g.setGradientFill(ColourGradient(Palette::blue, s.getX(), 0, Palette::band(1), s.getRight(), 0, false));
+            g.setGradientFill(ColourGradient(Cua::purpleHi, s.getX(), 0, Cua::purpleLo, s.getRight(), 0, false));
             g.fillRoundedRectangle(s, 2.0f);
         });
         item("Input", [&](Rectangle<float> s) { g.setColour(Palette::faint); g.fillRoundedRectangle(s, 2.0f); });
@@ -299,9 +299,8 @@ void SpectrumDisplay::paint(Graphics& g) {
         return p;
     };
     auto sweep = [&](float alpha) {
-        ColourGradient cg(Palette::blue.withAlpha(alpha), r.getX(), 0, Palette::band(7).withAlpha(alpha * 0.7f), r.getRight(), 0, false);
-        cg.addColour(0.45, Palette::band(6).withAlpha(alpha));
-        cg.addColour(0.8, Palette::band(1).withAlpha(alpha * 0.85f));
+        ColourGradient cg(Cua::purpleHi.withAlpha(alpha), r.getX(), 0, Cua::purpleLo.withAlpha(alpha * 0.8f), r.getRight(), 0, false);
+        cg.addColour(0.5, Cua::purple.withAlpha(alpha));
         return cg;
     };
     const float* main = resOn ? specOut : specIn;
@@ -336,7 +335,7 @@ void SpectrumDisplay::paint(Graphics& g) {
         for (int i = 0; i < P; ++i) grp.lineTo(xForFreq(AnalysisFrame::pointHz(i)), yForGr(gr[i]));
         grp.lineTo(r.getRight(), r.getY());
         grp.closeSubPath();
-        g.setGradientFill(ColourGradient(Palette::coral.withAlpha(0.10f), 0, r.getY(), Palette::orange.withAlpha(0.45f),
+        g.setGradientFill(ColourGradient(Cua::shade.withAlpha(0.30f), 0, r.getY(), Cua::shade.withAlpha(0.12f),
                                          0, yForGr(-kGrRange * 0.5), false));
         g.fillPath(grp);
         Path grl;

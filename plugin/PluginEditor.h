@@ -36,11 +36,22 @@ struct Choice : juce::Component {
     std::unique_ptr<APVTS::ComboBoxAttachment> attachment;
 };
 
-// The whole UI, laid out at a fixed design size. The editor scales it as one piece, so every
-// knob, panel and font keeps its proportions at any window size.
+// A value field you drag sideways ("mix 100 %").
+struct Field : juce::Component {
+    explicit Field(const juce::String& name);
+    void attach(APVTS& state, const juce::String& id);
+    void resized() override;
+
+    juce::Slider slider;
+    juce::Label label;
+    std::unique_ptr<APVTS::SliderAttachment> attachment;
+};
+
+// The whole UI. It has a design size; the editor scales it uniformly by the tighter axis and the
+// layout absorbs the spare room on the other axis (the graph takes it).
 class UmbraPanel : public juce::Component, private juce::Timer {
 public:
-    static constexpr int kWidth = 1180, kHeight = 900;
+    static constexpr int kWidth = 1200, kHeight = 800;
 
     explicit UmbraPanel(UmbraAudioProcessor&);
     ~UmbraPanel() override;
@@ -52,40 +63,40 @@ private:
     void tick(); // once per screen refresh (vblank), so the meters run at the display rate
     void timerCallback() override; // fallback when vblank callbacks are not arriving
     void selectBand(int b);
-    void paintCard(juce::Graphics&, juce::Rectangle<int> r, juce::Colour tint) const;
 
     UmbraAudioProcessor& proc;
     UmbraLookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 600 };
-
     SpectrumDisplay display;
 
-    // header
-    Toggle bypass { "BYPASS" };
-    Choice quality { "QUALITY", { "Low-latency", "Standard", "High" } };
+    // sidebar: resonance section
+    Toggle resOn { "on" };
+    Choice mode { "mode", { "Soft", "Hard" } };
+    Choice stereo { "stereo", { "L/R", "M/S", "Mid", "Side" } };
+    Knob depth { "depth" }, sharpness { "sharpness" }, selectivity { "selectivity" }, link { "link" },
+         attack { "attack" }, release { "release" };
+
+    // top bar
     juce::Label latency;
+    Choice quality { "quality", { "Low-latency", "Standard", "High" } };
+    Toggle sidechain { "sidechain" };
 
-    // resonance section
-    Toggle resOn { "ON", true };
-    Knob depth { "DEPTH" }, sharpness { "SHARPNESS" }, selectivity { "SELECTIVITY" }, attack { "ATTACK" },
-         release { "RELEASE" }, mix { "MIX" }, output { "OUTPUT" }, link { "LINK" };
-    Choice mode { "MODE", { "Soft", "Hard" } };
-    Choice stereo { "STEREO", { "L/R", "M/S", "Mid", "Side" } };
-    Toggle sidechain { "SIDECHAIN" }, delta { "DELTA" };
+    // bottom bar
+    Toggle bypass { "bypass" }, delta { "delta" };
+    Field mix { "mix" }, output { "out" };
 
-    // band section
+    // band strip
     juce::TextButton bandButtons[umbra::DynamicEq::kNumBands];
-    Toggle bandOn { "ON" }, bandDyn { "DYNAMIC" };
-    Choice bandType { "TYPE", { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch" } };
-    Choice bandSlope { "SLOPE", { "12 dB/oct", "24 dB/oct", "48 dB/oct" } };
-    Knob bandFreq { "FREQ" }, bandGain { "GAIN" }, bandQ { "Q" }, bandThr { "THRESHOLD" }, bandRange { "RANGE" },
-         bandAtt { "ATTACK" }, bandRel { "RELEASE" };
+    Toggle bandOn { "on" }, bandDyn { "dynamic" };
+    Choice bandType { "type", { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch" } };
+    Choice bandSlope { "slope", { "12 dB/oct", "24 dB/oct", "48 dB/oct" } };
+    Knob bandFreq { "freq" }, bandGain { "gain" }, bandQ { "q" }, bandThr { "threshold" }, bandRange { "range" },
+         bandAtt { "attack" }, bandRel { "release" };
 
     int selectedBand = 0;
-    juce::Rectangle<int> displayCard, resPanel, bandPanel;
-    juce::Rectangle<int> latencyChip, qualityCaption, cutChip, liveCell, dynHeader, resDivider, bandDivider;
+    juce::Rectangle<int> displayCard, bandCard, latencyPill, qualityCaption, cutChip, liveCell, dynDivider;
 
-    // live readouts (smoothed in the timer)
+    // live readouts (smoothed in tick)
     float cutShown = 0.0f, liveGainShown = 0.0f, cutDrawn = 1.0f, liveDrawn = 1e9f;
     double lastTickMs = 0.0;
     juce::VBlankAttachment vblank { this, [this](double) { tick(); } };

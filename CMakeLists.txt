@@ -109,7 +109,8 @@ if(UMBRA_BUILD_PLUGIN)
     plugin/PluginProcessor.cpp
     plugin/PluginEditor.cpp
     plugin/SpectrumDisplay.cpp
-    plugin/LookAndFeel.cpp)
+    shared/ChainedUpTheme.cpp)
+  target_include_directories(Umbra PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shared)
 
   target_compile_definitions(Umbra PUBLIC
     JUCE_WEB_BROWSER=0
@@ -133,7 +134,8 @@ if(UMBRA_BUILD_PLUGIN)
     plugin/PluginProcessor.cpp
     plugin/PluginEditor.cpp
     plugin/SpectrumDisplay.cpp
-    plugin/LookAndFeel.cpp)
+    shared/ChainedUpTheme.cpp)
+  target_include_directories(UmbraSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shared)
   target_compile_definitions(UmbraSnapshot PRIVATE
     JucePlugin_Name="UMBRA"
     JUCE_MODAL_LOOPS_PERMITTED=1
@@ -159,9 +161,9 @@ if(UMBRA_BUILD_PLUGIN)
     VST3_CATEGORIES Fx Dynamics
     AU_MAIN_TYPE kAudioUnitType_Effect
     COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
-  set(TRANZIT_UI_SOURCES tranzit/plugin/TranzitProcessor.cpp tranzit/plugin/TranzitEditor.cpp tranzit/plugin/TranzitLookAndFeel.cpp)
+  set(TRANZIT_UI_SOURCES tranzit/plugin/TranzitProcessor.cpp tranzit/plugin/TranzitEditor.cpp shared/ChainedUpTheme.cpp)
   target_sources(Tranzit PRIVATE ${TRANZIT_UI_SOURCES})
-  target_include_directories(Tranzit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin)
+  target_include_directories(Tranzit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
   target_compile_definitions(Tranzit PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -177,7 +179,7 @@ if(UMBRA_BUILD_PLUGIN)
 
   juce_add_console_app(TranzitSnapshot PRODUCT_NAME "tranzit-snapshot")
   target_sources(TranzitSnapshot PRIVATE tranzit/tools/tranzit-snapshot.cpp ${TRANZIT_UI_SOURCES})
-  target_include_directories(TranzitSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin)
+  target_include_directories(TranzitSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
   target_compile_definitions(TranzitSnapshot PRIVATE
     JucePlugin_Name="TRANZIT"
     JUCE_MODAL_LOOPS_PERMITTED=1

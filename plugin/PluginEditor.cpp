@@ -4,8 +4,7 @@
 using namespace juce;
 
 namespace {
-constexpr int kPad = 20, kHeaderH = 52, kGap = 14, kPanelsH = 380, kBandPanelW = 520;
-constexpr int kKnobH = 100, kCaptionH = 14;
+constexpr int kSideW = 264, kPad = 16, kBarH = 30, kBandCardH = 196, kKnobH = 112, kCaptionH = 18;
 
 void styleCaption(Label& l, const String& text, Justification j = Justification::centred) {
     l.setText(text, dontSendNotification);
@@ -26,11 +25,12 @@ String dbText(float v) {
 
 Knob::Knob(const String& name) {
     slider.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(Slider::TextBoxBelow, false, 72, 20);
-    slider.setRotaryParameters(MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true);
+    slider.setTextBoxStyle(Slider::TextBoxBelow, false, 72, 22);
+    slider.setRotaryParameters(MathConstants<float>::pi * 1.2f, MathConstants<float>::pi * 2.8f, true);
     slider.setVelocityBasedMode(false);
     slider.setMouseDragSensitivity(220);
-    slider.setWantsKeyboardFocus(true);
+    slider.setColour(Slider::textBoxTextColourId, Palette::ink);
+    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
     styleCaption(label, name);
     addAndMakeVisible(slider);
     addAndMakeVisible(label);
@@ -51,7 +51,6 @@ void Knob::setAccent(Colour c) {
 void Knob::resized() {
     auto r = getLocalBounds();
     label.setBounds(r.removeFromTop(kCaptionH));
-    r.removeFromTop(4);
     slider.setBounds(r);
 }
 
@@ -81,12 +80,37 @@ void Choice::resized() {
     auto r = getLocalBounds();
     if (label.isVisible()) {
         label.setBounds(r.removeFromTop(kCaptionH));
-        r.removeFromTop(6);
+        r.removeFromTop(4);
     }
-    box.setBounds(r.removeFromTop(36));
+    box.setBounds(r);
 }
 
-// ---------------------------------------------------------------------------------- editor
+Field::Field(const String& name) {
+    slider.setSliderStyle(Slider::LinearBar);
+    slider.setTextBoxStyle(Slider::TextBoxLeft, false, 80, 30);
+    slider.setColour(Slider::textBoxTextColourId, Palette::ink);
+    slider.setColour(Slider::textBoxBackgroundColourId, Colours::transparentBlack);
+    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
+    styleCaption(label, name, Justification::centredRight);
+    addAndMakeVisible(slider);
+    addAndMakeVisible(label);
+}
+
+void Field::attach(APVTS& state, const String& id) {
+    attachment.reset();
+    attachment = std::make_unique<APVTS::SliderAttachment>(state, id, slider);
+    if (auto* p = state.getParameter(id))
+        slider.setDoubleClickReturnValue(true, p->convertFrom0to1(p->getDefaultValue()));
+}
+
+void Field::resized() {
+    auto r = getLocalBounds();
+    label.setBounds(r.removeFromLeft(34));
+    r.removeFromLeft(8);
+    slider.setBounds(r);
+}
+
+// ---------------------------------------------------------------------------------- panel
 
 UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p) {
     auto& s = proc.apvts;
@@ -95,66 +119,62 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p) {
     display.setComponentID("display");
     display.onBandSelected = [this](int b) { selectBand(b); };
 
-    bypass.attach(s, ParamIDs::bypass);
-    bypass.setColour(TextButton::buttonOnColourId, Palette::amber);
-    quality.attach(s, ParamIDs::quality);
-    quality.label.setVisible(false);
-    quality.box.setColour(ComboBox::backgroundColourId, Palette::panel);
-    quality.box.setTooltip("FFT size. Changes the plug-in latency, so it is not automatable.");
-    latency.setFont(UmbraLookAndFeel::font(12.5f));
-    latency.setColour(Label::textColourId, Palette::dim);
-    latency.setJustificationType(Justification::centredLeft);
-    latency.setInterceptsMouseClicks(false, false);
-    for (Component* c : std::initializer_list<Component*> { &bypass, &quality, &latency }) addAndMakeVisible(c);
-
+    // sidebar
     resOn.attach(s, ParamIDs::resOn);
-    resOn.setColour(TextButton::buttonOnColourId, Palette::coral);
+    resOn.setTooltip("Turn the resonance suppressor on");
+    mode.attach(s, ParamIDs::mode);
+    mode.box.setTooltip("Soft follows the peaks gently; Hard cuts them closer to flat");
+    stereo.attach(s, ParamIDs::stereo);
     depth.attach(s, ParamIDs::depth);
     sharpness.attach(s, ParamIDs::sharpness);
     selectivity.attach(s, ParamIDs::selectivity);
+    link.attach(s, ParamIDs::link);
     attack.attach(s, ParamIDs::attack);
     release.attach(s, ParamIDs::release);
-    mix.attach(s, ParamIDs::mix);
-    output.attach(s, ParamIDs::output);
-    link.attach(s, ParamIDs::link);
-    mode.attach(s, ParamIDs::mode);
-    stereo.attach(s, ParamIDs::stereo);
-    sidechain.attach(s, ParamIDs::sidechain);
-    sidechain.setColour(TextButton::buttonOnColourId, Palette::resonance(0.6f));
-    delta.attach(s, ParamIDs::delta);
-    delta.setColour(TextButton::buttonOnColourId, Palette::amber);
-
-    {
-        Knob* ramp[] = { &depth, &sharpness, &selectivity, &attack, &release, &mix, &output };
-        for (int i = 0; i < 7; ++i) ramp[i]->setAccent(Palette::resonance((float) i / 6.0f));
-        link.setAccent(Palette::coral);
-    }
-
     depth.slider.setTooltip("Maximum cut. No frequency is ever reduced by more than this.");
     sharpness.slider.setTooltip("How narrow a peak must be to count as a resonance (and how narrow the cuts are).");
     selectivity.slider.setTooltip("How far above its surroundings a peak must stand before it is cut.");
     attack.slider.setTooltip("How fast a cut engages.");
     release.slider.setTooltip("How fast a cut lets go.");
-    mix.slider.setTooltip("Parallel blend with the latency-aligned dry signal.");
     link.slider.setTooltip("Stereo link: 100% gives both channels identical cuts.");
+
+    // top bar
+    latency.setFont(UmbraLookAndFeel::font(12.5f));
+    latency.setColour(Label::textColourId, Palette::ink);
+    latency.setJustificationType(Justification::centredLeft);
+    latency.setInterceptsMouseClicks(false, false);
+    quality.attach(s, ParamIDs::quality);
+    quality.label.setVisible(false);
+    quality.box.setTooltip("FFT size. Changes the plug-in latency, so it is not automatable.");
+    sidechain.attach(s, ParamIDs::sidechain);
     sidechain.setTooltip("Detect resonances on the sidechain input, cut them on the main input.");
+
+    // bottom bar
+    bypass.attach(s, ParamIDs::bypass);
+    bypass.setTooltip("Bypass, keeping the latency so timing doesn't jump");
+    delta.attach(s, ParamIDs::delta);
     delta.setTooltip("Listen to only what the resonance section removes.");
-    for (Component* c : std::initializer_list<Component*> { &resOn, &depth, &sharpness, &selectivity, &attack, &release, &mix,
-                                                            &output, &link, &mode, &stereo, &sidechain, &delta })
+    mix.attach(s, ParamIDs::mix);
+    mix.slider.setTooltip("Parallel blend with the latency-aligned dry signal.");
+    output.attach(s, ParamIDs::output);
+    output.slider.setTooltip("Output gain");
+
+    for (Component* c : std::initializer_list<Component*> { &resOn, &mode, &stereo, &depth, &sharpness, &selectivity, &link, &attack,
+                                                            &release, &latency, &quality, &sidechain, &bypass, &delta, &mix, &output })
         addAndMakeVisible(c);
 
+    // band strip
     for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) {
         auto& btn = bandButtons[b];
         btn.setButtonText(String(b + 1));
         btn.getProperties().set("tab", true);
         btn.getProperties().set("bandOn", false);
         btn.setColour(TextButton::buttonOnColourId, Palette::band(b));
-        btn.setColour(TextButton::textColourOnId, Colours::white);
-        btn.setColour(TextButton::textColourOffId, Palette::dim);
         btn.setTooltip("Band " + String(b + 1));
         btn.onClick = [this, b] { selectBand(b); };
         addAndMakeVisible(btn);
     }
+    bandOn.setTooltip("Turn this band on");
     bandDyn.setTooltip("Make this band's gain follow the level in its own frequency range.");
     bandThr.slider.setTooltip("Level in the band's range where the dynamics start.");
     bandRange.slider.setTooltip("How far the dynamics may move the gain. Negative cuts, positive boosts.");
@@ -211,7 +231,8 @@ void UmbraPanel::selectBand(int b) {
 void UmbraPanel::tick() {
     const double fs = proc.currentSampleRate();
     const int lat = proc.getLatencySamples();
-    latency.setText("Latency " + String(lat) + String(CharPointer_UTF8(" smp  \xc2\xb7  ")) + String(1000.0 * lat / fs, 1) + " ms", dontSendNotification);
+    latency.setText("latency " + String(lat) + String(CharPointer_UTF8(" smp  \xc2\xb7  ")) + String(1000.0 * lat / fs, 1) + " ms",
+                    dontSendNotification);
 
     for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) {
         auto& btn = bandButtons[b];
@@ -233,7 +254,8 @@ void UmbraPanel::tick() {
     for (auto* k : { &bandFreq, &bandGain, &bandQ }) k->setAlpha(band.on ? 1.0f : 0.5f);
 
     const bool res = proc.apvts.getRawParameterValue(ParamIDs::resOn)->load() > 0.5f;
-    for (auto* k : { &depth, &sharpness, &selectivity, &attack, &release, &mix, &link }) k->setAlpha(res ? 1.0f : 0.45f);
+    for (Component* k : std::initializer_list<Component*> { &depth, &sharpness, &selectivity, &attack, &release, &link, &mode, &stereo })
+        k->setAlpha(res ? 1.0f : 0.45f);
     const bool stereoBus = proc.getMainBusNumInputChannels() > 1;
     stereo.setEnabled(stereoBus);
     link.setEnabled(stereoBus);
@@ -252,132 +274,73 @@ void UmbraPanel::tick() {
     if (std::abs(liveGainShown - liveDrawn) > 0.01f) { liveDrawn = liveGainShown; repaint(liveCell); }
 }
 
-void UmbraPanel::paintCard(Graphics& g, Rectangle<int> r, Colour tint) const {
-    const auto rf = r.toFloat();
-    Path shape;
-    shape.addRoundedRectangle(rf, 18.0f);
-    // soft shadow from a few translucent layers: much cheaper than a blur on every repaint
-    for (int i = 6; i >= 1; --i) {
-        g.setColour(Colour(0x04161a23));
-        g.fillRoundedRectangle(rf.translated(0.0f, 2.0f + (float) i).expanded((float) i * 1.6f), 18.0f + (float) i * 1.6f);
-    }
-    g.setColour(Palette::panel);
-    g.fillPath(shape);
-    if (!tint.isTransparent()) {
-        g.saveState();
-        g.reduceClipRegion(shape);
-        g.setGradientFill(ColourGradient(tint.withAlpha(0.08f), 0.0f, rf.getY(), tint.withAlpha(0.0f), 0.0f, rf.getY() + 120.0f, false));
-        g.fillRect(rf.withHeight(120.0f));
-        g.restoreState();
-    }
-    g.setColour(Palette::border);
-    g.drawRoundedRectangle(rf.reduced(0.5f), 18.0f, 1.0f);
-}
-
 void UmbraPanel::paint(Graphics& g) {
     g.fillAll(Palette::face);
 
-    // ---- header: logo, name, latency chip, quality caption
+    // ---- sidebar
+    g.setColour(Cua::side);
+    g.fillRect(0, 0, kSideW, getHeight());
+    g.setColour(Cua::line);
+    g.drawVerticalLine(kSideW, 0.0f, (float) getHeight());
+
+    static const Path dameLogo = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
+    const float lh = 38.0f, lw = lh * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
+    const auto logo = Rectangle<float>(22, 22, lw, lh);
+    g.setColour(Palette::ink);
+    g.fillPath(dameLogo, dameLogo.getTransformToScaleToFit(logo, true));
+    g.setFont(UmbraLookAndFeel::font(23.0f, true).withExtraKerningFactor(0.06f));
+    g.drawText("UMBRA", Rectangle<float>(logo.getRight() + 12, 20, 170, 26), Justification::centredLeft);
+    g.setFont(UmbraLookAndFeel::font(12.0f));
+    g.setColour(Palette::dim);
+    g.drawText("resonance suppressor + EQ", Rectangle<float>(logo.getRight() + 12, 44, 180, 16), Justification::centredLeft);
+
+    g.setColour(Palette::ink);
+    g.setFont(UmbraLookAndFeel::font(15.0f, true));
+    g.drawText("resonance", Rectangle<int>(22, 92, 140, 28), Justification::centredLeft);
+
+    // max cut meter
     {
-        // The DAME logo, fitted to the header height.
-        static const Path dameLogo = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
-        const float logoH = 50.0f, logoW = logoH * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
-        const auto logo = Rectangle<float>((float) kPad, (float) kPad + 1, logoW, logoH);
-        g.setColour(Palette::ink);
-        g.fillPath(dameLogo, dameLogo.getTransformToScaleToFit(logo, true));
-
-        g.setColour(Palette::ink);
-        g.setFont(UmbraLookAndFeel::font(21.0f, true));
-        g.drawText("UMBRA", (int) logo.getRight() + 14, kPad + 6, 200, 24, Justification::centredLeft);
-        g.setColour(Palette::dim);
-        g.setFont(UmbraLookAndFeel::font(12.0f));
-        g.drawText("Resonance suppressor + dynamic EQ", (int) logo.getRight() + 14, kPad + 30, 260, 16, Justification::centredLeft);
-
-        g.setColour(Palette::panel);
-        g.fillRoundedRectangle(latencyChip.toFloat(), 10.0f);
-        g.setColour(Palette::border);
-        g.drawRoundedRectangle(latencyChip.toFloat().reduced(0.5f), 10.0f, 1.0f);
-        g.setColour(Palette::band(1));
-        g.fillEllipse((float) latencyChip.getX() + 14, (float) latencyChip.getCentreY() - 3.5f, 7, 7);
-
-        g.setColour(Palette::dim);
-        g.setFont(UmbraLookAndFeel::caption());
-        g.drawText("QUALITY", qualityCaption, Justification::centredRight);
-    }
-
-    // ---- cards
-    paintCard(g, displayCard, Colours::transparentBlack);
-    paintCard(g, resPanel, Palette::coral);
-    paintCard(g, bandPanel, Palette::band(selectedBand));
-
-    auto title = [&](int x, int y, const String& t) {
-        g.setColour(Palette::ink);
-        g.setFont(UmbraLookAndFeel::font(17.0f, true));
-        g.drawText(t, x, y, 140, 26, Justification::centredLeft);
-    };
-
-    // ---- resonance header: gradient badge, title, max-cut meter
-    {
-        const auto badge = Rectangle<float>((float) resPanel.getX() + 20, (float) resPanel.getY() + 18, 26, 26);
-        g.setGradientFill(ColourGradient(Palette::coral, badge.getX(), badge.getY(), Palette::amber, badge.getRight(), badge.getBottom(), false));
-        g.fillRoundedRectangle(badge, 8.0f);
-        Path w;
-        w.startNewSubPath(badge.getX() + 7, badge.getY() + 16);
-        w.cubicTo(badge.getX() + 9, badge.getY() + 16, badge.getX() + 10, badge.getY() + 9, badge.getX() + 12, badge.getY() + 11);
-        w.cubicTo(badge.getX() + 14, badge.getY() + 13, badge.getX() + 15, badge.getY() + 18, badge.getX() + 19, badge.getY() + 10);
-        g.setColour(Colours::white);
-        g.strokePath(w, PathStrokeType(1.8f, PathStrokeType::curved, PathStrokeType::rounded));
-        title((int) badge.getRight() + 10, (int) badge.getY(), "Resonance");
-
         const auto chip = cutChip.toFloat();
-        g.setColour(Colour(0xfffff0f4));
+        g.setColour(Cua::well);
         g.fillRoundedRectangle(chip, chip.getHeight() * 0.5f);
         g.setFont(UmbraLookAndFeel::font(12.0f));
         g.setColour(Palette::dim);
-        g.drawText("Max cut", chip.withWidth(64).withTrimmedLeft(12), Justification::centredLeft);
-        const auto bar = Rectangle<float>(chip.getX() + 70, chip.getCentreY() - 3, 80, 6);
-        g.setColour(Colour(0xfff6d9e2));
+        g.drawText("max cut", chip.withWidth(70).withTrimmedLeft(12), Justification::centredLeft);
+        const auto bar = Rectangle<float>(chip.getX() + 68, chip.getCentreY() - 3, chip.getWidth() - 68 - 70, 6);
+        g.setColour(Cua::track);
         g.fillRoundedRectangle(bar, 3.0f);
         const float frac = jlimit(0.0f, 1.0f, std::abs(cutShown) / 20.0f);
         if (frac > 0.005f) {
-            g.setGradientFill(ColourGradient(Palette::coral, bar.getX(), 0, Palette::amber, bar.getRight(), 0, false));
+            g.setGradientFill(ColourGradient(Cua::purpleHi, bar.getX(), 0, Cua::shade, bar.getRight(), 0, false));
             g.fillRoundedRectangle(bar.withWidth(jmax(6.0f, bar.getWidth() * frac)), 3.0f);
         }
-        g.setColour(Colour(0xffc42a5c));
+        g.setColour(Cua::shade);
         g.setFont(UmbraLookAndFeel::font(12.0f, true));
-        g.drawText(dbText(-std::abs(cutShown)), chip.withTrimmedLeft(158).withTrimmedRight(10), Justification::centredLeft);
+        g.drawText(dbText(-std::abs(cutShown)), chip.withTrimmedLeft(chip.getWidth() - 66).withTrimmedRight(10), Justification::centredRight);
     }
 
-    // ---- band header: numbered badge and title
-    {
-        const auto col = Palette::band(selectedBand);
-        const auto badge = Rectangle<float>((float) bandPanel.getX() + 20, (float) bandPanel.getY() + 18, 26, 26);
-        g.setColour(col);
-        g.fillRoundedRectangle(badge, 8.0f);
-        g.setColour(Colours::white);
-        g.setFont(UmbraLookAndFeel::font(13.0f, true));
-        g.drawText(String(selectedBand + 1), badge, Justification::centred);
-        title((int) badge.getRight() + 10, (int) badge.getY(), "EQ Band");
-    }
+    g.setColour(Palette::faint);
+    g.setFont(UmbraLookAndFeel::font(11.0f));
+    g.drawText("Chained Up Audio", Rectangle<int>(0, getHeight() - 30, kSideW, 16), Justification::centred);
 
-    // ---- dividers
-    g.setColour(Palette::divider);
-    g.fillRect(resDivider);
-    g.fillRect(bandDivider);
-
-    // ---- dynamics header
+    // ---- top bar: latency pill
     {
-        const auto band = proc.readBand(selectedBand);
-        const bool dynOn = band.dynamic && umbra::bandHasGain(band.type);
-        g.setColour(dynOn ? Palette::band(selectedBand) : Colour(0xffc9cfda));
-        g.fillEllipse((float) dynHeader.getX(), (float) dynHeader.getCentreY() - 4, 8, 8);
+        const auto pill = latencyPill.toFloat();
+        g.setColour(Cua::well);
+        g.fillRoundedRectangle(pill, pill.getHeight() * 0.5f);
+        g.setColour(Cua::purple);
+        g.fillEllipse(Rectangle<float>(0, 0, 8, 8).withCentre({ pill.getX() + 16, pill.getCentreY() }));
         g.setColour(Palette::dim);
         g.setFont(UmbraLookAndFeel::caption());
-        g.drawText("DYNAMICS", dynHeader.withTrimmedLeft(16), Justification::centredLeft);
-        g.setFont(UmbraLookAndFeel::font(11.0f));
-        g.setColour(Colour(0xff6b7385));
-        g.drawText(String(CharPointer_UTF8("Drag up/down  \xc2\xb7  double-click resets")), dynHeader, Justification::centredRight);
+        g.drawText("quality", qualityCaption, Justification::centredRight);
     }
+
+    // ---- cards
+    g.setColour(Cua::line);
+    g.drawRoundedRectangle(displayCard.toFloat().reduced(0.5f), 12.0f, 1.0f);
+    g.drawRoundedRectangle(bandCard.toFloat().reduced(0.5f), 12.0f, 1.0f);
+    g.setColour(Palette::divider);
+    g.fillRect(dynDivider);
 
     // ---- live gain cell: caption, meter well, value pill
     {
@@ -388,19 +351,16 @@ void UmbraPanel::paint(Graphics& g) {
         auto r = liveCell;
         g.setColour(Palette::dim.withMultipliedAlpha(a));
         g.setFont(UmbraLookAndFeel::caption());
-        g.drawText("LIVE GAIN", r.removeFromTop(kCaptionH), Justification::centred);
-        r.removeFromTop(4);
-        auto pill = r.removeFromBottom(20).withSizeKeepingCentre(72, 20).toFloat();
-        r.removeFromBottom(5);
-        const auto well = r.toFloat().withSizeKeepingCentre(54, 54);
-        g.setColour(Palette::raised);
+        g.drawText("live gain", r.removeFromTop(kCaptionH), Justification::centred);
+        auto pill = r.removeFromBottom(22).withSizeKeepingCentre(72, 22).toFloat();
+        r.removeFromBottom(6);
+        const auto well = r.toFloat().withSizeKeepingCentre(52, jmin(60.0f, (float) r.getHeight() - 4.0f));
+        g.setColour(Cua::well);
         g.fillRoundedRectangle(well, 12.0f);
-        g.setColour(Palette::track);
-        g.drawRoundedRectangle(well.reduced(0.5f), 12.0f, 1.0f);
-        const auto meter = well.withSizeKeepingCentre(8, 40);
-        g.setColour(Palette::track);
+        const auto meter = well.withSizeKeepingCentre(8, well.getHeight() - 14.0f);
+        g.setColour(Cua::track.darker(0.03f));
         g.fillRoundedRectangle(meter, 4.0f);
-        g.setColour(Colour(0xffc3cad7));
+        g.setColour(Palette::faint);
         g.fillRect(meter.withHeight(1.0f).withY(meter.getCentreY()));
         const float h = jlimit(0.0f, 1.0f, std::abs(liveGainShown) / 18.0f) * meter.getHeight() * 0.5f;
         if (active && h > 0.5f) {
@@ -408,105 +368,79 @@ void UmbraPanel::paint(Graphics& g) {
             g.fillRoundedRectangle(liveGainShown >= 0 ? meter.withTop(meter.getCentreY() - h).withHeight(h)
                                                       : meter.withTop(meter.getCentreY()).withHeight(h), 3.0f);
         }
-        g.setColour(col.withAlpha(active ? 0.11f : 0.05f));
-        g.fillRoundedRectangle(pill, 10.0f);
+        g.setColour(Cua::bg.overlaidWith(col.withAlpha(active ? 0.12f : 0.05f)));
+        g.fillRoundedRectangle(pill, pill.getHeight() * 0.5f);
         g.setColour(Palette::ink.withMultipliedAlpha(a));
-        g.setFont(UmbraLookAndFeel::font(12.5f, true));
+        g.setFont(UmbraLookAndFeel::font(13.0f, true));
         g.drawText(dbText(active ? liveGainShown : 0.0f), pill, Justification::centred);
     }
 }
 
 void UmbraPanel::resized() {
-    auto r = getLocalBounds().reduced(kPad);
+    const int W = getWidth(), H = getHeight();
 
-    // header
-    auto header = r.removeFromTop(kHeaderH);
-    bypass.setBounds(header.removeFromRight(100).withSizeKeepingCentre(100, 38));
-    header.removeFromRight(12);
-    quality.setBounds(header.removeFromRight(150).withSizeKeepingCentre(150, 36));
-    header.removeFromRight(8);
-    qualityCaption = header.removeFromRight(56);
-    header.removeFromRight(16);
-    latencyChip = header.removeFromRight(210).withSizeKeepingCentre(210, 36);
-    latency.setBounds(latencyChip.withTrimmedLeft(28).withTrimmedRight(8));
-
-    // responsive: the control panels keep their design height, the graph takes whatever is left;
-    // on wide windows both panels widen (knobs spread out, they never stretch)
-    r.removeFromTop(kGap);
-    auto panels = r.removeFromBottom(kPanelsH);
-    r.removeFromBottom(kGap);
-    displayCard = r;
-    display.setBounds(displayCard.reduced(10, 10));
-
-    bandPanel = panels.removeFromRight(jmax(kBandPanelW, roundToInt((float) panels.getWidth() * 0.44f)));
-    panels.removeFromRight(kGap);
-    resPanel = panels;
-
-    // resonance panel
+    // ---- sidebar
+    resOn.setBounds(kSideW - 22 - 56, 92, 56, 28);
+    cutChip = { 22, 128, kSideW - 44, 26 };
+    mode.setBounds(22, 168, 104, 54);
+    stereo.setBounds(kSideW - 22 - 104, 168, 104, 54);
+    depth.setBounds(kSideW / 2 - 90, 236, 180, 196);
     {
-        auto p = resPanel.reduced(20, 18);
-        auto top = p.removeFromTop(26);
-        resOn.setBounds(top.removeFromRight(56).withSizeKeepingCentre(56, 30));
-        cutChip = Rectangle<int>(resPanel.getX() + 20 + 26 + 10 + 104, top.getY() - 1, 226, 28);
-        p.removeFromTop(16);
-
-        auto row1 = p.removeFromTop(kKnobH);
-        Knob* knobs[] = { &depth, &sharpness, &selectivity, &attack, &release, &mix, &output };
-        const int n = 7, kw = row1.getWidth() / n;
-        for (int i = 0; i < n; ++i) knobs[i]->setBounds(row1.getX() + i * kw, row1.getY(), kw, kKnobH);
-
-        p.removeFromTop(14);
-        resDivider = p.removeFromTop(1);
-        p.removeFromTop(14);
-
-        auto row2 = p.removeFromTop(kKnobH);
-        auto controlsY = row2.withTrimmedTop(kKnobH - 56);
-        mode.setBounds(controlsY.removeFromLeft(128));
-        controlsY.removeFromLeft(14);
-        stereo.setBounds(controlsY.removeFromLeft(128));
-        row2.removeFromLeft(128 + 14 + 128 + 10);
-        link.setBounds(row2.removeFromLeft(kw));
-        auto btns = row2.removeFromRight(150).withTrimmedTop(kKnobH - 84);
-        sidechain.setBounds(btns.removeFromTop(38));
-        btns.removeFromTop(8);
-        delta.setBounds(btns.removeFromTop(38));
+        const int kw = 74, gap = (kSideW - 3 * kw) / 4;
+        const int xs[3] = { gap, gap * 2 + kw, gap * 3 + kw * 2 };
+        sharpness.setBounds(xs[0], 448, kw, kKnobH);
+        selectivity.setBounds(xs[1], 448, kw, kKnobH);
+        link.setBounds(xs[2], 448, kw, kKnobH);
+        attack.setBounds(xs[0] + (kw + gap) / 2, 576, kw, kKnobH);
+        release.setBounds(xs[1] + (kw + gap) / 2, 576, kw, kKnobH);
     }
 
-    // band panel
+    // ---- main column
+    const int x0 = kSideW + kPad, x1 = W - kPad, mw = x1 - x0;
+
+    latencyPill = { x0, kPad, 232, 28 };
+    latency.setBounds(latencyPill.withTrimmedLeft(28).withTrimmedRight(8));
+    sidechain.setBounds(x1 - 120, kPad, 120, 28);
+    quality.setBounds(sidechain.getX() - 12 - 132, kPad, 132, 28);
+    qualityCaption = { quality.getX() - 70, kPad, 62, 28 };
+
+    const int by = H - kPad - kBarH;
+    bypass.setBounds(x0, by, 86, kBarH);
+    delta.setBounds(x0 + 94, by, 76, kBarH);
+    output.setBounds(x1 - 130, by, 130, kBarH);
+    mix.setBounds(output.getX() - 12 - 130, by, 130, kBarH);
+
+    bandCard = { x0, by - 14 - kBandCardH, mw, kBandCardH };
+    displayCard = { x0, kPad + 28 + 14, mw, bandCard.getY() - 14 - (kPad + 28 + 14) };
+    display.setBounds(displayCard.reduced(10, 8));
+
+    // ---- band strip
     {
-        auto p = bandPanel.reduced(20, 18);
-        auto top = p.removeFromTop(26);
-        for (int b = umbra::DynamicEq::kNumBands - 1; b >= 0; --b) {
-            bandButtons[b].setBounds(top.removeFromRight(32).withSizeKeepingCentre(32, 30));
-            if (b > 0) top.removeFromRight(5);
+        auto p = bandCard.reduced(16, 14);
+        auto top = p.removeFromTop(30);
+        for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) {
+            bandButtons[b].setBounds(top.removeFromLeft(30));
+            top.removeFromLeft(5);
         }
+        top.removeFromLeft(12);
+        bandOn.setBounds(top.removeFromLeft(52));
+        bandDyn.setBounds(top.removeFromRight(100));
+        top.removeFromRight(10);
+        bandSlope.setBounds(top.removeFromRight(118));
+        top.removeFromRight(10);
+        top.removeFromLeft(10);
+        bandType.setBounds(top);
         p.removeFromTop(14);
 
-        auto rowA = p.removeFromTop(36);
-        bandOn.setBounds(rowA.removeFromLeft(56));
-        rowA.removeFromLeft(10);
-        bandDyn.setBounds(rowA.removeFromRight(104));
-        rowA.removeFromRight(10);
-        bandSlope.setBounds(rowA.removeFromRight(124));
-        rowA.removeFromRight(10);
-        bandType.setBounds(rowA);
-        p.removeFromTop(14);
-
-        const int cw = p.getWidth() / 4;
-        auto rowB = p.removeFromTop(kKnobH);
-        Knob* top3[] = { &bandFreq, &bandGain, &bandQ };
-        for (int i = 0; i < 3; ++i) top3[i]->setBounds(rowB.getX() + i * cw, rowB.getY(), cw, kKnobH);
-        liveCell = Rectangle<int>(rowB.getX() + 3 * cw, rowB.getY(), cw, kKnobH);
-
-        p.removeFromTop(12);
-        bandDivider = p.removeFromTop(1);
-        p.removeFromTop(10);
-        dynHeader = p.removeFromTop(14);
-        p.removeFromTop(8);
-
-        auto rowC = p.removeFromTop(kKnobH);
-        Knob* dyn4[] = { &bandThr, &bandRange, &bandAtt, &bandRel };
-        for (int i = 0; i < 4; ++i) dyn4[i]->setBounds(rowC.getX() + i * cw, rowC.getY(), cw, kKnobH);
+        auto row = p.removeFromTop(kKnobH + 6);
+        const int cw = row.getWidth() / 8;
+        Knob* cells[] = { &bandFreq, &bandGain, &bandQ, nullptr, &bandThr, &bandRange, &bandAtt, &bandRel };
+        for (int i = 0; i < 8; ++i) {
+            const auto cell = Rectangle<int>(row.getX() + i * cw, row.getY(), cw, row.getHeight()).withSizeKeepingCentre(jmin(cw, 96), row.getHeight());
+            if (cells[i]) cells[i]->setBounds(cell);
+            else liveCell = cell;
+        }
+        dynDivider = { row.getX() + 4 * cw, row.getY() + 6, 1, row.getHeight() - 12 };
     }
 }
 
@@ -514,7 +448,7 @@ void UmbraPanel::resized() {
 
 namespace {
 const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
-constexpr int kMinW = 760, kMinH = 580;
+constexpr int kMinW = 960, kMinH = 640;
 
 // First open: a comfortable size for the screen it is on (about 93% of its height),
 // never smaller than the design size if that fits.

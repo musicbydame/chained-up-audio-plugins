@@ -1,6 +1,6 @@
 #pragma once
 
-#include "TranzitLookAndFeel.h"
+#include "ChainedUpTheme.h"
 #include "TranzitProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -79,7 +79,7 @@ public:
 private:
     void timerCallback() override { repaint(268, 16, 168, 28); } // sidechain status pill
     TranzitAudioProcessor& proc;
-    TranzitLookAndFeel lnf;
+    ChainedUpLookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 600 };
     TzKnob depth, threshold, range, precision, attack, hold, release;
     TranzitGraph graph;

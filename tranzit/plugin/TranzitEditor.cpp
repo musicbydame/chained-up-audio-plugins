@@ -33,13 +33,13 @@ TzKnob::TzKnob(const String& caption, TzAPVTS& state, const char* id, const Stri
     slider.setRotaryParameters(MathConstants<float>::pi * 1.2f, MathConstants<float>::pi * 2.8f, true);
     slider.setTooltip(tip);
     slider.setDoubleClickReturnValue(true, state.getParameter(id)->convertFrom0to1(state.getParameter(id)->getDefaultValue()));
-    slider.setColour(Slider::textBoxTextColourId, Tz::ink);
-    slider.setColour(Slider::textBoxBackgroundColourId, Tz::well);
+    slider.setColour(Slider::textBoxTextColourId, Cua::ink);
+    slider.setColour(Slider::textBoxBackgroundColourId, Cua::well);
     slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
     label.setText(caption, dontSendNotification);
     label.setJustificationType(Justification::centred);
-    label.setFont(TranzitLookAndFeel::caption());
-    label.setColour(Label::textColourId, Tz::dim);
+    label.setFont(ChainedUpLookAndFeel::caption());
+    label.setColour(Label::textColourId, Cua::dim);
     addAndMakeVisible(label);
     addAndMakeVisible(slider);
 }
@@ -54,12 +54,12 @@ TzField::TzField(const String& caption, TzAPVTS& state, const char* id, const St
     : slider(Slider::LinearBar, Slider::TextBoxLeft), attachment(state, id, slider) {
     slider.setTooltip(tip);
     slider.setDoubleClickReturnValue(true, state.getParameter(id)->convertFrom0to1(state.getParameter(id)->getDefaultValue()));
-    slider.setColour(Slider::textBoxTextColourId, Tz::ink);
+    slider.setColour(Slider::textBoxTextColourId, Cua::ink);
     slider.setColour(Slider::textBoxBackgroundColourId, Colours::transparentBlack);
     slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
     label.setText(caption, dontSendNotification);
-    label.setFont(TranzitLookAndFeel::caption());
-    label.setColour(Label::textColourId, Tz::dim);
+    label.setFont(ChainedUpLookAndFeel::caption());
+    label.setColour(Label::textColourId, Cua::dim);
     label.setJustificationType(Justification::centredRight);
     addAndMakeVisible(label);
     addAndMakeVisible(slider);
@@ -196,13 +196,13 @@ void TranzitGraph::paint(Graphics& g) {
             const double hz = base * m;
             if (hz < kMinHz || hz > kMaxHz) continue;
             const bool major = m == 1 || m == 2 || m == 5;
-            g.setColour(major ? Tz::gridMaj : Tz::grid);
+            g.setColour(major ? Cua::gridMaj : Cua::grid);
             g.drawVerticalLine(roundToInt(xOf(hz)), p.getY(), p.getBottom());
         }
-    g.setColour(Tz::gridMaj);
+    g.setColour(Cua::gridMaj);
     g.drawVerticalLine(roundToInt(xOf(1000.0)), p.getY(), p.getBottom());
     for (int db = -12; db >= -48; db -= 12) {
-        g.setColour(Tz::grid);
+        g.setColour(Cua::grid);
         g.drawHorizontalLine(roundToInt(yLevel(db)), p.getX(), p.getRight());
     }
 
@@ -211,7 +211,7 @@ void TranzitGraph::paint(Graphics& g) {
     const double rng = rangeParam->convertFrom0to1(rangeParam->getValue());
     {
         const float y0 = yLevel(thr), y1 = yLevel(thr - rng);
-        ColourGradient fill(Tz::purple.withAlpha(0.10f), 0, y0, Tz::purple.withAlpha(0.0f), 0, y1, false);
+        ColourGradient fill(Cua::purple.withAlpha(0.10f), 0, y0, Cua::purple.withAlpha(0.0f), 0, y1, false);
         g.setGradientFill(fill);
         g.fillRect(Rectangle<float>(p.getX(), y0, p.getWidth(), y1 - y0));
     }
@@ -232,14 +232,14 @@ void TranzitGraph::paint(Graphics& g) {
     };
 
     // ---- bass (main input) as a filled area, kick as a line
-    g.setColour(Tz::bass.withAlpha(0.75f));
+    g.setColour(Cua::bass.withAlpha(0.75f));
     g.fillPath(curvePath(bass, true));
-    g.setColour(Tz::bass.darker(0.15f));
+    g.setColour(Cua::bass.darker(0.15f));
     g.strokePath(curvePath(bass, false), PathStrokeType(1.2f));
     if (kickPresent) {
-        g.setColour(Tz::purpleHi.withAlpha(0.10f));
+        g.setColour(Cua::purpleHi.withAlpha(0.10f));
         g.fillPath(curvePath(kick, true));
-        g.setColour(Tz::purpleHi);
+        g.setColour(Cua::purpleHi);
         g.strokePath(curvePath(kick, false), PathStrokeType(1.8f, PathStrokeType::curved, PathStrokeType::rounded));
     }
 
@@ -251,10 +251,10 @@ void TranzitGraph::paint(Graphics& g) {
         base.lineTo(p.getRight(), y);
         const float dash[] = { 5.0f, 4.0f };
         PathStrokeType(hover == Threshold || drag == Threshold ? 2.0f : 1.2f).createDashedStroke(dashed, base, dash, 2);
-        g.setColour(Tz::purpleLo.withAlpha(0.8f));
+        g.setColour(Cua::purpleLo.withAlpha(0.8f));
         g.fillPath(dashed);
-        g.setFont(TranzitLookAndFeel::font(11.5f, true));
-        g.setColour(Tz::purpleLo);
+        g.setFont(ChainedUpLookAndFeel::font(11.5f, true));
+        g.setColour(Cua::purpleLo);
         g.drawText("threshold " + String(thr, 1) + " dB", Rectangle<float>(p.getX() + 6, y - 17, 160, 14), Justification::centredLeft);
     }
 
@@ -270,10 +270,10 @@ void TranzitGraph::paint(Graphics& g) {
         shadow.lineTo(p.getRight(), p.getY());
         shadow.lineTo(p.getX(), p.getY());
         shadow.closeSubPath();
-        ColourGradient fill(Tz::shade.withAlpha(0.30f), 0, p.getY(), Tz::shade.withAlpha(0.12f), 0, yCut(-kCutMax), false);
+        ColourGradient fill(Cua::shade.withAlpha(0.30f), 0, p.getY(), Cua::shade.withAlpha(0.12f), 0, yCut(-kCutMax), false);
         g.setGradientFill(fill);
         g.fillPath(shadow);
-        g.setColour(Tz::shade);
+        g.setColour(Cua::shade);
         g.strokePath(line, PathStrokeType(2.6f, PathStrokeType::curved, PathStrokeType::rounded));
     }
 
@@ -285,35 +285,35 @@ void TranzitGraph::paint(Graphics& g) {
     g.fillRect(Rectangle<float>(xh, p.getY(), p.getRight() - xh, p.getHeight()));
     for (auto [x, t] : { std::pair<float, Target> { xOf(lo), FocusLo }, { xOf(hi), FocusHi } }) {
         const bool active = hover == t || drag == t;
-        g.setColour(Tz::purple.withAlpha(0.35f));
+        g.setColour(Cua::purple.withAlpha(0.35f));
         g.drawVerticalLine(roundToInt(x), p.getY(), p.getBottom());
         auto h = Rectangle<float>(0, 0, active ? 12.0f : 10.0f, 30.0f).withCentre({ x, handleY() });
         g.setColour(Colours::white);
         g.fillRoundedRectangle(h.expanded(2.0f), 6.0f);
-        g.setColour(t == FocusLo ? Tz::purple : Tz::purpleLo);
+        g.setColour(t == FocusLo ? Cua::purple : Cua::purpleLo);
         g.fillRoundedRectangle(h, 5.0f);
     }
 
     // ---- axes
-    g.setFont(TranzitLookAndFeel::font(11.0f));
-    g.setColour(Tz::dim);
+    g.setFont(ChainedUpLookAndFeel::font(11.0f));
+    g.setColour(Cua::dim);
     for (double hz : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0 })
         g.drawText(hzLabel(hz), Rectangle<float>(xOf(hz) - 20, p.getBottom() + 6, 40, 14), Justification::centred);
     for (int db = 0; db >= -48; db -= 12)
         g.drawText(String(db), Rectangle<float>(0, yLevel(db) - 7, p.getX() - 8, 14), Justification::centredRight);
-    g.setColour(Tz::shade);
+    g.setColour(Cua::shade);
     for (int db = 0; db >= -24; db -= 6)
         g.drawText(String(db), Rectangle<float>(p.getRight() + 6, yCut(db) - 7, 34, 14), Justification::centredLeft);
 
     // ---- legend
     {
-        struct Item { const char* name; Colour c; } items[] = { { "bass", Tz::bass.darker(0.25f) }, { "kick", Tz::purpleHi }, { "cut", Tz::shade } };
+        struct Item { const char* name; Colour c; } items[] = { { "bass", Cua::bass.darker(0.25f) }, { "kick", Cua::purpleHi }, { "cut", Cua::shade } };
         float x = p.getRight() - 196.0f;
-        g.setFont(TranzitLookAndFeel::font(11.5f));
+        g.setFont(ChainedUpLookAndFeel::font(11.5f));
         for (auto& it : items) {
             g.setColour(it.c);
             g.fillRoundedRectangle(Rectangle<float>(x, p.getY() - 19, 14, 4), 2.0f);
-            g.setColour(Tz::dim);
+            g.setColour(Cua::dim);
             g.drawText(it.name, Rectangle<float>(x + 19, p.getY() - 26, 44, 18), Justification::centredLeft);
             x += 66.0f;
         }
@@ -325,15 +325,15 @@ void TranzitGraph::paint(Graphics& g) {
         auto box = Rectangle<float>(0, 0, 440, connected ? 46.0f : 64.0f).withCentre(p.getCentre().translated(0, 20));
         g.setColour(Colours::white.withAlpha(0.92f));
         g.fillRoundedRectangle(box, 12.0f);
-        g.setColour(Tz::line);
+        g.setColour(Cua::line);
         g.drawRoundedRectangle(box, 12.0f, 1.0f);
-        g.setColour(Tz::ink);
-        g.setFont(TranzitLookAndFeel::font(14.0f, true));
+        g.setColour(Cua::ink);
+        g.setFont(ChainedUpLookAndFeel::font(14.0f, true));
         g.drawText(connected ? "Waiting for the kick" : "No kick on the sidechain", box.reduced(14, 8).removeFromTop(20),
                    Justification::centred);
         if (!connected) {
-            g.setFont(TranzitLookAndFeel::font(12.0f));
-            g.setColour(Tz::dim);
+            g.setFont(ChainedUpLookAndFeel::font(12.0f));
+            g.setColour(Cua::dim);
             g.drawText("In Live, open the sidechain panel and choose your kick track.",
                        box.reduced(14, 8).withTrimmedTop(24), Justification::centred);
         }
@@ -367,8 +367,8 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
     lookaheadAttachment = std::make_unique<TzAPVTS::ComboBoxAttachment>(p.apvts, TzIds::lookahead, lookahead);
     addAndMakeVisible(lookahead);
     lookaheadLabel.setText("lookahead", dontSendNotification);
-    lookaheadLabel.setFont(TranzitLookAndFeel::caption());
-    lookaheadLabel.setColour(Label::textColourId, Tz::dim);
+    lookaheadLabel.setFont(ChainedUpLookAndFeel::caption());
+    lookaheadLabel.setColour(Label::textColourId, Cua::dim);
     lookaheadLabel.setJustificationType(Justification::centredRight);
     addAndMakeVisible(lookaheadLabel);
     setSize(kWidth, kHeight);
@@ -378,42 +378,42 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
 TranzitPanel::~TranzitPanel() { setLookAndFeel(nullptr); }
 
 void TranzitPanel::paint(Graphics& g) {
-    g.fillAll(Tz::bg);
+    g.fillAll(Cua::bg);
     // sidebar
-    g.setColour(Tz::side);
+    g.setColour(Cua::side);
     g.fillRect(0, 0, 250, kHeight);
-    g.setColour(Tz::line);
+    g.setColour(Cua::line);
     g.drawVerticalLine(250, 0.0f, (float) kHeight);
 
     // logo and name
     static const Path logo = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
     const float lh = 38.0f, lw = lh * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
     const auto lr = Rectangle<float>(22, 22, lw, lh);
-    g.setColour(Tz::ink);
+    g.setColour(Cua::ink);
     g.fillPath(logo, logo.getTransformToScaleToFit(lr, true));
-    g.setFont(TranzitLookAndFeel::font(23.0f, true).withExtraKerningFactor(0.06f));
+    g.setFont(ChainedUpLookAndFeel::font(23.0f, true).withExtraKerningFactor(0.06f));
     g.drawText("TRANZIT", Rectangle<float>(lr.getRight() + 12, 20, 160, 26), Justification::centredLeft);
-    g.setFont(TranzitLookAndFeel::font(12.0f));
-    g.setColour(Tz::dim);
+    g.setFont(ChainedUpLookAndFeel::font(12.0f));
+    g.setColour(Cua::dim);
     g.drawText("kick / bass spectral ducker", Rectangle<float>(lr.getRight() + 12, 44, 170, 16), Justification::centredLeft);
-    g.setColour(Tz::faint);
-    g.setFont(TranzitLookAndFeel::font(11.0f));
+    g.setColour(Cua::faint);
+    g.setFont(ChainedUpLookAndFeel::font(11.0f));
     g.drawText("Chained Up Audio", Rectangle<float>(0, (float) kHeight - 30, 250, 16), Justification::centred);
 
     // sidechain status pill
     const bool connected = proc.sidechainConnected(), active = connected && proc.engine().sidechainActive();
     const auto pill = Rectangle<float>(268, 16, 168, 28);
-    g.setColour(Tz::well);
+    g.setColour(Cua::well);
     g.fillRoundedRectangle(pill, 14.0f);
-    g.setColour(active ? Tz::ok : connected ? Tz::faint : Tz::warn);
+    g.setColour(active ? Cua::ok : connected ? Cua::faint : Cua::warn);
     g.fillEllipse(Rectangle<float>(0, 0, 8, 8).withCentre({ pill.getX() + 16, pill.getCentreY() }));
-    g.setColour(Tz::ink);
-    g.setFont(TranzitLookAndFeel::font(12.5f));
+    g.setColour(Cua::ink);
+    g.setFont(ChainedUpLookAndFeel::font(12.5f));
     g.drawText(active ? "kick detected" : connected ? "sidechain silent" : "no sidechain", pill.withTrimmedLeft(28),
                Justification::centredLeft);
 
     // graph card
-    g.setColour(Tz::line);
+    g.setColour(Cua::line);
     g.drawRoundedRectangle(graph.getBounds().toFloat().expanded(1.0f), 12.0f, 1.0f);
 }
 
