@@ -29,8 +29,8 @@ void TzKnob::resized() {
     slider.setBounds(r);
 }
 
-TzField::TzField(const String& caption, TzAPVTS& state, const char* id, const String& tip)
-    : slider(Slider::LinearBar, Slider::TextBoxLeft), attachment(state, id, slider) {
+TzField::TzField(const String& caption, TzAPVTS& state, const char* id, const String& tip, int captionWidth)
+    : captionW(captionWidth), slider(Slider::LinearBar, Slider::TextBoxLeft), attachment(state, id, slider) {
     slider.setTooltip(tip);
     slider.setDoubleClickReturnValue(true, state.getParameter(id)->convertFrom0to1(state.getParameter(id)->getDefaultValue()));
     slider.setColour(Slider::textBoxTextColourId, Cua::ink);
@@ -46,8 +46,10 @@ TzField::TzField(const String& caption, TzAPVTS& state, const char* id, const St
 
 void TzField::resized() {
     auto r = getLocalBounds();
-    label.setBounds(r.removeFromLeft(34));
-    r.removeFromLeft(8);
+    if (captionW > 0) {
+        label.setBounds(r.removeFromLeft(captionW));
+        r.removeFromLeft(8);
+    }
     slider.setBounds(r);
 }
 
@@ -124,22 +126,61 @@ void TranzitScope::add(const tranzit::ScopeFrame& f) {
     store(bins, lastBin, jlimit(0, kBins - 1, (int) (pos / beats * kBins)), f);
     if (f.curvePhase >= 0.0f && f.curvePhase < 1.0f)
         store(fold, lastFold, jlimit(0, kBins - 1, (int) (f.curvePhase * kBins)), f);
+    addToHistory(f);
 }
 
-void TranzitScope::setCurveMode(bool on) {
-    curveMode = on;
+namespace {
+float levelDb(float lo, float hi) { return 20.0f * std::log10(jmax(1e-6f, jmax(-lo, hi))); }
+} // namespace
+
+void TranzitScope::addToHistory(const tranzit::ScopeFrame& f) {
+    cur.in = jmax(cur.in, levelDb(f.inMin, f.inMax));
+    cur.out = jmax(cur.out, levelDb(f.outMin, f.outMax));
+    cur.kick = jmax(cur.kick, f.kickDetDb);
+    cur.cut = jmin(cur.cut, f.cutDb);
+    curSamples += tranzit::Ducker::kScopeStride;
+    if (curSamples >= (int) (proc.currentSampleRate() * 0.005)) {
+        cur.set = true;
+        hist[(size_t) histPos] = cur;
+        histPos = (histPos + 1) % kHist;
+        cur = {};
+        curSamples = 0;
+    }
+}
+
+void TranzitScope::setView(View v) {
+    view = v;
     grab = hover = Grab::None;
     repaint();
 }
 
 void TranzitScope::tick() {
     const int n = proc.popScope(scratch.data(), (int) scratch.size());
-    for (int i = 0; i < n; ++i) add(scratch[(size_t) i]);
+    float inPk = -120, outPk = -120, kickPk = -120, cutPk = 0;
+    for (int i = 0; i < n; ++i) {
+        const auto& f = scratch[(size_t) i];
+        add(f);
+        inPk = jmax(inPk, levelDb(f.inMin, f.inMax));
+        outPk = jmax(outPk, levelDb(f.outMin, f.outMax));
+        kickPk = jmax(kickPk, f.kickDetDb);
+        cutPk = jmin(cutPk, f.cutDb);
+    }
+    // meters: jump up at once, fall 24 dB/s; peaks hold for 1.5 s
+    {
+        const double now = Time::getMillisecondCounterHiRes() / 1000.0;
+        const float fall = lastMeterTime > 0.0 ? (float) jlimit(0.0, 0.1, now - lastMeterTime) * 24.0f : 0.0f;
+        lastMeterTime = now;
+        auto meter = [&](Meter& m, float v) {
+            m.level = jmax(v, m.level - fall);
+            if (v >= m.peak || now - m.peakAt > 1.5) { m.peak = v; m.peakAt = now; }
+        };
+        meter(mIn, inPk); meter(mOut, outPk); meter(mKick, kickPk); meter(mCut, -cutPk);
+    }
     if (grab == Grab::None) shape = proc.shapeForDisplay();
 
     // lane zoom: the loudest peak in view fills most of its lane; grows at once, shrinks slowly
     float kickPeak = 0.0f, bassPeak = 0.0f;
-    for (const auto& b : curveMode ? fold : bins)
+    for (const auto& b : view == View::Curve ? fold : bins)
         if (b.set) {
             kickPeak = jmax(kickPeak, -b.kickMin, b.kickMax);
             bassPeak = jmax(jmax(bassPeak, -b.inMin, b.inMax), jmax(-b.outMin, b.outMax));
@@ -165,7 +206,9 @@ const Colour kBassIn { 0xfffbcfe8 };
 } // namespace
 
 void TranzitScope::paint(Graphics& g) {
-    if (curveMode) paintCurve(g); else paintTimeline(g);
+    if (view == View::Curve) paintCurve(g);
+    else if (view == View::Meter) paintMeter(g);
+    else paintTimeline(g);
 }
 
 void TranzitScope::paintTimeline(Graphics& g) {
@@ -325,7 +368,13 @@ float TranzitScope::yOfV(float v) const { const auto p = plot().reduced(0, 8); r
 float TranzitScope::vAt(float y) const { const auto p = plot().reduced(0, 8); return jlimit(0.0f, 1.0f, (y - p.getY()) / p.getHeight()); }
 
 std::pair<TranzitScope::Grab, int> TranzitScope::grabAt(Point<float> m) const {
-    if (!curveMode || !editable()) return { Grab::None, -1 };
+    if (view == View::Meter) {
+        const bool audio = proc.apvts.getRawParameterValue(TzIds::trigger)->load() < 0.5f;
+        const float ty = yOfDb(proc.apvts.getRawParameterValue(TzIds::threshold)->load());
+        if (audio && meterPlot().contains(m) && std::abs(m.y - ty) < 7.0f) return { Grab::Threshold, 0 };
+        return { Grab::None, -1 };
+    }
+    if (view != View::Curve || !editable()) return { Grab::None, -1 };
     for (int i = 0; i < shape.count; ++i)
         if (m.getDistanceFrom({ xOfT(shape.pts[(size_t) i].t), yOfV(shape.pts[(size_t) i].v) }) < 10.0f) return { Grab::Point, i };
     for (int i = 0; i + 1 < shape.count; ++i) {
@@ -344,18 +393,25 @@ void TranzitScope::mouseMove(const MouseEvent& e) {
     const auto [g, i] = grabAt(e.position);
     if (g != hover || i != hoverIndex) { hover = g; hoverIndex = i; repaint(); }
     setMouseCursor(g == Grab::Point ? MouseCursor::DraggingHandCursor
-                   : g == Grab::Bend ? MouseCursor::UpDownResizeCursor
-                   : (curveMode && editable()) ? MouseCursor::CrosshairCursor : MouseCursor::NormalCursor);
+                   : (g == Grab::Bend || g == Grab::Threshold) ? MouseCursor::UpDownResizeCursor
+                   : (view == View::Curve && editable()) ? MouseCursor::CrosshairCursor : MouseCursor::NormalCursor);
 }
 
 void TranzitScope::mouseExit(const MouseEvent&) { hover = Grab::None; hoverIndex = -1; repaint(); }
 
 void TranzitScope::mouseDown(const MouseEvent& e) {
     std::tie(grab, grabIndex) = grabAt(e.position);
-    if (grab != Grab::None) proc.apvts.getParameter(TzIds::curve)->beginChangeGesture();
+    if (grab == Grab::Threshold) proc.apvts.getParameter(TzIds::threshold)->beginChangeGesture();
+    else if (grab != Grab::None) proc.apvts.getParameter(TzIds::curve)->beginChangeGesture();
 }
 
 void TranzitScope::mouseDrag(const MouseEvent& e) {
+    if (grab == Grab::Threshold) {
+        auto* prm = proc.apvts.getParameter(TzIds::threshold);
+        prm->setValueNotifyingHost(prm->convertTo0to1(jlimit(-60.0f, 0.0f, dbAt(e.position.y))));
+        repaint();
+        return;
+    }
     if (grab == Grab::Point) {
         shape.move(grabIndex, tAt(e.position.x), vAt(e.position.y));
     } else if (grab == Grab::Bend) {
@@ -369,13 +425,14 @@ void TranzitScope::mouseDrag(const MouseEvent& e) {
 }
 
 void TranzitScope::mouseUp(const MouseEvent&) {
-    if (grab != Grab::None) proc.apvts.getParameter(TzIds::curve)->endChangeGesture();
+    if (grab == Grab::Threshold) proc.apvts.getParameter(TzIds::threshold)->endChangeGesture();
+    else if (grab != Grab::None) proc.apvts.getParameter(TzIds::curve)->endChangeGesture();
     grab = Grab::None;
     grabIndex = -1;
 }
 
 void TranzitScope::mouseDoubleClick(const MouseEvent& e) {
-    if (!curveMode || !editable()) return;
+    if (view != View::Curve || !editable()) return;
     const auto [g, i] = grabAt(e.position);
     auto* prm = proc.apvts.getParameter(TzIds::curve);
     prm->beginChangeGesture();
@@ -547,6 +604,160 @@ void TranzitScope::paintCurve(Graphics& g) {
     }
 }
 
+// ------------------------------------------------------------------------------------ meter view
+
+Rectangle<float> TranzitScope::meterPlot() const { return plot().withTrimmedRight(170); }
+float TranzitScope::yOfDb(float db) const {
+    const auto p = meterPlot();
+    return p.getY() + p.getHeight() * jlimit(0.0f, 1.0f, -db / 60.0f);
+}
+float TranzitScope::dbAt(float y) const {
+    const auto p = meterPlot();
+    return -60.0f * jlimit(0.0f, 1.0f, (y - p.getY()) / p.getHeight());
+}
+
+void TranzitScope::paintMeter(Graphics& g) {
+    const auto p = meterPlot();
+    const bool audio = proc.apvts.getRawParameterValue(TzIds::trigger)->load() < 0.5f;
+    const float thr = proc.apvts.getRawParameterValue(TzIds::threshold)->load();
+    const float rng = proc.apvts.getRawParameterValue(TzIds::range)->load();
+    const float cutLane = p.getHeight() * 0.35f;
+    auto yCut = [&](float db) { return p.getY() + cutLane * jlimit(0.0f, 1.0f, -db / 24.0f); };
+
+    // ---- grid: dB lines, half-second lines
+    g.setFont(ChainedUpLookAndFeel::font(11.0f));
+    for (int db = 0; db >= -60; db -= 12) {
+        g.setColour(db == 0 ? Cua::gridMaj : Cua::grid);
+        g.drawHorizontalLine(roundToInt(yOfDb((float) db)), p.getX(), p.getRight());
+        g.setColour(Cua::dim);
+        g.drawText(String(db), Rectangle<float>(p.getRight() + 6, yOfDb((float) db) - 7, 34, 14), Justification::centredLeft);
+    }
+    for (int k = 1; k < 6; ++k) {
+        g.setColour(Cua::grid);
+        g.drawVerticalLine(roundToInt(p.getRight() - p.getWidth() * (float) k / 6.0f), p.getY(), p.getBottom());
+    }
+    g.setColour(Cua::dim);
+    g.drawText("3 s", Rectangle<float>(p.getX() + 4, p.getBottom() + 6, 40, 14), Justification::centredLeft);
+    g.drawText("now", Rectangle<float>(p.getRight() - 44, p.getBottom() + 6, 40, 14), Justification::centredRight);
+
+    // ---- threshold and range (Audio mode): ducking starts in the shaded range, full at the line
+    if (audio) {
+        const float y0 = yOfDb(thr), y1 = yOfDb(thr - rng);
+        g.setGradientFill(ColourGradient(Cua::purple.withAlpha(0.12f), 0, y0, Cua::purple.withAlpha(0.0f), 0, y1, false));
+        g.fillRect(Rectangle<float>(p.getX(), y0, p.getWidth(), y1 - y0));
+    }
+
+    // ---- history: bass in and out as filled levels, kick (after the sidechain filter) as a line,
+    //      the cut hanging from the top
+    auto xOf = [&](int k) { return p.getX() + p.getWidth() * ((float) k + 0.5f) / (float) kHist; };
+    Path inArea, outArea, kickLine, cutLine, cutArea;
+    bool started = false, kickStarted = false;
+    int firstK = -1, lastK = -1;
+    for (int k = 0; k < kHist; ++k) {
+        const auto& h = hist[(size_t) ((histPos + k) % kHist)];
+        if (!h.set) continue;
+        const float x = xOf(k);
+        if (!started) {
+            inArea.startNewSubPath(x, p.getBottom()); outArea.startNewSubPath(x, p.getBottom());
+            cutArea.startNewSubPath(x, p.getY());
+            cutLine.startNewSubPath(x, yCut(h.cut));
+            started = true;
+            firstK = k;
+        }
+        inArea.lineTo(x, yOfDb(h.in));
+        outArea.lineTo(x, yOfDb(h.out));
+        cutArea.lineTo(x, yCut(h.cut));
+        cutLine.lineTo(x, yCut(h.cut));
+        if (h.kick > -100.0f) {
+            if (!kickStarted) { kickLine.startNewSubPath(x, yOfDb(h.kick)); kickStarted = true; }
+            else kickLine.lineTo(x, yOfDb(h.kick));
+        }
+        lastK = k;
+    }
+    if (started) {
+        inArea.lineTo(xOf(lastK), p.getBottom()); inArea.closeSubPath();
+        outArea.lineTo(xOf(lastK), p.getBottom()); outArea.closeSubPath();
+        cutArea.lineTo(xOf(lastK), p.getY()); cutArea.closeSubPath();
+        g.setColour(kBassIn);
+        g.fillPath(inArea);
+        g.setColour(Colour(0xffec4899).withAlpha(0.85f));
+        g.fillPath(outArea);
+        if (audio) {
+            g.setColour(Cua::purple);
+            g.strokePath(kickLine, PathStrokeType(1.6f));
+        }
+        g.setColour(Cua::shade.withAlpha(0.16f));
+        g.fillPath(cutArea);
+        g.setColour(Cua::shade);
+        g.strokePath(cutLine, PathStrokeType(2.0f));
+    }
+    ignoreUnused(firstK);
+
+    // ---- threshold line, draggable
+    if (audio) {
+        const float y = yOfDb(thr);
+        Path base, dashed;
+        base.startNewSubPath(p.getX(), y);
+        base.lineTo(p.getRight(), y);
+        const float dash[] = { 6.0f, 4.0f };
+        const bool hot = hover == Grab::Threshold || grab == Grab::Threshold;
+        PathStrokeType(hot ? 2.2f : 1.4f).createDashedStroke(dashed, base, dash, 2);
+        g.setColour(Cua::purpleLo);
+        g.fillPath(dashed);
+        g.setFont(ChainedUpLookAndFeel::font(11.5f, true));
+        g.drawText("threshold " + String(thr, 1) + " dB  (drag)", Rectangle<float>(p.getX() + 6, y - 18, 220, 14), Justification::centredLeft);
+    }
+
+    // ---- meters: in, kick, out, cut
+    {
+        struct M { const char* name; const Meter* m; Colour c; bool cut; } ms[] = {
+            { "in", &mIn, kBassIn.darker(0.2f), false }, { "kick", &mKick, Cua::purple, false },
+            { "out", &mOut, Colour(0xffec4899), false }, { "cut", &mCut, Cua::shade, true } };
+        const float x0 = p.getRight() + 44.0f, w = 22.0f, gap = 10.0f;
+        for (int i = 0; i < 4; ++i) {
+            const auto& it = ms[i];
+            if (i == 1 && !audio) continue;
+            const auto bar = Rectangle<float>(x0 + (float) i * (w + gap), p.getY(), w, p.getHeight());
+            g.setColour(Cua::well);
+            g.fillRoundedRectangle(bar, 6.0f);
+            g.setColour(it.c);
+            if (it.cut) {
+                const float h = bar.getHeight() * jlimit(0.0f, 1.0f, it.m->level / 24.0f);
+                g.fillRoundedRectangle(bar.withHeight(jmax(0.0f, h)), 6.0f);
+                const float py = bar.getY() + bar.getHeight() * jlimit(0.0f, 1.0f, it.m->peak / 24.0f);
+                g.fillRect(Rectangle<float>(bar.getX(), py - 1.0f, w, 2.0f));
+            } else {
+                const float top = yOfDb(it.m->level);
+                if (top < bar.getBottom()) g.fillRoundedRectangle(bar.withTop(top), 6.0f);
+                g.fillRect(Rectangle<float>(bar.getX(), yOfDb(it.m->peak) - 1.0f, w, 2.0f));
+            }
+            g.setColour(Cua::dim);
+            g.setFont(ChainedUpLookAndFeel::font(11.0f));
+            g.drawText(it.name, Rectangle<float>(bar.getX() - 8, p.getBottom() + 6, w + 16, 14), Justification::centred);
+            const float v = it.cut ? -it.m->peak : it.m->peak;
+            g.setFont(ChainedUpLookAndFeel::font(10.5f, true));
+            g.drawText(v <= -100.0f ? String("-inf") : String(v, 1), Rectangle<float>(bar.getX() - 10, p.getY() - 20, w + 20, 14), Justification::centred);
+        }
+    }
+
+    // ---- legend
+    {
+        g.setFont(ChainedUpLookAndFeel::font(11.5f));
+        float x = p.getX() + 4.0f;
+        auto item = [&](const String& name, Colour c, float wText) {
+            g.setColour(c);
+            g.fillRoundedRectangle(Rectangle<float>(x, p.getY() - 19, 14, 4), 2.0f);
+            g.setColour(Cua::dim);
+            g.drawText(name, Rectangle<float>(x + 19, p.getY() - 26, wText, 18), Justification::centredLeft);
+            x += wText + 26.0f;
+        };
+        item("bass in", kBassIn.darker(0.15f), 46);
+        item("bass out", Colour(0xffec4899), 54);
+        if (audio) item("kick (what the threshold sees)", Cua::purple, 176);
+        item("cut", Cua::shade, 24);
+    }
+}
+
 // ------------------------------------------------------------------------------------ panel
 
 TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
@@ -561,6 +772,9 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
       trigger("trigger", p.apvts, TzIds::trigger, "Audio: duck on each kick from the sidechain input. Sync: duck on the beat from the host tempo, no sidechain needed"),
       curve("curve", p.apvts, TzIds::curve, "Follow kick tracks the kick band by band. The others play a fixed ducking shape on each trigger"),
       length("length", p.apvts, TzIds::length, "How long the curve lasts (a quarter is one beat). In Sync mode it also sets how often it repeats"),
+      scFilter("sc filter", p.apvts, TzIds::scFilter, "Only listen to this band of the kick. Anything outside it (clicks, hats, bleed) can't trigger a cut"),
+      scLow("", p.apvts, TzIds::scLow, "Sidechain filter: lowest frequency of the kick TRANZIT listens to", 0),
+      scHigh("", p.apvts, TzIds::scHigh, "Sidechain filter: highest frequency of the kick TRANZIT listens to", 0),
       scope(p),
       bypass("bypass", p.apvts, TzIds::bypass, "Bypass, keeping the lookahead delay so timing doesn't jump"),
       delta("delta", p.apvts, TzIds::delta, "Hear only what is being removed"),
@@ -570,7 +784,7 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
       mix("mix", p.apvts, TzIds::mix, "Blend of ducked and dry"),
       output("out", p.apvts, TzIds::output, "Output gain") {
     setLookAndFeel(&lnf);
-    for (auto* c : std::initializer_list<Component*> { &depth, &threshold, &range, &precision, &attack, &hold, &release, &trigger, &curve, &length, &scope,
+    for (auto* c : std::initializer_list<Component*> { &depth, &threshold, &range, &precision, &attack, &hold, &release, &trigger, &curve, &length, &scFilter, &scLow, &scHigh, &scope,
                                                        &bypass, &delta, &listen, &focusLo, &focusHi, &mix, &output })
         addAndMakeVisible(c);
 
@@ -585,17 +799,18 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
     addAndMakeVisible(lookaheadLabel);
 
     // view length (a UI setting, saved with the plug-in state)
-    view.addItemList({ "curve", "1 bar", "2 bars" }, 1);
-    view.setTooltip("curve: one curve length, with the curve you can drag over the kick and bass. 1 bar / 2 bars: a timeline locked to the beat");
-    const int saved = jlimit(0, 2, (int) p.apvts.state.getProperty(kViewProp, 0));
+    view.addItemList({ "curve", "1 bar", "2 bars", "meter" }, 1);
+    view.setTooltip("curve: the curve you can drag over the kick and bass. 1 bar / 2 bars: a timeline locked to the beat. "
+                    "meter: levels, the threshold and the cut over the last 3 seconds");
+    const int saved = jlimit(0, 3, (int) p.apvts.state.getProperty(kViewProp, 0));
     view.setSelectedItemIndex(saved, dontSendNotification);
     auto applyView = [this](int i) {
-        scope.setCurveMode(i == 0);
+        scope.setView(i == 0 ? TranzitScope::View::Curve : i == 3 ? TranzitScope::View::Meter : TranzitScope::View::Timeline);
         scope.setBeats(i == 2 ? 8.0 : 4.0);
     };
     applyView(saved);
     view.onChange = [this, applyView] {
-        const int i = jlimit(0, 2, view.getSelectedItemIndex());
+        const int i = jlimit(0, 3, view.getSelectedItemIndex());
         proc.apvts.state.setProperty(kViewProp, i, nullptr);
         applyView(i);
     };
@@ -616,7 +831,10 @@ void TranzitPanel::timerCallback() {
     const bool sync = proc.apvts.getRawParameterValue(TzIds::trigger)->load() > 0.5f;
     const bool follow = !sync && juce::roundToInt(proc.apvts.getRawParameterValue(TzIds::curve)->load()) == 0;
     // Sync needs no detection: threshold, range, precision, lookahead and listen don't apply.
-    for (Component* c : std::initializer_list<Component*> { &threshold, &range, &precision, &lookahead, &listen }) c->setEnabled(!sync);
+    for (Component* c : std::initializer_list<Component*> { &threshold, &range, &precision, &lookahead, &listen, &scFilter }) c->setEnabled(!sync);
+    const bool scf = !sync && proc.apvts.getRawParameterValue(TzIds::scFilter)->load() > 0.5f;
+    scLow.setEnabled(scf);
+    scHigh.setEnabled(scf);
     for (Component* c : std::initializer_list<Component*> { &attack, &hold, &release }) c->setEnabled(follow);
     length.setEnabled(!follow);
     repaint(268, 16, 168, 28); // status pill
@@ -626,9 +844,9 @@ void TranzitPanel::paint(Graphics& g) {
     g.fillAll(Cua::bg);
     // sidebar
     g.setColour(Cua::side);
-    g.fillRect(0, 0, 250, kHeight);
+    g.fillRect(0, 0, 250, getHeight());
     g.setColour(Cua::line);
-    g.drawVerticalLine(250, 0.0f, (float) kHeight);
+    g.drawVerticalLine(250, 0.0f, (float) getHeight());
 
     // logo and name
     static const Path logo = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
@@ -661,6 +879,8 @@ void TranzitPanel::paint(Graphics& g) {
 }
 
 void TranzitPanel::resized() {
+    // The sidebar keeps its design size; the main column and the view take the spare room.
+    const int W = getWidth(), H = getHeight();
     depth.setBounds(55, 76, 140, 166);
     const int kw = 72, kh = 104;
     const int xs[3] = { 16, 89, 162 };
@@ -670,22 +890,24 @@ void TranzitPanel::resized() {
     trigger.setBounds(20, 368, 210, 28);
     curve.setBounds(20, 402, 210, 28);
     length.setBounds(20, 436, 210, 28);
-    attack.setBounds(xs[0], 476, kw, kh);
-    hold.setBounds(xs[1], 476, kw, kh);
-    release.setBounds(xs[2], 476, kw, kh);
+    scFilter.setBounds(20, 470, 76, 28);
+    scLow.setBounds(102, 470, 64, 28);
+    scHigh.setBounds(170, 470, 64, 28);
+    attack.setBounds(xs[0], 512, kw, kh);
+    hold.setBounds(xs[1], 512, kw, kh);
+    release.setBounds(xs[2], 512, kw, kh);
 
-    listen.setBounds(kWidth - 16 - 128, 16, 128, 28);
+    listen.setBounds(W - 16 - 128, 16, 128, 28);
     lookahead.setBounds(listen.getX() - 12 - 96, 16, 96, 28);
     lookaheadLabel.setBounds(lookahead.getX() - 84, 16, 80, 28);
     view.setBounds(lookaheadLabel.getX() - 8 - 96, 16, 96, 28);
     viewLabel.setBounds(view.getX() - 50, 16, 46, 28);
 
-    scope.setBounds(268, 58, kWidth - 268 - 16, 476);
-
-    const int by = kHeight - 16 - 30;
+    const int by = H - 16 - 30;
+    scope.setBounds(268, 58, W - 268 - 16, by - 14 - 58);
     bypass.setBounds(268, by, 86, 30);
     delta.setBounds(362, by, 76, 30);
-    output.setBounds(kWidth - 16 - 116, by, 116, 30);
+    output.setBounds(W - 16 - 116, by, 116, 30);
     mix.setBounds(output.getX() - 10 - 116, by, 116, 30);
     focusLo.setBounds(452, by, 140, 30);
     focusHi.setBounds(focusLo.getRight() + 6, by, 112, 30);
@@ -693,17 +915,33 @@ void TranzitPanel::resized() {
 
 // ------------------------------------------------------------------------------------ editor
 
-TranzitEditor::TranzitEditor(TranzitAudioProcessor& p) : AudioProcessorEditor(p), panel(p) {
+namespace {
+const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
+constexpr int kMinW = 800, kMinH = 512;
+} // namespace
+
+// Same rules as UMBRA: the window takes any shape; the panel scales uniformly by the tighter
+// axis and its layout absorbs the spare room on the other axis. The size is saved with the
+// plug-in state and restored next time.
+TranzitEditor::TranzitEditor(TranzitAudioProcessor& p) : AudioProcessorEditor(p), proc(p), panel(p) {
     addAndMakeVisible(panel);
+    // Read the saved size before setResizeLimits: that call resizes the empty editor, which would overwrite it.
+    int w = TranzitPanel::kWidth, h = TranzitPanel::kHeight;
+    const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
+    if (savedW >= kMinW && savedH >= kMinH) { w = savedW; h = savedH; }
     setResizable(true, true);
-    getConstrainer()->setFixedAspectRatio((double) TranzitPanel::kWidth / TranzitPanel::kHeight);
-    setResizeLimits(TranzitPanel::kWidth * 4 / 5, TranzitPanel::kHeight * 4 / 5, TranzitPanel::kWidth * 3, TranzitPanel::kHeight * 3);
-    setSize(TranzitPanel::kWidth, TranzitPanel::kHeight);
+    setResizeLimits(kMinW, kMinH, 5120, 3200);
+    setSize(w, h);
+    constructed = true;
 }
 
 void TranzitEditor::resized() {
-    const float scale = (float) getWidth() / (float) TranzitPanel::kWidth;
+    const float scale = jmin((float) getWidth() / (float) TranzitPanel::kWidth, (float) getHeight() / (float) TranzitPanel::kHeight);
     panel.setTransform({});
-    panel.setBounds(0, 0, TranzitPanel::kWidth, TranzitPanel::kHeight);
+    panel.setBounds(0, 0, roundToInt((float) getWidth() / scale), roundToInt((float) getHeight() / scale));
     panel.setTransform(AffineTransform::scale(scale));
+    if (constructed) {
+        proc.apvts.state.setProperty(kUiWidth, getWidth(), nullptr);
+        proc.apvts.state.setProperty(kUiHeight, getHeight(), nullptr);
+    }
 }

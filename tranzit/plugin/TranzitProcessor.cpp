@@ -24,12 +24,15 @@ std::unique_ptr<juce::AudioParameterFloat> floatParam(const char* id, const juce
         }));
 }
 
-std::unique_ptr<juce::AudioParameterFloat> hzParam(const char* id, const juce::String& name, float def) {
+std::unique_ptr<juce::AudioParameterFloat> hzParam(const char* id, const juce::String& name, float def, float hi = 640.0f) {
     return std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID { id, 1 }, name, logRange(20.0f, 640.0f), def,
+        juce::ParameterID { id, 1 }, name, logRange(20.0f, hi), def,
         Attr().withLabel("Hz")
-            .withStringFromValueFunction([](float v, int) { return juce::String(juce::roundToInt(v)) + " Hz"; })
-            .withValueFromStringFunction([](const juce::String& t) { return t.getFloatValue(); }));
+            .withStringFromValueFunction([](float v, int) {
+                return v >= 1000.0f ? juce::String(v / 1000.0f, v >= 10000.0f ? 1 : 2) + " kHz" : juce::String(juce::roundToInt(v)) + " Hz"; })
+            .withValueFromStringFunction([](const juce::String& t) {
+                const auto low = t.trim().toLowerCase();
+                return low.getFloatValue() * (low.contains("k") ? 1000.0f : 1.0f); }));
 }
 
 } // namespace
@@ -60,6 +63,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout TranzitAudioProcessor::creat
         juce::StringArray { "Follow kick", "Pump", "Smooth", "Tight", "Linear", "Short", "Long", "Swell", "Gate", "Custom" }, 0));
     l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { TzIds::length, 1 }, "Length",
                                                        juce::StringArray { "1/16", "1/8", "1/4", "1/2", "1/1" }, 2));
+    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::scFilter, 1 }, "Sidechain Filter", false));
+    l.add(hzParam(TzIds::scLow, "Sidechain Low", 30.0f, 20000.0f));
+    l.add(hzParam(TzIds::scHigh, "Sidechain High", 150.0f, 20000.0f));
     return l;
 }
 
@@ -76,6 +82,7 @@ TranzitAudioProcessor::TranzitAudioProcessor()
     lookahead = get(TzIds::lookahead); mix = get(TzIds::mix); delta = get(TzIds::delta);
     listen = get(TzIds::listen); output = get(TzIds::output); bypass = get(TzIds::bypass);
     trigger = get(TzIds::trigger); curve = get(TzIds::curve); length = get(TzIds::length);
+    scFilter = get(TzIds::scFilter); scLow = get(TzIds::scLow); scHigh = get(TzIds::scHigh);
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(TzIds::bypass));
     for (int c = 0; c < (int) Curve::Count; ++c) CurveShape::preset((Curve) c).toTable(presetTables[c]);
     storeCustom(CurveShape::preset(Curve::Pump));
@@ -138,6 +145,9 @@ DuckerParams TranzitAudioProcessor::readParams(bool bypassed) const {
     p.trigger = trigger->load() > 0.5f ? Trigger::Sync : Trigger::Audio;
     p.curve = (Curve) juce::jlimit(0, (int) Curve::Count - 1, juce::roundToInt(curve->load()));
     p.lengthBeats = kLengths[juce::jlimit(0, 4, juce::roundToInt(length->load()))];
+    p.scFilter = scFilter->load() > 0.5f;
+    p.scLowHz = scLow->load();
+    p.scHighHz = scHigh->load();
     return p;
 }
 

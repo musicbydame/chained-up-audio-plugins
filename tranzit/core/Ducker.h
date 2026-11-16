@@ -29,6 +29,7 @@ struct ScopeFrame {
     float bpm = 120;
     float bassHz = 0;              // rough pitch of the bass (0 when silent), for colouring
     float curvePhase = 2;          // 0..1 position along the curve since the last trigger (>= 1: past it)
+    float kickDetDb = -120;        // what the threshold is compared with: the kick's loudest band
 };
 
 enum class Trigger { Audio = 0, Sync };
@@ -59,6 +60,11 @@ struct DuckerParams {
     Trigger trigger   = Trigger::Audio;
     Curve curve       = Curve::Follow;  // Follow falls back to Pump in Sync mode
     float lengthBeats = 1.0f;           // curve length (and, in Sync mode, the repeat rate)
+    // Sidechain filter: TRANZIT only listens to this band of the kick (24 dB/oct each side).
+    // Frequencies it blocks can't trigger a cut, so bleed and clicks are ignored.
+    bool  scFilter    = false;
+    float scLowHz     = 30.0f;
+    float scHighHz    = 150.0f;
 };
 
 class Ducker {
@@ -119,6 +125,12 @@ private:
 
     // detection
     Svf det_[kBands];
+    // sidechain filter: two high-pass then two low-pass TPT stages per channel
+    struct Pass { double a1 = 0, a2 = 0, a3 = 0, k = 1; };
+    Pass scHp_[2], scLp_[2];
+    double scfIc1_[kMaxChannels][4] {}, scfIc2_[kMaxChannels][4] {};
+    float scfLo_ = -1.0f, scfHi_ = -1.0f;
+    void designScFilter(float lo, float hi);
     double scIc1_[kMaxChannels][kBands] {}, scIc2_[kMaxChannels][kBands] {};
     double mnIc1_[kMaxChannels][kBands] {}, mnIc2_[kMaxChannels][kBands] {};
     double scPeak_[kBands] {}, mnPeak_[kBands] {};      // per-control-interval peaks
@@ -127,6 +139,7 @@ private:
     // curve modes
     double curveT_ = 1e9;          // seconds since the last kick trigger (Audio mode)
     double curvePhase_ = 2.0;      // for the view
+    double loudestDb_ = -120.0;
     std::array<std::atomic<float>, CurveShape::kTableSize> table_ {};
     double tableAt(double t) const;
     double latch_[kBands] {};      // per-band weights caught from the kick at the trigger

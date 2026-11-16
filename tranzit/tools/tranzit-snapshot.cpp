@@ -3,6 +3,9 @@
 //   Usage: tranzit-snapshot out.png [--no-sidechain] [--width N] [--sync] [--curve N]
 //   --sync      trigger from the tempo instead of the sidechain
 //   --curve N   0 Follow kick, 1 Pump, 2 Smooth, 3 Tight, 4 Linear, 5 Short, 6 Long, 7 Swell, 8 Gate
+//   --view N    0 curve, 1 one bar, 2 two bars, 3 meter
+//   --height N  window height (with --width; otherwise the default size)
+//   --sc-filter turn the sidechain filter on
 
 #include "../plugin/TranzitEditor.h"
 #include "../plugin/TranzitProcessor.h"
@@ -25,14 +28,17 @@ struct FakePlayHead : juce::AudioPlayHead {
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "tranzit-snapshot.png"));
-    bool noSc = false, sync = false;
-    int width = 0, curve = -1;
+    bool noSc = false, sync = false, scf = false;
+    int width = 0, height = 0, curve = -1, viewIndex = -1;
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
         if (a == "--no-sidechain") noSc = true;
         else if (a == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
         else if (a == "--sync") sync = true;
         else if (a == "--curve" && i + 1 < argc) curve = juce::String(argv[++i]).getIntValue();
+        else if (a == "--view" && i + 1 < argc) viewIndex = juce::String(argv[++i]).getIntValue();
+        else if (a == "--height" && i + 1 < argc) height = juce::String(argv[++i]).getIntValue();
+        else if (a == "--sc-filter") scf = true;
     }
 
     TranzitAudioProcessor proc;
@@ -47,6 +53,8 @@ int main(int argc, char** argv) {
     };
     if (sync) set(TzIds::trigger, 1);
     if (curve >= 0) set(TzIds::curve, (float) curve);
+    if (scf) set(TzIds::scFilter, 1);
+    if (viewIndex >= 0) proc.apvts.state.setProperty("scopeView2", viewIndex, nullptr);
     const double fs = 48000.0;
     const int block = 128;
     proc.setRateAndBufferSizeDetails(fs, block);
@@ -93,7 +101,7 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorIfNeeded());
     auto* tz = dynamic_cast<TranzitEditor*>(ed.get());
-    if (width > 0) ed->setSize(width, width * 600 / 1000);
+    if (width > 0) ed->setSize(width, height > 0 ? height : width * 640 / 1000);
     tz->refresh();
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();

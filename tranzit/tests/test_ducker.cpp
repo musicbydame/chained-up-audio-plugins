@@ -351,3 +351,37 @@ TEST(ducker_plays_a_drawn_curve) {
     CHECK_MSG(first < -9.0, "first half should be ducked (%.1f dB)", first);
     CHECK_MSG(second > -1.0, "second half should be untouched (%.1f dB)", second);
 }
+
+TEST(ducker_sidechain_filter_ignores_what_it_blocks) {
+    // Bass with a 55 Hz fundamental and a 400 Hz harmonic. A 400 Hz hit on the sidechain (a
+    // snare or tom bleeding into the kick mic) ducks the bass's 400 Hz with the filter off.
+    // With the sidechain filter at 40..120 Hz it is ignored, while a real 55 Hz kick still ducks.
+    const size_t n = (size_t) kFs;
+    auto bass = sine(55.0, 0.3, n);
+    add(bass, sine(400.0, 0.2, n, 0.5));
+    auto burstAt = [&](double f, double amp) {
+        std::vector<float> sc(n, 0.0f);
+        const auto b = sine(f, amp, (size_t) (0.2 * kFs));
+        std::copy(b.begin(), b.end(), sc.begin() + (long) (0.4 * kFs));
+        return sc;
+    };
+    auto cut = [&](const std::vector<float>& sc, bool filter, double f) {
+        DuckerParams p;
+        p.lookaheadMs = 0.0f;
+        p.scFilter = filter;
+        p.scLowHz = 40.0f;
+        p.scHighHz = 120.0f;
+        p.focusHiHz = 640.0f;
+        const auto y = run(p, bass, &sc);
+        const size_t a = (size_t) (0.45 * kFs), b = (size_t) (0.58 * kFs);
+        return db(amplitude(y, f, a, b) / amplitude(bass, f, a, b));
+    };
+    const auto hit = burstAt(400.0, 0.8);
+    const auto kick = burstAt(55.0, 0.8);
+    const double hitOff = cut(hit, false, 400.0), hitOn = cut(hit, true, 400.0), kickOn = cut(kick, true, 55.0);
+    NOTE("400 Hz hit on the sidechain, bass at 400 Hz: filter off %.1f dB, filter 40-120 Hz %.1f dB; 55 Hz kick with filter: %.1f dB",
+         hitOff, hitOn, kickOn);
+    CHECK_MSG(hitOff < -6.0, "without the filter the hit should duck the 400 Hz (%.1f dB)", hitOff);
+    CHECK_MSG(hitOn > -1.0, "with the filter on the hit should be ignored (%.1f dB)", hitOn);
+    CHECK_MSG(kickOn < -9.0, "a kick inside the filter band should still duck (%.1f dB)", kickOn);
+}

@@ -23,6 +23,9 @@ inline constexpr const char* bypass = "bypass";
 inline constexpr const char* trigger = "trigger";
 inline constexpr const char* curve = "curve";
 inline constexpr const char* length = "length";
+inline constexpr const char* scFilter = "sc_filter";
+inline constexpr const char* scLow = "sc_low";
+inline constexpr const char* scHigh = "sc_high";
 } // namespace TzIds
 
 class TranzitAudioProcessor : public juce::AudioProcessor {
@@ -87,6 +90,7 @@ private:
     std::atomic<float>* lookahead = nullptr; std::atomic<float>* mix = nullptr; std::atomic<float>* delta = nullptr;
     std::atomic<float>* listen = nullptr; std::atomic<float>* output = nullptr; std::atomic<float>* bypass = nullptr;
     std::atomic<float>* trigger = nullptr; std::atomic<float>* curve = nullptr; std::atomic<float>* length = nullptr;
+    std::atomic<float>* scFilter = nullptr; std::atomic<float>* scLow = nullptr; std::atomic<float>* scHigh = nullptr;
     juce::AudioParameterBool* bypassParam = nullptr;
 
     void storeCustom(const tranzit::CurveShape& shape);

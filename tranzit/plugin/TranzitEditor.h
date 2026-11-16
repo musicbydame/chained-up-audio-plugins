@@ -18,8 +18,9 @@ struct TzKnob : juce::Component {
 
 // A draggable value field ("mix 100 %").
 struct TzField : juce::Component {
-    TzField(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip);
+    TzField(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip, int captionWidth = 34);
     void resized() override;
+    int captionW = 34;
     juce::Slider slider;
     juce::Label label;
     TzAPVTS::SliderAttachment attachment;
@@ -49,9 +50,11 @@ public:
     void paint(juce::Graphics&) override;
     void tick(); // pull new columns from the engine and repaint
     void setBeats(double beatsInWindow);
-    // true: the curve editor (one curve length, the drawn curve over the kick and bass);
-    // false: the timeline (setBeats wide, locked to the host's beat)
-    void setCurveMode(bool on);
+    // Curve: the curve editor (one curve length, the drawn curve over the kick and bass).
+    // Timeline: setBeats wide, locked to the host's beat. Meter: Compactor-style level history
+    // with the threshold, the cut and level meters.
+    enum class View { Curve, Timeline, Meter };
+    void setView(View v);
 
     void mouseMove(const juce::MouseEvent&) override;
     void mouseDown(const juce::MouseEvent&) override;
@@ -61,7 +64,7 @@ public:
     void mouseExit(const juce::MouseEvent&) override;
 
 private:
-    enum class Grab { None, Point, Bend };
+    enum class Grab { None, Point, Bend, Threshold };
     static constexpr int kBins = 2048;
     struct Bin { float inMin = 0, inMax = 0, outMin = 0, outMax = 0, kickMin = 0, kickMax = 0, cut = 0, hz = 0; bool set = false; };
 
@@ -71,6 +74,11 @@ private:
     void paintTimeline(juce::Graphics&);
     void paintCurve(juce::Graphics&);
     void paintWaves(juce::Graphics&, const std::vector<Bin>& from, int last, juce::Rectangle<float> lane, float alpha);
+    void paintMeter(juce::Graphics&);
+    void addToHistory(const tranzit::ScopeFrame&);
+    juce::Rectangle<float> meterPlot() const;
+    float yOfDb(float db) const;   // meter view: -60..0 dBFS
+    float dbAt(float y) const;
     bool editable() const;   // false in Follow kick (its shape comes from attack/hold/release)
     float xOfT(float t) const;
     float yOfV(float v) const;
@@ -86,7 +94,16 @@ private:
     double beats = 4.0;
     float bpm = 120.0f;
     float kickScale = 0.0f, bassScale = 0.0f; // lane zoom, eased so it doesn't jump (0 = not set yet)
-    bool curveMode = true;
+    View view = View::Curve;
+    // meter view: about 3 s of 5 ms columns, newest on the right
+    struct Hist { float in = -120, out = -120, kick = -120, cut = 0; bool set = false; };
+    static constexpr int kHist = 600;
+    std::vector<Hist> hist = std::vector<Hist>(kHist);
+    int histPos = 0, curSamples = 0;
+    Hist cur;
+    struct Meter { float level = -120, peak = -120; double peakAt = 0; };
+    Meter mIn, mKick, mOut, mCut;
+    double lastMeterTime = 0.0;
     std::vector<Bin> fold = std::vector<Bin>(kBins); // one curve length, by position along the curve
     int lastFold = -1;
     tranzit::CurveShape shape;
@@ -98,7 +115,7 @@ private:
 // The whole UI at its design size; the editor scales it uniformly.
 class TranzitPanel : public juce::Component, private juce::Timer {
 public:
-    static constexpr int kWidth = 1000, kHeight = 600;
+    static constexpr int kWidth = 1000, kHeight = 640;
     explicit TranzitPanel(TranzitAudioProcessor&);
     ~TranzitPanel() override;
     void paint(juce::Graphics&) override;
@@ -112,6 +129,8 @@ private:
     juce::TooltipWindow tooltips { this, 600 };
     TzKnob depth, threshold, range, precision, attack, hold, release;
     TzChoice trigger, curve, length;
+    TzToggle scFilter;
+    TzField scLow, scHigh;
     TranzitScope scope;
     TzToggle bypass, delta, listen;
     TzField focusLo, focusHi, mix, output;
@@ -129,5 +148,7 @@ public:
     void refresh() { panel.refresh(); } // for the snapshot tool
 
 private:
+    TranzitAudioProcessor& proc;
     TranzitPanel panel;
+    bool constructed = false;
 };
