@@ -76,6 +76,15 @@ private:
     struct Point2 { float mix = -200, ref = -200; };
     std::vector<Point2> hist = std::vector<Point2>(kHist);
     int histPos = 0;
+    // the overview's bars, built once per track and size (drawing ~1,600 single rectangles a
+    // frame cost ~6 ms); per frame they're filled in two colours, clipped at the play head
+    struct OverviewCache {
+        const RefTrack* track = nullptr; // plus name and loudness, in case a new track reuses the address
+        juce::String name;
+        double lufs = 0.0;
+        juce::Rectangle<float> area;
+        juce::RectangleList<float> peaks, rms;
+    } overview;
     float hoverX = -1.0f;
     bool dragHover = false;
 };
@@ -106,6 +115,9 @@ private:
     void browse();
     void paintMatch(juce::Graphics&, juce::Rectangle<float>);
     void paintMeters(juce::Graphics&, juce::Rectangle<float>);
+    void frame(double now); // once per screen refresh
+    juce::Rectangle<float> matchArea() const { return { 20.0f, 196.0f, 210.0f, 66.0f }; }
+    juce::Rectangle<float> metersArea() const { return { 20.0f, (float) getHeight() - 120.0f, 210.0f, 104.0f }; }
 
     EclipzeAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
@@ -122,7 +134,9 @@ private:
     EzToggle matchToggle, bypass, mono;
     EzField trim;
     std::unique_ptr<juce::FileChooser> chooser;
-    int ticks = 0;
+    double lastHistory = 0.0;
+    float lastSignature = 0.0f;
+    juce::VBlankAttachment vblank { this, [this](double t) { frame(t); } };
 };
 
 class EclipzeEditor : public juce::AudioProcessorEditor {

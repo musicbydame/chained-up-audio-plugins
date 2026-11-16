@@ -8,6 +8,7 @@
 
 #include "../plugin/EclipzeEditor.h"
 #include "../plugin/EclipzeProcessor.h"
+#include "ChainedUpFrameProbe.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -65,11 +66,14 @@ int main(int argc, char** argv) {
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "eclipze-snapshot.png"));
     bool listenRef = false, deMaster = false, empty = false;
     int width = 0, height = 0;
+    double fps = 0.0;
+    std::vector<juce::AudioBuffer<float>> recorded;
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
         if (a == "--ref") listenRef = true;
         else if (a == "--demaster") deMaster = true;
         else if (a == "--empty") empty = true;
+        else if (a == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
         else if (a == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
         else if (a == "--height" && i + 1 < argc) height = juce::String(argv[++i]).getIntValue();
     }
@@ -118,6 +122,7 @@ int main(int argc, char** argv) {
             buf.setSample(0, i, mixL[(size_t) (n + i)]);
             buf.setSample(1, i, mixR[(size_t) (n + i)]);
         }
+        if (fps > 0.0 && n > total - (long) (6.0 * fs)) recorded.push_back(buf);
         proc.processBlock(buf, midi);
         n += block;
         if (n >= nextHist) { ez->pushHistory(); nextHist += (long) (0.1 * fs); }
@@ -131,6 +136,7 @@ int main(int argc, char** argv) {
     juce::FileOutputStream os(out);
     juce::PNGImageFormat().writeImageToStream(img, os);
     std::printf("editor %dx%d\nwrote %s\n", ed->getWidth(), ed->getHeight(), out.getFullPathName().toRawUTF8());
+    if (fps > 0.0) cua::runLive(proc, *ed, recorded, fps, fs);
     proc.editorBeingDeleted(ed.get());
     return 0;
 }

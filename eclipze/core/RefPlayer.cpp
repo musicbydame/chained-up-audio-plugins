@@ -66,6 +66,10 @@ void RefPlayer::render(const RefAudio& a, double seconds, float* const* out, int
     }
     double pos = std::fmod(seconds * a.sampleRate, (double) len);
     if (pos < 0) pos += (double) len;
+    // a tiny negative remainder (e.g. cued to 0:00, where the position is a difference of two
+    // nearly equal times) rounds to exactly len when len is added: wrap it, or the exact path
+    // below would read one sample past the end
+    if (pos >= (double) len) pos = 0.0;
     const int srcCh = a.numChannels();
     const bool exact = stepSrc == 1.0 && pos == std::floor(pos);
     for (int c = 0; c < numOut; ++c) {

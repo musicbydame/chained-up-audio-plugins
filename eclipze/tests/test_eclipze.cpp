@@ -237,3 +237,19 @@ TEST(player_mono_feeds_both_outputs) {
     p.render(a, 0.0, out, 2, 10);
     CHECK(l == r && l[3] == 3.0f);
 }
+
+TEST(ref_player_wraps_a_position_just_before_zero) {
+    // seconds * rate slightly below 0 must not land on index len (one past the end)
+    RefAudio a;
+    a.sampleRate = 48000.0;
+    a.ch[0].assign(48000 * 30, 0.25f); // 30 s, so len + a tiny negative rounds to len
+    a.ch[1] = a.ch[0];
+    RefPlayer p;
+    p.prepare(48000.0, 48000.0);
+    float l[64], r[64];
+    float* out[2] = { l, r };
+    p.render(a, -1e-16, out, 2, 64); // x 48000 = -4.8e-12, below the spacing of doubles near len
+    bool ok = true;
+    for (int i = 0; i < 64; ++i) ok = ok && std::abs(l[i] - 0.25f) < 1e-3f && std::abs(r[i] - 0.25f) < 1e-3f;
+    CHECK(ok);
+}

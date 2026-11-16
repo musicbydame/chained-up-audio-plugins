@@ -195,24 +195,40 @@ void EclipzeView::paintOverview(Graphics& g, const RefTrack* t) {
     const int cols = RefTrack::kOverview;
     const float pos = proc.readout.refPos.load();
     const float playedTo = pos >= 0.0f ? (float) (pos / t->audio.seconds()) : 0.0f;
-    // peak normaliser so quiet masters still fill the lane
-    float top = 1e-3f;
-    for (int c = 0; c < cols; ++c) top = jmax(top, -t->peakLo[(size_t) c], t->peakHi[(size_t) c]);
-    const int w = jmax(1, (int) a.getWidth());
-    for (int x = 0; x < w; ++x) {
-        const int c0 = x * cols / w, c1 = jmax(c0 + 1, (x + 1) * cols / w);
-        float lo = 0, hi = 0, rms = 0;
-        for (int c = c0; c < c1; ++c) {
-            lo = jmin(lo, t->peakLo[(size_t) c]);
-            hi = jmax(hi, t->peakHi[(size_t) c]);
-            rms = jmax(rms, t->rms[(size_t) c]);
+    if (overview.track != t || overview.name != t->name || overview.lufs != t->wholeLufs || overview.area != a) {
+        overview.track = t;
+        overview.name = t->name;
+        overview.lufs = t->wholeLufs;
+        overview.area = a;
+        overview.peaks.clear();
+        overview.rms.clear();
+        // peak normaliser so quiet masters still fill the lane
+        float top = 1e-3f;
+        for (int c = 0; c < cols; ++c) top = jmax(top, -t->peakLo[(size_t) c], t->peakHi[(size_t) c]);
+        const int w = jmax(1, (int) a.getWidth());
+        for (int x = 0; x < w; ++x) {
+            const int c0 = x * cols / w, c1 = jmax(c0 + 1, (x + 1) * cols / w);
+            float lo = 0, hi = 0, rms = 0;
+            for (int c = c0; c < c1; ++c) {
+                lo = jmin(lo, t->peakLo[(size_t) c]);
+                hi = jmax(hi, t->peakHi[(size_t) c]);
+                rms = jmax(rms, t->rms[(size_t) c]);
+            }
+            overview.peaks.addWithoutMerging({ a.getX() + (float) x, mid - hi / top * half, 1.0f, jmax(1.0f, (hi - lo) / top * half) });
+            overview.rms.addWithoutMerging({ a.getX() + (float) x, mid - rms / top * half, 1.0f, jmax(1.0f, 2.0f * rms / top * half) });
         }
-        const bool played = (float) x / (float) w < playedTo;
-        // peaks light, the average level (RMS) deeper inside them
+    }
+    // peaks light, the average level (RMS) deeper inside them; the played part stronger
+    const float split = a.getX() + std::floor(playedTo * a.getWidth());
+    for (int played = 0; played < 2; ++played) {
+        Graphics::ScopedSaveState save(g);
+        const auto clip = played ? a.withRight(split) : a.withLeft(split);
+        if (clip.getWidth() <= 0.0f) continue;
+        g.reduceClipRegion(clip.expanded(0.0f, 2.0f).getSmallestIntegerContainer());
         g.setColour(played ? EzColours::ref.withAlpha(0.55f) : EzColours::ref.withAlpha(0.22f));
-        g.fillRect(a.getX() + (float) x, mid - hi / top * half, 1.0f, jmax(1.0f, (hi - lo) / top * half));
+        g.fillRectList(overview.peaks);
         g.setColour(played ? EzColours::ref : EzColours::ref.withAlpha(0.45f));
-        g.fillRect(a.getX() + (float) x, mid - rms / top * half, 1.0f, jmax(1.0f, 2.0f * rms / top * half));
+        g.fillRectList(overview.rms);
     }
     g.setColour(Cua::line);
     g.drawHorizontalLine((int) mid, a.getX(), a.getRight());
@@ -370,7 +386,7 @@ EclipzePanel::EclipzePanel(EclipzeAudioProcessor& p)
     proc.tracksChanged.addChangeListener(this);
     setSize(kWidth, kHeight);
     updateSlots();
-    startTimerHz(30);
+    startTimerHz(10);
 }
 
 EclipzePanel::~EclipzePanel() {
@@ -401,14 +417,34 @@ void EclipzePanel::refresh() {
 }
 
 void EclipzePanel::timerCallback() {
-    if (++ticks % 3 == 0) view.pushHistory();
     // the slot can change from automation too
     const int cur = proc.currentSlot();
     if (!slotTabs[cur].getToggleState()) updateSlots();
     amount.setEnabled(proc.apvts.getRawParameterValue(EzIds::demaster)->load() > 0.5f);
+    repaint(268, 16, 168, 28); // status pill
+}
+
+// Once per screen refresh (60, 120, 180 Hz...): the play head, the meters and the match box
+// move every frame; the loudness history still takes a point every 100 ms of real time.
+void EclipzePanel::frame(double now) {
+    if (lastHistory <= 0.0 || now - lastHistory > 1.0) lastHistory = now; // first frame, or back from a long pause
+    bool pushed = false;
+    while (now - lastHistory >= 0.1) {
+        view.pushHistory();
+        lastHistory += 0.1;
+        pushed = true;
+    }
+    // While the host plays everything moves, so draw every frame. Stopped, only the history
+    // scrolls (10 Hz) and readouts change now and then, so skip frames where nothing changed.
+    const auto& o = proc.readout;
+    const float sig = o.mixShort.load() + 3.1f * o.refShort.load() + 7.3f * o.mixGainDb.load() + 11.7f * o.refGainDb.load()
+                      + 13.1f * o.refOverMixDb.load() + 17.9f * o.refPos.load() + (o.matched.load() ? 19.0f : 0.0f) + (o.matchOn.load() ? 23.0f : 0.0f);
+    const bool changed = o.playing.load() || pushed || std::abs(sig - lastSignature) > 1e-4f;
+    lastSignature = sig;
+    if (!changed) return;
     view.repaint();
-    repaint(0, 0, 250, getHeight());       // sidebar readouts
-    repaint(268, 16, 168, 28);             // status pill
+    repaint(matchArea().expanded(2.0f).getSmallestIntegerContainer());
+    repaint(metersArea().expanded(2.0f).getSmallestIntegerContainer());
 }
 
 void EclipzePanel::browse() {
@@ -461,8 +497,8 @@ void EclipzePanel::paint(Graphics& g) {
     g.setColour(Cua::dim);
     g.drawText("reference A/B checker", Rectangle<float>(lr.getRight() + 12, 44, 170, 16), Justification::centredLeft);
 
-    paintMatch(g, { 20.0f, 196.0f, 210.0f, 66.0f });
-    paintMeters(g, { 20.0f, (float) getHeight() - 120.0f, 210.0f, 104.0f }); // pinned to the bottom, like the bottom bar
+    paintMatch(g, matchArea());
+    paintMeters(g, metersArea()); // pinned to the bottom, like the bottom bar
 
     // status pill
     const auto& o = proc.readout;
