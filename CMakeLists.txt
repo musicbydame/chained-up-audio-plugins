@@ -75,6 +75,23 @@ if(UMBRA_BUILD_TESTS)
   add_test(NAME tranzit_tests COMMAND tranzit_tests)
 endif()
 
+# ---------------------------------------------------------------- QUAZAR core + tests
+add_library(quazar_core STATIC quazar/core/PitchTracker.cpp quazar/core/QuazarEngine.cpp quazar/core/BassFit.cpp core/Fft.cpp)
+target_include_directories(quazar_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/quazar/core ${CMAKE_CURRENT_SOURCE_DIR}/core)
+set_target_properties(quazar_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(quazar_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(APPLE)
+  target_link_libraries(quazar_core PUBLIC "-framework Accelerate")
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(quazar_tests tests/main.cpp quazar/tests/test_quazar.cpp quazar/tests/test_fit.cpp)
+  target_include_directories(quazar_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(quazar_tests PRIVATE quazar_core)
+  add_test(NAME quazar_tests COMMAND quazar_tests)
+endif()
+
 # ---------------------------------------------------------------- plug-in
 if(UMBRA_BUILD_PLUGIN)
   include(FetchContent)
@@ -187,6 +204,43 @@ if(UMBRA_BUILD_PLUGIN)
     JUCE_USE_CURL=0)
   target_link_libraries(TranzitSnapshot PRIVATE
     tranzit_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+  # ---------------------------------------------------------------- QUAZAR plug-in
+  juce_add_plugin(Quazar
+    PRODUCT_NAME "QUAZAR"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.quazar"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Qzar
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx
+    AU_MAIN_TYPE kAudioUnitType_MusicEffect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  set(QUAZAR_UI_SOURCES quazar/plugin/QuazarProcessor.cpp quazar/plugin/QuazarEditor.cpp shared/ChainedUpTheme.cpp)
+  target_sources(Quazar PRIVATE ${QUAZAR_UI_SOURCES})
+  target_include_directories(Quazar PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(Quazar PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Quazar
+    PRIVATE
+      quazar_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(QuazarSnapshot PRODUCT_NAME "quazar-snapshot")
+  target_sources(QuazarSnapshot PRIVATE quazar/tools/quazar-snapshot.cpp ${QUAZAR_UI_SOURCES})
+  target_include_directories(QuazarSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(QuazarSnapshot PRIVATE JucePlugin_Name="QUAZAR" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+  target_link_libraries(QuazarSnapshot PRIVATE
+    quazar_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 endif()
