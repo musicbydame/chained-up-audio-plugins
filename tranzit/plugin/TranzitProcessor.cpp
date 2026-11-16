@@ -57,7 +57,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TranzitAudioProcessor::creat
                                                        juce::StringArray { "Audio", "Sync" }, 0));
     l.add(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { TzIds::curve, 1 }, "Curve",
-        juce::StringArray { "Follow kick", "Pump", "Smooth", "Tight", "Linear", "Short", "Long", "Swell", "Gate" }, 0));
+        juce::StringArray { "Follow kick", "Pump", "Smooth", "Tight", "Linear", "Short", "Long", "Swell", "Gate", "Custom" }, 0));
     l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { TzIds::length, 1 }, "Length",
                                                        juce::StringArray { "1/16", "1/8", "1/4", "1/2", "1/1" }, 2));
     return l;
@@ -77,6 +77,34 @@ TranzitAudioProcessor::TranzitAudioProcessor()
     listen = get(TzIds::listen); output = get(TzIds::output); bypass = get(TzIds::bypass);
     trigger = get(TzIds::trigger); curve = get(TzIds::curve); length = get(TzIds::length);
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(TzIds::bypass));
+    for (int c = 0; c < (int) Curve::Count; ++c) CurveShape::preset((Curve) c).toTable(presetTables[c]);
+    storeCustom(CurveShape::preset(Curve::Pump));
+}
+
+Curve TranzitAudioProcessor::selectedCurve() const {
+    return (Curve) juce::jlimit(0, (int) Curve::Count - 1, juce::roundToInt(curve->load()));
+}
+
+CurveShape TranzitAudioProcessor::shapeForDisplay() const {
+    const auto c = selectedCurve();
+    return c == Curve::Custom ? customShape : CurveShape::preset(c == Curve::Follow ? Curve::Pump : c);
+}
+
+void TranzitAudioProcessor::storeCustom(const CurveShape& shape) {
+    customShape = shape;
+    float t[CurveShape::kTableSize];
+    shape.toTable(t);
+    for (int i = 0; i < CurveShape::kTableSize; ++i) customTable[(size_t) i].store(t[i], std::memory_order_relaxed);
+    customDirty.store(true, std::memory_order_release);
+}
+
+void TranzitAudioProcessor::editCurve(const CurveShape& shape) {
+    storeCustom(shape);
+    apvts.state.setProperty("curvePoints", juce::String(shape.toString()), nullptr);
+    if (selectedCurve() != Curve::Custom) {
+        auto* prm = apvts.getParameter(TzIds::curve);
+        prm->setValueNotifyingHost(prm->convertTo0to1((float) Curve::Custom));
+    }
 }
 
 bool TranzitAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -119,6 +147,7 @@ void TranzitAudioProcessor::prepareToPlay(double sampleRate, int) {
     ducker.prepare(sampleRate, juce::jlimit(1, 2, getMainBusNumInputChannels()));
     reportedLatency = ducker.latencySamples();
     setLatencySamples(reportedLatency);
+    lastTableCurve = -1;
 }
 
 void TranzitAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypass) {
@@ -140,6 +169,23 @@ void TranzitAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypa
         if (auto pos = ph->getPosition())
             ducker.setTransport(pos->getPpqPosition().orFallback(0.0), pos->getBpm().orFallback(0.0), pos->getIsPlaying());
 
+    // hand the engine the curve to play when it changes (Follow in Sync mode plays Pump)
+    {
+        auto c = selectedCurve();
+        if (c == Curve::Follow && trigger->load() > 0.5f) c = Curve::Pump;
+        const bool custom = c == Curve::Custom;
+        if ((int) c != lastTableCurve || (custom && customDirty.exchange(false, std::memory_order_acquire))) {
+            if (custom) {
+                float t[CurveShape::kTableSize];
+                for (int i = 0; i < CurveShape::kTableSize; ++i) t[i] = customTable[(size_t) i].load(std::memory_order_relaxed);
+                ducker.setCurveTable(t);
+            } else if (c != Curve::Follow) {
+                ducker.setCurveTable(presetTables[(int) c]);
+            }
+            lastTableCurve = (int) c;
+        }
+    }
+
     ducker.setParams(readParams(forceBypass || bypass->load() > 0.5f));
     ducker.process(main.getArrayOfWritePointers(), numCh, numSc > 0 ? sc : nullptr, numSc, n);
 
@@ -158,7 +204,11 @@ void TranzitAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
 
 void TranzitAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
-        if (xml->hasTagName(apvts.state.getType())) apvts.replaceState(juce::ValueTree::fromXml(*xml));
+        if (xml->hasTagName(apvts.state.getType())) {
+            apvts.replaceState(juce::ValueTree::fromXml(*xml));
+            CurveShape drawn;
+            if (CurveShape::fromString(apvts.state.getProperty("curvePoints").toString().toStdString(), drawn)) storeCustom(drawn);
+        }
 }
 
 juce::AudioProcessorEditor* TranzitAudioProcessor::createEditor() { return new TranzitEditor(*this); }

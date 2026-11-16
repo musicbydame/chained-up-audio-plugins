@@ -11,6 +11,9 @@
 // identity, so while the kick is silent the output is bit-identical to the (delayed) input:
 // no crossover, no phase shift, no latency beyond the lookahead you choose.
 
+#include "CurveShape.h"
+
+#include <array>
 #include <atomic>
 #include <vector>
 
@@ -25,14 +28,15 @@ struct ScopeFrame {
     double ppq = 0;                // timeline position in beats at the end of the column
     float bpm = 120;
     float bassHz = 0;              // rough pitch of the bass (0 when silent), for colouring
+    float curvePhase = 2;          // 0..1 position along the curve since the last trigger (>= 1: past it)
 };
 
 enum class Trigger { Audio = 0, Sync };
 
 // Ducking shapes. Follow tracks the kick band by band (attack/hold/release apply); the others
-// play a fixed curve once per trigger, Kickstart-style, still limited to the focus range and
-// (in Audio mode) weighted by the kick's spectrum.
-enum class Curve { Follow = 0, Pump, Smooth, Tight, Linear, Short, Long, Swell, Gate, Count };
+// play a drawn curve once per trigger, Kickstart-style, still limited to the focus range and
+// (in Audio mode) weighted by the kick's spectrum. Custom is a curve drawn in the editor.
+enum class Curve { Follow = 0, Pump, Smooth, Tight, Linear, Short, Long, Swell, Gate, Custom, Count };
 
 struct DuckerParams {
     float depthDb     = 12.0f;  // deepest cut, 0..24 dB
@@ -93,8 +97,11 @@ public:
     static double focusWeight(double hz, double loHz, double hiHz);
     // Ducking amount 0..1 for a kick level, threshold and range.
     static double amountFor(double levelDb, double thresholdDb, double rangeDb);
-    // Duck amount 0..1 of a curve at t = 0..1 of its length (t >= 1 gives 0).
+    // Duck amount 0..1 of a preset curve at t = 0..1 of its length (t >= 1 gives 0).
     static double curveShape(Curve c, double t);
+    // The curve played on each trigger, as CurveShape::kTableSize values over its length.
+    // Safe to call from any thread; the audio thread picks it up on its next control tick.
+    void setCurveTable(const float* table);
 
 private:
     struct Svf { double a1 = 0, a2 = 0, a3 = 0, k = 1, m1 = 0; };
@@ -119,6 +126,9 @@ private:
     double amount_[kBands] {}, holdLeft_[kBands] {};
     // curve modes
     double curveT_ = 1e9;          // seconds since the last kick trigger (Audio mode)
+    double curvePhase_ = 2.0;      // for the view
+    std::array<std::atomic<float>, CurveShape::kTableSize> table_ {};
+    double tableAt(double t) const;
     double latch_[kBands] {};      // per-band weights caught from the kick at the trigger
     bool armed_ = true;
     // bass pitch estimate for the view

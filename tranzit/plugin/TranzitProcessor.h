@@ -65,6 +65,12 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     const tranzit::Ducker& engine() const { return ducker; }
     int popScope(tranzit::ScopeFrame* out, int maxFrames) { return ducker.popScope(out, maxFrames); }
+
+    // The curve shown in the editor (message thread): the selected preset, or the drawn one.
+    tranzit::CurveShape shapeForDisplay() const;
+    // The editor drew a new curve (message thread): it becomes the Custom curve.
+    void editCurve(const tranzit::CurveShape& shape);
+    tranzit::Curve selectedCurve() const;
     bool sidechainConnected() const { return scConnected.load(std::memory_order_relaxed); }
     double currentSampleRate() const { return sampleRateForUi.load(); }
 
@@ -82,6 +88,15 @@ private:
     std::atomic<float>* listen = nullptr; std::atomic<float>* output = nullptr; std::atomic<float>* bypass = nullptr;
     std::atomic<float>* trigger = nullptr; std::atomic<float>* curve = nullptr; std::atomic<float>* length = nullptr;
     juce::AudioParameterBool* bypassParam = nullptr;
+
+    void storeCustom(const tranzit::CurveShape& shape);
+
+    // curves: preset tables built once; the drawn curve's table is written by the message thread
+    float presetTables[(int) tranzit::Curve::Count][tranzit::CurveShape::kTableSize] {};
+    tranzit::CurveShape customShape;
+    std::array<std::atomic<float>, tranzit::CurveShape::kTableSize> customTable {};
+    std::atomic<bool> customDirty { true };
+    int lastTableCurve = -1;
 
     int reportedLatency = -1;
     std::atomic<bool> scConnected { false };

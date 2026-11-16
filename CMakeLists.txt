@@ -62,7 +62,7 @@ if(UMBRA_BUILD_TESTS)
 endif()
 
 # ---------------------------------------------------------------- TRANZIT core + tests
-add_library(tranzit_core STATIC tranzit/core/Ducker.cpp)
+add_library(tranzit_core STATIC tranzit/core/Ducker.cpp tranzit/core/CurveShape.cpp)
 target_include_directories(tranzit_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tranzit/core)
 set_target_properties(tranzit_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)

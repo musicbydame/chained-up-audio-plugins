@@ -202,6 +202,11 @@ std::vector<float> runWithTransport(const DuckerParams& p, std::vector<float> ma
     Ducker d;
     d.setParams(p);
     d.prepare(kFs, 1);
+    if (p.curve != Curve::Follow) { // the plug-in hands the engine the selected curve's table
+        float table[CurveShape::kTableSize];
+        CurveShape::preset(p.curve).toTable(table);
+        d.setCurveTable(table);
+    }
     const int block = 256;
     for (size_t pos = 0; pos < main.size(); pos += (size_t) block) {
         const int n = (int) std::min<size_t>((size_t) block, main.size() - pos);
@@ -271,11 +276,78 @@ TEST(ducker_sync_mode_has_no_latency) {
 }
 
 TEST(ducker_curves_start_full_and_end_at_zero) {
-    for (int c = (int) Curve::Pump; c < (int) Curve::Count; ++c) {
+    for (int c = (int) Curve::Pump; c < (int) Curve::Custom; ++c) {
         const double start = Ducker::curveShape((Curve) c, 0.0), end = Ducker::curveShape((Curve) c, 0.999);
         const double peak = [&] { double m = 0; for (int i = 0; i < 100; ++i) m = std::max(m, Ducker::curveShape((Curve) c, i / 100.0)); return m; }();
         CHECK_MSG(peak > 0.99 && peak <= 1.0, "curve %d peaks at %.3f", c, peak);
         CHECK_MSG(end < 0.02, "curve %d ends at %.3f", c, end);
         if (c != (int) Curve::Swell) CHECK_MSG(start > 0.99, "curve %d starts at %.3f", c, start);
     }
+}
+
+TEST(curve_shape_bends_and_edits) {
+    // a straight segment is linear; positive tension starts slow, negative starts fast
+    CHECK(std::fabs(CurveShape::bend(0.5f, 0.0f) - 0.5f) < 1e-6f);
+    CHECK(CurveShape::bend(0.5f, 0.6f) < 0.2f);
+    CHECK(CurveShape::bend(0.5f, -0.6f) > 0.8f);
+    // tensionThrough puts the halfway point where asked
+    for (float mid : { 0.15f, 0.5f, 0.85f }) {
+        const float k = CurveShape::tensionThrough(1.0f, 0.0f, mid);
+        const float got = 1.0f + (0.0f - 1.0f) * CurveShape::bend(0.5f, k);
+        CHECK_MSG(std::fabs(got - mid) < 0.01f, "mid %.2f -> %.3f", mid, got);
+    }
+    // editing keeps the ends pinned and points sorted
+    CurveShape s = CurveShape::preset(Curve::Linear);
+    const int i = s.add(0.3f, 0.9f);
+    CHECK(i == 1 && s.count == 3);
+    s.move(i, 2.0f, 0.5f); // can't pass the last point
+    CHECK(s.pts[1].t < 1.0f && s.pts[2].t == 1.0f);
+    s.move(0, 0.5f, 0.7f); // the first point only moves up and down
+    CHECK(s.pts[0].t == 0.0f && std::fabs(s.pts[0].v - 0.7f) < 1e-6f);
+    CHECK(!s.remove(0) && !s.remove(s.count - 1) && s.remove(1) && s.count == 2);
+    // saving and loading gives the same curve
+    CurveShape t = CurveShape::preset(Curve::Tight), u;
+    CHECK(CurveShape::fromString(t.toString(), u));
+    double worst = 0;
+    for (int k = 0; k <= 100; ++k) worst = std::max(worst, (double) std::fabs(t.eval(k / 100.0f) - u.eval(k / 100.0f)));
+    CHECK_MSG(worst < 1e-3, "round trip differs by %.5f", worst);
+    CHECK(!CurveShape::fromString("garbage", u));
+}
+
+TEST(ducker_plays_a_drawn_curve) {
+    // Sync mode with a custom curve: full duck for the first half of the beat, none after.
+    const double bpm = 120.0;
+    const size_t n = (size_t) (kFs * 2.0);
+    const auto bass = sine(50.0, 0.3, n);
+    CurveShape c;
+    c.count = 0;
+    c.pts[(size_t) c.count++] = { 0.0f, 1.0f, 0.0f };
+    c.pts[(size_t) c.count++] = { 0.48f, 1.0f, 0.0f };
+    c.pts[(size_t) c.count++] = { 0.52f, 0.0f, 0.0f };
+    c.pts[(size_t) c.count++] = { 1.0f, 0.0f, 0.0f };
+    DuckerParams p;
+    p.trigger = Trigger::Sync;
+    p.curve = Curve::Custom;
+    p.lengthBeats = 1.0f;
+    Ducker d;
+    d.setParams(p);
+    d.prepare(kFs, 1);
+    float table[CurveShape::kTableSize];
+    c.toTable(table);
+    d.setCurveTable(table);
+    std::vector<float> y = bass;
+    for (size_t pos = 0; pos < n; pos += 256) {
+        const int m = (int) std::min<size_t>(256, n - pos);
+        d.setTransport((double) pos / kFs * bpm / 60.0, bpm, true);
+        float* io = y.data() + pos;
+        d.process(&io, 1, nullptr, 0, m);
+    }
+    auto gainAt = [&](double t0, double t1) {
+        const size_t a = (size_t) (t0 * kFs), b = (size_t) (t1 * kFs);
+        return db(amplitude(y, 50.0, a, b) / amplitude(bass, 50.0, a, b));
+    };
+    const double first = gainAt(1.04, 1.20), second = gainAt(1.32, 1.48);
+    NOTE("drawn curve: first half of the beat %.1f dB, second half %.1f dB", first, second);
+    CHECK_MSG(first < -9.0, "first half should be ducked (%.1f dB)", first);
+    CHECK_MSG(second > -1.0, "second half should be untouched (%.1f dB)", second);
 }

@@ -78,8 +78,7 @@ TzToggle::TzToggle(const String& text, TzAPVTS& state, const char* id, const Str
 // ------------------------------------------------------------------------------------ waveform view
 
 namespace {
-const Identifier kViewProp { "scopeView" };
-constexpr double kViewBeats[] = { 1.0, 2.0, 4.0, 8.0 };
+const Identifier kViewProp { "scopeView2" }; // 0 curve editor, 1 one bar, 2 two bars
 constexpr double kCutMaxDb = 24.0;
 } // namespace
 
@@ -97,13 +96,9 @@ void TranzitScope::setBeats(double b) {
     repaint();
 }
 
-void TranzitScope::add(const tranzit::ScopeFrame& f) {
-    double pos = std::fmod(f.ppq, beats);
-    if (pos < 0.0) pos += beats;
-    const int bin = jlimit(0, kBins - 1, (int) (pos / beats * kBins));
-    bpm = f.bpm;
-    if (bin == lastBin && bins[(size_t) bin].set) { // several columns land in one bin: merge them
-        auto& b = bins[(size_t) bin];
+void TranzitScope::store(std::vector<Bin>& into, int& last, int bin, const tranzit::ScopeFrame& f) {
+    if (bin == last && into[(size_t) bin].set) { // several columns land in one bin: merge them
+        auto& b = into[(size_t) bin];
         b.inMin = jmin(b.inMin, f.inMin); b.inMax = jmax(b.inMax, f.inMax);
         b.outMin = jmin(b.outMin, f.outMin); b.outMax = jmax(b.outMax, f.outMax);
         b.kickMin = jmin(b.kickMin, f.kickMin); b.kickMax = jmax(b.kickMax, f.kickMax);
@@ -113,22 +108,38 @@ void TranzitScope::add(const tranzit::ScopeFrame& f) {
     }
     const Bin fresh { f.inMin, f.inMax, f.outMin, f.outMax, f.kickMin, f.kickMax, f.cutDb, f.bassHz, true };
     // a column wider than a bin: repeat it so the trace stays continuous
-    if (lastBin >= 0) {
-        const int gap = (bin - lastBin + kBins) % kBins;
+    if (last >= 0) {
+        const int gap = (bin - last + kBins) % kBins;
         if (gap > 1 && gap < kBins / 8)
-            for (int k = 1; k < gap; ++k) bins[(size_t) ((lastBin + k) % kBins)] = fresh;
+            for (int k = 1; k < gap; ++k) into[(size_t) ((last + k) % kBins)] = fresh;
     }
-    bins[(size_t) bin] = fresh;
-    lastBin = bin;
+    into[(size_t) bin] = fresh;
+    last = bin;
+}
+
+void TranzitScope::add(const tranzit::ScopeFrame& f) {
+    bpm = f.bpm;
+    double pos = std::fmod(f.ppq, beats);
+    if (pos < 0.0) pos += beats;
+    store(bins, lastBin, jlimit(0, kBins - 1, (int) (pos / beats * kBins)), f);
+    if (f.curvePhase >= 0.0f && f.curvePhase < 1.0f)
+        store(fold, lastFold, jlimit(0, kBins - 1, (int) (f.curvePhase * kBins)), f);
+}
+
+void TranzitScope::setCurveMode(bool on) {
+    curveMode = on;
+    grab = hover = Grab::None;
+    repaint();
 }
 
 void TranzitScope::tick() {
     const int n = proc.popScope(scratch.data(), (int) scratch.size());
     for (int i = 0; i < n; ++i) add(scratch[(size_t) i]);
+    if (grab == Grab::None) shape = proc.shapeForDisplay();
 
-    // lane zoom: the loudest peak in view fills about 90 % of its lane; grows at once, shrinks slowly
+    // lane zoom: the loudest peak in view fills most of its lane; grows at once, shrinks slowly
     float kickPeak = 0.0f, bassPeak = 0.0f;
-    for (const auto& b : bins)
+    for (const auto& b : curveMode ? fold : bins)
         if (b.set) {
             kickPeak = jmax(kickPeak, -b.kickMin, b.kickMax);
             bassPeak = jmax(jmax(bassPeak, -b.inMin, b.inMax), jmax(-b.outMin, b.outMax));
@@ -139,8 +150,7 @@ void TranzitScope::tick() {
     };
     zoom(kickScale, kickPeak, 0.95f);
     zoom(bassScale, bassPeak, 0.8f); // a little smaller than the kick, so the kick reads around it
-
-    if (n > 0 || !proc.engine().sidechainActive()) repaint();
+    repaint();
 }
 
 namespace {
@@ -155,6 +165,10 @@ const Colour kBassIn { 0xfffbcfe8 };
 } // namespace
 
 void TranzitScope::paint(Graphics& g) {
+    if (curveMode) paintCurve(g); else paintTimeline(g);
+}
+
+void TranzitScope::paintTimeline(Graphics& g) {
     const auto p = plot();
     const float gap = 10.0f;
     const auto cutLane = p.withHeight(p.getHeight() * 0.2f);
@@ -296,6 +310,243 @@ void TranzitScope::paint(Graphics& g) {
     }
 }
 
+// ------------------------------------------------------------------------------------ curve editor
+
+bool TranzitScope::editable() const {
+    const bool sync = proc.apvts.getRawParameterValue(TzIds::trigger)->load() > 0.5f;
+    return sync || proc.selectedCurve() != tranzit::Curve::Follow;
+}
+
+float TranzitScope::xOfT(float t) const { const auto p = plot(); return p.getX() + p.getWidth() * t; }
+float TranzitScope::tAt(float x) const { const auto p = plot(); return jlimit(0.0f, 1.0f, (x - p.getX()) / p.getWidth()); }
+// v = 0 (untouched) at the top, v = 1 (full depth) at the bottom, with a small inset so the end
+// points stay easy to grab
+float TranzitScope::yOfV(float v) const { const auto p = plot().reduced(0, 8); return p.getY() + p.getHeight() * v; }
+float TranzitScope::vAt(float y) const { const auto p = plot().reduced(0, 8); return jlimit(0.0f, 1.0f, (y - p.getY()) / p.getHeight()); }
+
+std::pair<TranzitScope::Grab, int> TranzitScope::grabAt(Point<float> m) const {
+    if (!curveMode || !editable()) return { Grab::None, -1 };
+    for (int i = 0; i < shape.count; ++i)
+        if (m.getDistanceFrom({ xOfT(shape.pts[(size_t) i].t), yOfV(shape.pts[(size_t) i].v) }) < 10.0f) return { Grab::Point, i };
+    for (int i = 0; i + 1 < shape.count; ++i) {
+        const auto& a = shape.pts[(size_t) i];
+        const auto& b = shape.pts[(size_t) i + 1];
+        if (std::abs(b.v - a.v) < 0.01f) continue; // a flat segment has nothing to bend
+        const float tm = 0.5f * (a.t + b.t);
+        if (m.getDistanceFrom({ xOfT(tm), yOfV(shape.eval(tm)) }) < 9.0f) return { Grab::Bend, i };
+    }
+    return { Grab::None, -1 };
+}
+
+void TranzitScope::commit() { proc.editCurve(shape); repaint(); }
+
+void TranzitScope::mouseMove(const MouseEvent& e) {
+    const auto [g, i] = grabAt(e.position);
+    if (g != hover || i != hoverIndex) { hover = g; hoverIndex = i; repaint(); }
+    setMouseCursor(g == Grab::Point ? MouseCursor::DraggingHandCursor
+                   : g == Grab::Bend ? MouseCursor::UpDownResizeCursor
+                   : (curveMode && editable()) ? MouseCursor::CrosshairCursor : MouseCursor::NormalCursor);
+}
+
+void TranzitScope::mouseExit(const MouseEvent&) { hover = Grab::None; hoverIndex = -1; repaint(); }
+
+void TranzitScope::mouseDown(const MouseEvent& e) {
+    std::tie(grab, grabIndex) = grabAt(e.position);
+    if (grab != Grab::None) proc.apvts.getParameter(TzIds::curve)->beginChangeGesture();
+}
+
+void TranzitScope::mouseDrag(const MouseEvent& e) {
+    if (grab == Grab::Point) {
+        shape.move(grabIndex, tAt(e.position.x), vAt(e.position.y));
+    } else if (grab == Grab::Bend) {
+        const auto& a = shape.pts[(size_t) grabIndex];
+        const auto& b = shape.pts[(size_t) grabIndex + 1];
+        shape.setTension(grabIndex, tranzit::CurveShape::tensionThrough(a.v, b.v, vAt(e.position.y)));
+    } else {
+        return;
+    }
+    commit();
+}
+
+void TranzitScope::mouseUp(const MouseEvent&) {
+    if (grab != Grab::None) proc.apvts.getParameter(TzIds::curve)->endChangeGesture();
+    grab = Grab::None;
+    grabIndex = -1;
+}
+
+void TranzitScope::mouseDoubleClick(const MouseEvent& e) {
+    if (!curveMode || !editable()) return;
+    const auto [g, i] = grabAt(e.position);
+    auto* prm = proc.apvts.getParameter(TzIds::curve);
+    prm->beginChangeGesture();
+    if (g == Grab::Point) shape.remove(i);                       // the end points stay
+    else if (g == Grab::None) shape.add(tAt(e.position.x), vAt(e.position.y));
+    commit();
+    prm->endChangeGesture();
+}
+
+void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int last, Rectangle<float> lane, float alpha) {
+    const auto p = plot();
+    const float binW = p.getWidth() / (float) kBins;
+    auto xOf = [&](int i) { return p.getX() + p.getWidth() * ((float) i + 0.5f) / (float) kBins; };
+    const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
+    auto yv = [&](float v, float scale) { return mid - half * jlimit(-1.0f, 1.0f, v * scale); };
+    auto wave = [&](int a, int b, float scale, auto lo, auto hi) {
+        Path path;
+        path.startNewSubPath(xOf(a), yv(hi(from[(size_t) a]), scale));
+        for (int i = a + 1; i < b; ++i) path.lineTo(xOf(i), yv(hi(from[(size_t) i]), scale));
+        for (int i = b - 1; i >= a; --i) path.lineTo(xOf(i), yv(lo(from[(size_t) i]), scale) + 0.6f);
+        path.closeSubPath();
+        return path;
+    };
+    int i = 0;
+    while (i < kBins) {
+        while (i < kBins && !from[(size_t) i].set) ++i;
+        const int a = i;
+        while (i < kBins && from[(size_t) i].set && !(i > a && i - 1 == last)) ++i;
+        if (i <= a) continue;
+        const int b = i;
+        g.setColour(kBassIn.withMultipliedAlpha(alpha));
+        g.fillPath(wave(a, b, bassScale, [](const Bin& x) { return x.inMin; }, [](const Bin& x) { return x.inMax; }));
+        for (int k = a; k < b; ++k) {
+            const auto& x = from[(size_t) k];
+            const float y0 = yv(x.outMax, bassScale), y1 = yv(x.outMin, bassScale) + 0.6f;
+            g.setColour(bassColour(x.hz).withMultipliedAlpha(alpha));
+            g.fillRect(Rectangle<float>(xOf(k) - binW * 0.5f, y0, binW + 0.6f, y1 - y0));
+        }
+        g.setColour(Cua::purple.withAlpha(0.5f * alpha));
+        g.fillPath(wave(a, b, kickScale, [](const Bin& x) { return x.kickMin; }, [](const Bin& x) { return x.kickMax; }));
+    }
+}
+
+void TranzitScope::paintCurve(Graphics& g) {
+    const auto p = plot();
+    const bool canEdit = editable();
+    const float depth = proc.apvts.getRawParameterValue(TzIds::depth)->load();
+    const float lenBeats = TranzitAudioProcessor::kLengths[jlimit(0, 4, roundToInt(proc.apvts.getRawParameterValue(TzIds::length)->load()))];
+    const double lenMs = lenBeats * 60000.0 / jmax(20.0f, bpm);
+
+    // ---- grid: 16 steps across the curve length, quarters stronger; depth lines across
+    for (int k = 0; k <= 16; ++k) {
+        g.setColour(k % 4 == 0 ? Cua::gridMaj : Cua::grid);
+        g.drawVerticalLine(roundToInt(xOfT((float) k / 16.0f)), p.getY(), p.getBottom());
+    }
+    for (int k = 0; k <= 4; ++k) {
+        g.setColour(k == 0 ? Cua::gridMaj : Cua::grid);
+        g.drawHorizontalLine(roundToInt(yOfV((float) k / 4.0f)), p.getX(), p.getRight());
+    }
+
+    // ---- the kick and bass of the last few triggers, behind the curve
+    paintWaves(g, fold, lastFold, p.reduced(0, 10), 0.75f);
+
+    // ---- the curve: the shaded area is how much is taken out at each moment
+    Path line, area;
+    auto vAtT = [&](float t) {
+        if (canEdit) return shape.eval(t);
+        // Follow kick: preview of attack / hold / release over the curve length
+        const float ms = t * (float) lenMs;
+        const float att = proc.apvts.getRawParameterValue(TzIds::attack)->load();
+        const float hold = proc.apvts.getRawParameterValue(TzIds::hold)->load();
+        const float rel = proc.apvts.getRawParameterValue(TzIds::release)->load();
+        if (ms < att) return 1.0f - std::exp(-3.0f * ms / jmax(0.1f, att));
+        if (ms < att + hold) return 1.0f;
+        return std::exp(-(ms - att - hold) / jmax(1.0f, rel));
+    };
+    bool first = true;
+    for (float x = p.getX(); x <= p.getRight() + 0.5f; x += 1.5f) {
+        const float y = yOfV(vAtT(tAt(x)));
+        if (first) { line.startNewSubPath(x, y); first = false; } else line.lineTo(x, y);
+    }
+    area = line;
+    area.lineTo(p.getRight(), yOfV(0));
+    area.lineTo(p.getX(), yOfV(0));
+    area.closeSubPath();
+    g.setGradientFill(ColourGradient(Cua::shade.withAlpha(0.06f), 0, yOfV(0), Cua::shade.withAlpha(0.22f), 0, yOfV(1), false));
+    g.fillPath(area);
+    g.setColour(Cua::shade);
+    if (canEdit) {
+        g.strokePath(line, PathStrokeType(2.8f, PathStrokeType::curved, PathStrokeType::rounded));
+    } else {
+        Path dashed;
+        const float dash[] = { 7.0f, 5.0f };
+        PathStrokeType(2.4f).createDashedStroke(dashed, line, dash, 2);
+        g.fillPath(dashed);
+    }
+
+    // ---- where the curve is right now
+    if (lastFold >= 0) {
+        const float t = ((float) lastFold + 0.5f) / (float) kBins;
+        g.setColour(Cua::purpleLo.withAlpha(0.5f));
+        g.fillRect(Rectangle<float>(xOfT(t), p.getY(), 1.5f, p.getHeight()));
+        g.setColour(Cua::purple);
+        g.fillEllipse(Rectangle<float>(0, 0, 9, 9).withCentre({ xOfT(t), yOfV(vAtT(t)) }));
+    }
+
+    // ---- handles: points (drag), bend dots between them (drag up / down)
+    if (canEdit) {
+        for (int i = 0; i + 1 < shape.count; ++i) {
+            const auto& a = shape.pts[(size_t) i];
+            const auto& b = shape.pts[(size_t) i + 1];
+            if (std::abs(b.v - a.v) < 0.01f) continue;
+            const float tm = 0.5f * (a.t + b.t);
+            const bool hot = (hover == Grab::Bend && hoverIndex == i) || (grab == Grab::Bend && grabIndex == i);
+            const auto r = Rectangle<float>(0, 0, hot ? 11.0f : 8.0f, hot ? 11.0f : 8.0f).withCentre({ xOfT(tm), yOfV(shape.eval(tm)) });
+            g.setColour(Colours::white);
+            g.fillEllipse(r);
+            g.setColour(Cua::purple);
+            g.drawEllipse(r, 1.8f);
+        }
+        for (int i = 0; i < shape.count; ++i) {
+            const auto& pt = shape.pts[(size_t) i];
+            const bool hot = (hover == Grab::Point && hoverIndex == i) || (grab == Grab::Point && grabIndex == i);
+            const auto r = Rectangle<float>(0, 0, hot ? 15.0f : 12.0f, hot ? 15.0f : 12.0f).withCentre({ xOfT(pt.t), yOfV(pt.v) });
+            g.setColour(hot ? Cua::purple : Colours::white);
+            g.fillEllipse(r);
+            g.setColour(Cua::shade);
+            g.drawEllipse(r, 2.0f);
+        }
+    }
+
+    // ---- labels: position along the curve under it, cut depth on the right
+    g.setFont(ChainedUpLookAndFeel::font(11.0f));
+    g.setColour(Cua::dim);
+    const char* frac[] = { "0", "1/4", "1/2", "3/4" };
+    for (int k = 0; k < 4; ++k)
+        g.drawText(frac[k], Rectangle<float>(xOfT((float) k / 4.0f) + 4, p.getBottom() + 6, 40, 14), Justification::centredLeft);
+    const String lenName = proc.apvts.getParameter(TzIds::length)->getCurrentValueAsText();
+    g.drawText(lenName + " note  " + String(CharPointer_UTF8("\xc2\xb7  ")) + String(roundToInt(lenMs)) + " ms",
+               Rectangle<float>(p.getRight() - 200, p.getBottom() + 6, 200, 14), Justification::centredRight);
+    g.setColour(Cua::shade);
+    for (int k = 0; k <= 2; ++k)
+        g.drawText(k == 0 ? String("0") : String(-depth * (float) k / 2.0f, 1), Rectangle<float>(p.getRight() + 12, yOfV((float) k / 2.0f) - 7, 34, 14),
+                   Justification::centredLeft);
+
+    // ---- header: what this view is, how to use it
+    g.setFont(ChainedUpLookAndFeel::font(11.5f));
+    g.setColour(Cua::dim);
+    const String help = canEdit
+        ? String(CharPointer_UTF8("drag points  \xc2\xb7  drag the small dots to bend a segment  \xc2\xb7  double-click to add or remove a point"))
+        : String("Follow kick: attack, hold and release shape this. Pick a curve to draw your own.");
+    g.drawText(help, Rectangle<float>(p.getX(), p.getY() - 28, p.getWidth(), 18), Justification::centredLeft);
+
+    // ---- sidechain hint (Audio mode only)
+    const bool audioMode = proc.apvts.getRawParameterValue(TzIds::trigger)->load() < 0.5f;
+    if (audioMode && !proc.sidechainConnected()) {
+        auto box = Rectangle<float>(0, 0, 460, 64).withCentre(p.getCentre().translated(0, p.getHeight() * 0.25f));
+        g.setColour(Colours::white.withAlpha(0.94f));
+        g.fillRoundedRectangle(box, 12.0f);
+        g.setColour(Cua::line);
+        g.drawRoundedRectangle(box, 12.0f, 1.0f);
+        g.setColour(Cua::ink);
+        g.setFont(ChainedUpLookAndFeel::font(14.0f, true));
+        g.drawText("No kick on the sidechain", box.reduced(14, 8).removeFromTop(20), Justification::centred);
+        g.setFont(ChainedUpLookAndFeel::font(12.0f));
+        g.setColour(Cua::dim);
+        g.drawText("Choose your kick in the sidechain input, or switch trigger to Sync.", box.reduced(14, 8).withTrimmedTop(24),
+                   Justification::centred);
+    }
+}
+
 // ------------------------------------------------------------------------------------ panel
 
 TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
@@ -334,15 +585,19 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
     addAndMakeVisible(lookaheadLabel);
 
     // view length (a UI setting, saved with the plug-in state)
-    view.addItemList({ "1 beat", "2 beats", "1 bar", "2 bars" }, 1);
-    view.setTooltip("How much time the waveform view shows. It locks to the beat while Live plays");
-    const int saved = jlimit(0, 3, (int) p.apvts.state.getProperty(kViewProp, 2));
+    view.addItemList({ "curve", "1 bar", "2 bars" }, 1);
+    view.setTooltip("curve: one curve length, with the curve you can drag over the kick and bass. 1 bar / 2 bars: a timeline locked to the beat");
+    const int saved = jlimit(0, 2, (int) p.apvts.state.getProperty(kViewProp, 0));
     view.setSelectedItemIndex(saved, dontSendNotification);
-    scope.setBeats(kViewBeats[saved]);
-    view.onChange = [this] {
-        const int i = jlimit(0, 3, view.getSelectedItemIndex());
+    auto applyView = [this](int i) {
+        scope.setCurveMode(i == 0);
+        scope.setBeats(i == 2 ? 8.0 : 4.0);
+    };
+    applyView(saved);
+    view.onChange = [this, applyView] {
+        const int i = jlimit(0, 2, view.getSelectedItemIndex());
         proc.apvts.state.setProperty(kViewProp, i, nullptr);
-        scope.setBeats(kViewBeats[i]);
+        applyView(i);
     };
     addAndMakeVisible(view);
     viewLabel.setText("view", dontSendNotification);

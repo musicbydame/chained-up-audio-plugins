@@ -49,13 +49,35 @@ public:
     void paint(juce::Graphics&) override;
     void tick(); // pull new columns from the engine and repaint
     void setBeats(double beatsInWindow);
+    // true: the curve editor (one curve length, the drawn curve over the kick and bass);
+    // false: the timeline (setBeats wide, locked to the host's beat)
+    void setCurveMode(bool on);
+
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
+    void mouseExit(const juce::MouseEvent&) override;
 
 private:
+    enum class Grab { None, Point, Bend };
     static constexpr int kBins = 2048;
     struct Bin { float inMin = 0, inMax = 0, outMin = 0, outMax = 0, kickMin = 0, kickMax = 0, cut = 0, hz = 0; bool set = false; };
 
     juce::Rectangle<float> plot() const;
     void add(const tranzit::ScopeFrame&);
+    void store(std::vector<Bin>& into, int& last, int bin, const tranzit::ScopeFrame& f);
+    void paintTimeline(juce::Graphics&);
+    void paintCurve(juce::Graphics&);
+    void paintWaves(juce::Graphics&, const std::vector<Bin>& from, int last, juce::Rectangle<float> lane, float alpha);
+    bool editable() const;   // false in Follow kick (its shape comes from attack/hold/release)
+    float xOfT(float t) const;
+    float yOfV(float v) const;
+    float tAt(float x) const;
+    float vAt(float y) const;
+    std::pair<Grab, int> grabAt(juce::Point<float>) const;
+    void commit();           // hand the edited curve to the processor
 
     TranzitAudioProcessor& proc;
     std::vector<Bin> bins = std::vector<Bin>(kBins);
@@ -64,6 +86,12 @@ private:
     double beats = 4.0;
     float bpm = 120.0f;
     float kickScale = 0.0f, bassScale = 0.0f; // lane zoom, eased so it doesn't jump (0 = not set yet)
+    bool curveMode = true;
+    std::vector<Bin> fold = std::vector<Bin>(kBins); // one curve length, by position along the curve
+    int lastFold = -1;
+    tranzit::CurveShape shape;
+    Grab grab = Grab::None, hover = Grab::None;
+    int grabIndex = -1, hoverIndex = -1;
     juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
 };
 

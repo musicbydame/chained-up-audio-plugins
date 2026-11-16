@@ -86,20 +86,21 @@ double Ducker::bellDb(double hz, double gainDb, double t, double fs) {
 double Ducker::curveShape(Curve c, double t) {
     if (t < 0.0) t = 0.0;
     if (t >= 1.0) return 0.0;
-    auto smoothstep = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); };
-    switch (c) {
-        case Curve::Follow:
-        case Curve::Pump:   return (1.0 - t) * (1.0 - t);
-        case Curve::Smooth: return 0.5 * (1.0 + std::cos(M_PI * t));
-        case Curve::Tight:  return 1.0 - smoothstep((t - 0.2) / 0.4);
-        case Curve::Linear: return 1.0 - t;
-        case Curve::Short:  return t < 0.06 ? 1.0 : std::pow(std::max(0.0, 1.0 - (t - 0.06) / 0.3), 2.0);
-        case Curve::Long:   return 1.0 - smoothstep((t - 0.55) / 0.45);
-        case Curve::Swell:  return t < 0.12 ? smoothstep(t / 0.12) : std::pow(1.0 - (t - 0.12) / 0.88, 1.5);
-        case Curve::Gate:   return t < 0.85 ? 1.0 : 1.0 - smoothstep((t - 0.85) / 0.15);
-        case Curve::Count:  break;
-    }
-    return 0.0;
+    return CurveShape::preset(c).eval((float) t);
+}
+
+void Ducker::setCurveTable(const float* table) {
+    for (int i = 0; i < CurveShape::kTableSize; ++i) table_[(size_t) i].store(table[i], std::memory_order_relaxed);
+}
+
+double Ducker::tableAt(double t) const {
+    if (t >= 1.0) return 0.0;
+    const double x = std::max(0.0, t) * (CurveShape::kTableSize - 1);
+    const int i = (int) x;
+    const double f = x - i;
+    const double a = table_[(size_t) i].load(std::memory_order_relaxed);
+    const double b = table_[(size_t) std::min(i + 1, CurveShape::kTableSize - 1)].load(std::memory_order_relaxed);
+    return a + (b - a) * f;
 }
 
 double Ducker::responseDb(const float* cutDb, double freqHz, double fs) {
@@ -112,6 +113,11 @@ double Ducker::responseDb(const float* cutDb, double freqHz, double fs) {
 }
 
 void Ducker::prepare(double sampleRate, int numChannels) {
+    if (table_[0].load() == 0.0f && table_[1].load() == 0.0f) { // nothing set yet: start on Pump
+        float t[CurveShape::kTableSize];
+        CurveShape::preset(Curve::Pump).toTable(t);
+        setCurveTable(t);
+    }
     fs_ = sampleRate;
     numCh_ = std::clamp(numChannels, 1, kMaxChannels);
     for (int i = 0; i < kBands; ++i) {
@@ -210,12 +216,12 @@ void Ducker::controlTick() {
     // curve position 0..1 (1 = finished). Sync: from the timeline. Audio: from the last kick,
     // detected when the kick's loudest band in the focus range crosses the threshold.
     double curvePos = 0.0;
-    if (curve != Curve::Follow) {
+    {
         const double lenBeats = std::clamp((double) p.lengthBeats, 1.0 / 16.0, 8.0);
         if (sync) {
             double ph = std::fmod(ppq_, lenBeats);
             if (ph < 0.0) ph += lenBeats;
-            curvePos = curveShape(curve, ph / lenBeats);
+            curvePhase_ = ph / lenBeats;
         } else {
             if (armed_ && loudest >= p.thresholdDb) {
                 armed_ = false;
@@ -224,10 +230,10 @@ void Ducker::controlTick() {
             } else if (!armed_ && loudest < p.thresholdDb - 6.0 && curveT_ > 0.03) {
                 armed_ = true;
             }
-            const double lenSec = lenBeats * 60.0 / bpm_;
-            curvePos = curveShape(curve, curveT_ / lenSec);
+            curvePhase_ = curveT_ / (lenBeats * 60.0 / bpm_);
             curveT_ += dt;
         }
+        if (curve != Curve::Follow) curvePos = tableAt(curvePhase_);
     }
 
     for (int i = 0; i < kBands; ++i) {
@@ -384,6 +390,7 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
             acc_.ppq = ppq_;
             acc_.bpm = (float) bpm_;
             acc_.bassHz = (float) pitchHz_;
+            acc_.curvePhase = (float) std::min(curvePhase_, 2.0);
             pushScope();
             acc_ = {};
             accN_ = 0;
