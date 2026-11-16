@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 
 #if defined(__APPLE__) && !defined(UMBRA_FFT_PORTABLE)
   #define UMBRA_USE_VDSP 1
@@ -18,7 +19,11 @@ static int log2i(int n) { int l = 0; while ((1 << l) < n) ++l; return l; }
 
 struct Fft::Impl {
     FFTSetup setup = nullptr;
-    std::vector<float> re, im;
+    // vDSP can take different (last-bit different) paths depending on alignment, so the work
+    // buffers are 64-byte aligned: the same input always gives the same output.
+    std::vector<float> storage;
+    float* re = nullptr;
+    float* im = nullptr;
     int maxN = 0;
     ~Impl() { if (setup) vDSP_destroy_fftsetup(setup); }
 };
@@ -30,8 +35,11 @@ void Fft::prepare(int maxN) {
     assert(maxN >= 16 && (maxN & (maxN - 1)) == 0);
     if (impl_->setup) vDSP_destroy_fftsetup(impl_->setup);
     impl_->setup = vDSP_create_fftsetup((vDSP_Length) log2i(maxN), FFT_RADIX2);
-    impl_->re.assign((size_t) maxN / 2, 0.0f);
-    impl_->im.assign((size_t) maxN / 2, 0.0f);
+    impl_->storage.assign((size_t) maxN + 32, 0.0f);
+    auto* base = impl_->storage.data();
+    const auto mis = (reinterpret_cast<std::uintptr_t>(base) / sizeof(float)) % 16;
+    impl_->re = base + (mis == 0 ? 0 : 16 - mis);
+    impl_->im = impl_->re + maxN / 2 + (16 - (maxN / 2) % 16) % 16;
     impl_->maxN = maxN;
     n_ = maxN;
 }
@@ -43,7 +51,7 @@ void Fft::setSize(int n) {
 
 void Fft::forward(const float* time, float* re, float* im) {
     const int K = n_ / 2;
-    DSPSplitComplex s { impl_->re.data(), impl_->im.data() };
+    DSPSplitComplex s { impl_->re, impl_->im };
     vDSP_ctoz(reinterpret_cast<const DSPComplex*>(time), 2, &s, 1, (vDSP_Length) K);
     vDSP_fft_zrip(impl_->setup, &s, 1, (vDSP_Length) log2i(n_), FFT_FORWARD);
     // vDSP returns 2x the DFT, with DC in realp[0] and Nyquist in imagp[0].
@@ -54,7 +62,7 @@ void Fft::forward(const float* time, float* re, float* im) {
 
 void Fft::inverse(const float* re, const float* im, float* time) {
     const int K = n_ / 2;
-    DSPSplitComplex s { impl_->re.data(), impl_->im.data() };
+    DSPSplitComplex s { impl_->re, impl_->im };
     s.realp[0] = re[0];
     s.imagp[0] = re[K];
     for (int k = 1; k < K; ++k) { s.realp[k] = re[k]; s.imagp[k] = im[k]; }
