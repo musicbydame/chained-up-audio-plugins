@@ -75,6 +75,20 @@ if(UMBRA_BUILD_TESTS)
   add_test(NAME tranzit_tests COMMAND tranzit_tests)
 endif()
 
+# ---------------------------------------------------------------- FUZION core + tests
+add_library(fuzion_core STATIC fuzion/core/FuzionEngine.cpp)
+target_include_directories(fuzion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/fuzion/core)
+set_target_properties(fuzion_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(fuzion_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(fuzion_tests tests/main.cpp fuzion/tests/test_fuzion.cpp)
+  target_include_directories(fuzion_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(fuzion_tests PRIVATE fuzion_core)
+  add_test(NAME fuzion_tests COMMAND fuzion_tests)
+endif()
+
 # ---------------------------------------------------------------- plug-in
 if(UMBRA_BUILD_PLUGIN)
   include(FetchContent)
@@ -189,6 +203,43 @@ if(UMBRA_BUILD_PLUGIN)
     JUCE_USE_CURL=0)
   target_link_libraries(TranzitSnapshot PRIVATE
     tranzit_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+  # ---------------------------------------------------------------- FUZION plug-in
+  juce_add_plugin(Fuzion
+    PRODUCT_NAME "FUZION"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.fuzion"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Fzon
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx Dynamics
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  set(FUZION_UI_SOURCES fuzion/plugin/FuzionProcessor.cpp fuzion/plugin/FuzionEditor.cpp shared/ChainedUpTheme.cpp shared/ChainedUpPresets.cpp)
+  target_sources(Fuzion PRIVATE ${FUZION_UI_SOURCES})
+  target_include_directories(Fuzion PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(Fuzion PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Fuzion
+    PRIVATE
+      fuzion_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(FuzionSnapshot PRODUCT_NAME "fuzion-snapshot")
+  target_sources(FuzionSnapshot PRIVATE fuzion/tools/fuzion-snapshot.cpp ${FUZION_UI_SOURCES})
+  target_include_directories(FuzionSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(FuzionSnapshot PRIVATE JucePlugin_Name="FUZION" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+  target_link_libraries(FuzionSnapshot PRIVATE
+    fuzion_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 endif()
