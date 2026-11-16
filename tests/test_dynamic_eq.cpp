@@ -131,3 +131,29 @@ TEST(eq_type_switch_and_toggle_do_not_blow_up) {
     CHECK(std::isfinite(peak));
     CHECK_MSG(peak < 50.0f, "peak %.2f", peak);
 }
+
+TEST(eq_auto_release_lets_short_hits_go_faster_than_held_notes) {
+    // A dynamic bell at 1 kHz with auto release, threshold 6 dB under the signal. A 30 ms hit
+    // and a 1.5 s held note of the same level; 150 ms after each stops, the short hit should
+    // have let go much further.
+    const double fs = 48000.0;
+    auto residual = [&](double toneSeconds) {
+        DynamicEq eq;
+        eq.prepare(fs, 1);
+        BandParams b = band(BandType::Bell, 1000.0f, 0.0f, 1.0f);
+        b.dynamic = true; b.thresholdDb = -12.0f; b.rangeDb = -12.0f; b.attackMs = 2.0f; b.autoRelease = true;
+        eq.setBand(0, b);
+        const size_t tone = (size_t) (toneSeconds * fs), n = tone + (size_t) (0.15 * fs);
+        std::vector<float> x(n, 0.0f);
+        for (size_t i = 0; i < tone; ++i) x[i] = (float) (0.5 * std::sin(2 * M_PI * 1000.0 * (double) i / fs));
+        for (size_t pos = 0; pos < n; pos += 128) {
+            float* p = x.data() + pos;
+            eq.process(&p, 1, (int) std::min<size_t>(128, n - pos));
+        }
+        return eq.dynamicGainDb(0);
+    };
+    const double shortHit = residual(0.03), held = residual(1.5);
+    NOTE("150 ms after the signal stops: short hit %.2f dB, held note %.2f dB", shortHit, held);
+    CHECK_MSG(std::fabs(shortHit) < 0.5 * std::fabs(held), "short hit should recover faster (%.2f vs %.2f dB)", shortHit, held);
+    CHECK_MSG(std::fabs(held) > 1.0, "a held note should still be held down a little (%.2f dB)", held);
+}

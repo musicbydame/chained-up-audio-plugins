@@ -87,7 +87,7 @@ private:
 
     // band strip
     juce::TextButton bandButtons[umbra::DynamicEq::kNumBands];
-    Toggle bandOn { "on" }, bandDyn { "dynamic" };
+    Toggle bandOn { "on" }, bandDyn { "dynamic" }, bandAutoRel { "auto release" };
     Choice bandType { "type", { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch" } };
     Choice bandSlope { "slope", { "12 dB/oct", "24 dB/oct", "48 dB/oct" } };
     Knob bandFreq { "freq" }, bandGain { "gain" }, bandQ { "q" }, bandThr { "threshold" }, bandRange { "range" },

@@ -28,6 +28,8 @@ struct BandParams {
     float    rangeDb     = -6.0f;    // how far dynamics may move the gain (sign = direction)
     float    attackMs    = 10.0f;
     float    releaseMs   = 120.0f;
+    bool     autoRelease = false;   // program-dependent release: short hits let go fast,
+                                    // sustained notes let go slowly (the release knob is unused)
 };
 
 inline bool bandHasGain(BandType t) { return t == BandType::Bell || t == BandType::LowShelf || t == BandType::HighShelf; }
@@ -58,7 +60,7 @@ private:
         BandParams target;
         double lf = 0, gain = 0, lq = 0;   // smoothed log-freq, gain dB, log-Q
         bool primed = false;
-        double amt = 0, dynAmt = 0, env = 0;
+        double amt = 0, dynAmt = 0, env = 0, sustain = 0; // sustain: seconds spent above threshold (auto release)
         int nStages = 0;
         Stage st[kMaxStages];
         double ic1[kMaxChannels][kMaxStages] {}, ic2[kMaxChannels][kMaxStages] {};

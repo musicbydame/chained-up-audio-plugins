@@ -176,13 +176,14 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p) {
     }
     bandOn.setTooltip("Turn this band on");
     bandDyn.setTooltip("Make this band's gain follow the level in its own frequency range.");
+    bandAutoRel.setTooltip("Release adapts to the material: short hits let go fast, sustained notes let go slowly.");
     bandThr.slider.setTooltip("Level in the band's range where the dynamics start.");
     bandRange.slider.setTooltip("How far the dynamics may move the gain. Negative cuts, positive boosts.");
     bandType.label.setVisible(false);
     bandSlope.label.setVisible(false);
     bandType.box.setTooltip("Filter type");
     bandSlope.box.setTooltip("Cut slope");
-    for (Component* c : std::initializer_list<Component*> { &bandOn, &bandDyn, &bandType, &bandSlope, &bandFreq, &bandGain,
+    for (Component* c : std::initializer_list<Component*> { &bandOn, &bandDyn, &bandAutoRel, &bandType, &bandSlope, &bandFreq, &bandGain,
                                                             &bandQ, &bandThr, &bandRange, &bandAtt, &bandRel })
         addAndMakeVisible(c);
 
@@ -218,9 +219,11 @@ void UmbraPanel::selectBand(int b) {
     bandRange.attach(s, ParamIDs::band(b, "range"));
     bandAtt.attach(s, ParamIDs::band(b, "att"));
     bandRel.attach(s, ParamIDs::band(b, "rel"));
+    bandAutoRel.attach(s, ParamIDs::band(b, "autorel"));
     const auto col = Palette::band(b);
     bandOn.setColour(TextButton::buttonOnColourId, col);
     bandDyn.setColour(TextButton::buttonOnColourId, col);
+    bandAutoRel.setColour(TextButton::buttonOnColourId, col);
     for (auto* k : { &bandFreq, &bandGain, &bandQ, &bandThr, &bandRange, &bandAtt, &bandRel }) k->setAccent(col);
     display.setSelectedBand(b);
     liveGainShown = proc.readBand(b).gainDb;
@@ -250,7 +253,9 @@ void UmbraPanel::tick() {
     bandSlope.setEnabled(isCut);
     bandDyn.setEnabled(hasGain);
     const bool dynOn = hasGain && band.dynamic;
-    for (auto* k : { &bandThr, &bandRange, &bandAtt, &bandRel }) k->setEnabled(dynOn);
+    for (auto* k : { &bandThr, &bandRange, &bandAtt }) k->setEnabled(dynOn);
+    bandAutoRel.setEnabled(dynOn);
+    bandRel.setEnabled(dynOn && !band.autoRelease);
     for (auto* k : { &bandFreq, &bandGain, &bandQ }) k->setAlpha(band.on ? 1.0f : 0.5f);
 
     const bool res = proc.apvts.getRawParameterValue(ParamIDs::resOn)->load() > 0.5f;
@@ -425,6 +430,8 @@ void UmbraPanel::resized() {
         top.removeFromLeft(12);
         bandOn.setBounds(top.removeFromLeft(52));
         bandDyn.setBounds(top.removeFromRight(100));
+        top.removeFromRight(8);
+        bandAutoRel.setBounds(top.removeFromRight(118));
         top.removeFromRight(10);
         bandSlope.setBounds(top.removeFromRight(118));
         top.removeFromRight(10);

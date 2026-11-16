@@ -102,7 +102,7 @@ void DynamicEq::clearState(Band& b) {
     std::memset(b.ic2, 0, sizeof(b.ic2));
     std::memset(b.dic1, 0, sizeof(b.dic1));
     std::memset(b.dic2, 0, sizeof(b.dic2));
-    b.env = 0.0;
+    b.env = b.sustain = 0.0;
 }
 
 void DynamicEq::reset() {
@@ -156,7 +156,7 @@ void DynamicEq::controlTick(Band& b) {
     const bool hasGain = bandHasGain(b.activeType);
     const double wantDyn = (hasGain && t.dynamic) ? 1.0 : 0.0;
     b.dynAmt = wantDyn + (b.dynAmt - wantDyn) * aAmt_;
-    if (wantDyn == 0.0 && b.dynAmt < 1e-4) { b.dynAmt = 0.0; b.env = 0.0; }
+    if (wantDyn == 0.0 && b.dynAmt < 1e-4) { b.dynAmt = 0.0; b.env = b.sustain = 0.0; }
     double dynDb = 0.0;
     if (b.dynAmt > 0.0) {
         const double levelDb = 20.0 * std::log10(b.env + 1e-12);
@@ -187,6 +187,11 @@ void DynamicEq::process(float* const* io, int numChannels, int numSamples) {
             if (b.dynAmt > 0.0) {
                 const double aA = std::exp(-1.0 / (fs_ * std::max(0.0001, (double) b.target.attackMs / 1000.0)));
                 const double aR = std::exp(-1.0 / (fs_ * std::max(0.001, (double) b.target.releaseMs / 1000.0)));
+                // Auto release: the release time stretches with how long the band has been above
+                // its threshold, from 40 ms for a short hit to 600 ms for a note held half a
+                // second or more. Plucks recover quickly; held notes recover gently, no pumping.
+                const bool autoRel = b.target.autoRelease;
+                const double thrLin = std::pow(10.0, b.target.thresholdDb / 20.0), dt = 1.0 / fs_;
                 const Stage& d = b.det;
                 for (int i = 0; i < chunk; ++i) {
                     double lvl = 0.0;
@@ -203,7 +208,11 @@ void DynamicEq::process(float* const* io, int numChannels, int numSamples) {
                         else y = d.k * v1;
                         lvl = std::max(lvl, std::fabs(y));
                     }
-                    const double a = lvl > b.env ? aA : aR;
+                    double a = lvl > b.env ? aA : aR;
+                    if (autoRel) {
+                        b.sustain = b.env > thrLin ? std::min(0.5, b.sustain + dt) : std::max(0.0, b.sustain - dt);
+                        if (lvl <= b.env) a = std::exp(-1.0 / (fs_ * (0.040 + 0.560 * b.sustain / 0.5)));
+                    }
                     b.env = a * b.env + (1.0 - a) * lvl;
                 }
             }

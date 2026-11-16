@@ -96,6 +96,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout UmbraAudioProcessor::createL
         g->addChild(floatParam(ParamIDs::band(b, "range"), n + "Range", { -24.0f, 24.0f, 0.1f }, -6.0f, "dB", 1));
         g->addChild(floatParam(ParamIDs::band(b, "att"), n + "Attack", logRange(0.1f, 200.0f), 10.0f, "ms", 1));
         g->addChild(floatParam(ParamIDs::band(b, "rel"), n + "Release", logRange(5.0f, 2000.0f), 120.0f, "ms", 0));
+        g->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::band(b, "autorel"), 1 }, n + "Auto Release", false));
         layout.add(std::move(g));
     }
     return layout;
@@ -111,7 +112,7 @@ UmbraAudioProcessor::UmbraAudioProcessor()
     for (int b = 0; b < DynamicEq::kNumBands; ++b) {
         auto get = [&](const char* n) { return apvts.getRawParameterValue(ParamIDs::band(b, n)); };
         bandRefs[b] = { get("on"), get("type"), get("freq"), get("gain"), get("q"), get("slope"),
-                        get("dyn"), get("thr"), get("range"), get("att"), get("rel") };
+                        get("dyn"), get("thr"), get("range"), get("att"), get("rel"), get("autorel") };
     }
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(ParamIDs::bypass));
 }
@@ -187,6 +188,7 @@ BandParams UmbraAudioProcessor::readBand(int i) const {
     b.rangeDb = r.range->load();
     b.attackMs = r.att->load();
     b.releaseMs = r.rel->load();
+    b.autoRelease = r.autorel->load() > 0.5f;
     return b;
 }
 

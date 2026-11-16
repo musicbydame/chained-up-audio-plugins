@@ -81,7 +81,7 @@ private:
     struct BandRefs {
         std::atomic<float>* on; std::atomic<float>* type; std::atomic<float>* freq; std::atomic<float>* gain;
         std::atomic<float>* q; std::atomic<float>* slope; std::atomic<float>* dyn; std::atomic<float>* thr;
-        std::atomic<float>* range; std::atomic<float>* att; std::atomic<float>* rel;
+        std::atomic<float>* range; std::atomic<float>* att; std::atomic<float>* rel; std::atomic<float>* autorel;
     };
     BandRefs bandRefs[umbra::DynamicEq::kNumBands] {};
     std::atomic<float>* p[17] {};
