@@ -185,9 +185,14 @@ void TranzitScope::tick() {
             kickPeak = jmax(kickPeak, -b.kickMin, b.kickMax);
             bassPeak = jmax(jmax(bassPeak, -b.inMin, b.inMax), jmax(-b.outMin, b.outMax));
         }
-    auto zoom = [](float& scale, float peak, float fill) {
+    // shrink-back eases by elapsed time (tau 0.8 s), so it's the same speed at 60, 120 or 180 Hz
+    const double nowZ = Time::getMillisecondCounterHiRes() / 1000.0;
+    const float dtZ = lastZoomTime > 0.0 ? (float) jlimit(0.0, 0.1, nowZ - lastZoomTime) : 0.0f;
+    lastZoomTime = nowZ;
+    const float grow = 1.0f - std::exp(-dtZ / 0.8f);
+    auto zoom = [grow](float& scale, float peak, float fill) {
         const float want = fill / jmax(peak, 0.01f);
-        scale = (scale <= 0.0f || want < scale) ? want : scale + (want - scale) * 0.02f; // 0 = not set yet
+        scale = (scale <= 0.0f || want < scale) ? want : scale + (want - scale) * grow; // 0 = not set yet
     };
     zoom(kickScale, kickPeak, 0.95f);
     zoom(bassScale, bassPeak, 0.8f); // a little smaller than the kick, so the kick reads around it
@@ -204,6 +209,19 @@ Colour bassColour(float hz) {
 }
 const Colour kBassIn { 0xfffbcfe8 };
 } // namespace
+
+// bassColour, quantised: shades 0..kShades-1 by pitch, kShades for "no pitch"
+int TranzitScope::shadeIndex(float hz) {
+    if (hz <= 0.0f) return kShades;
+    const float t = jlimit(0.0f, 1.0f, std::log(hz / 30.0f) / std::log(160.0f / 30.0f));
+    return jlimit(0, kShades - 1, (int) (t * (float) kShades));
+}
+
+Colour TranzitScope::shadeColour(int index) {
+    if (index >= kShades) return bassColour(0.0f);
+    const float t = ((float) index + 0.5f) / (float) kShades;
+    return Colour(0xff831843).interpolatedWith(Colour(0xfff9a8d4), t);
+}
 
 void TranzitScope::paint(Graphics& g) {
     if (view == View::Curve) paintCurve(g);
@@ -465,12 +483,19 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
         const int b = i;
         g.setColour(kBassIn.withMultipliedAlpha(alpha));
         g.fillPath(wave(a, b, bassScale, [](const Bin& x) { return x.inMin; }, [](const Bin& x) { return x.inMax; }));
+        // the bass, shaded by pitch: bars grouped into kShades colours, one fill per colour
+        // (a colour change and a fill per bar was most of the frame's cost)
+        for (auto& l : shadeLists) l.clear(); // keeps its storage
         for (int k = a; k < b; ++k) {
             const auto& x = from[(size_t) k];
             const float y0 = yv(x.outMax, bassScale), y1 = yv(x.outMin, bassScale) + 0.6f;
-            g.setColour(bassColour(x.hz).withMultipliedAlpha(alpha));
-            g.fillRect(Rectangle<float>(xOf(k) - binW * 0.5f, y0, binW + 0.6f, y1 - y0));
+            shadeLists[(size_t) shadeIndex(x.hz)].addWithoutMerging(Rectangle<float>(xOf(k) - binW * 0.5f, y0, binW + 0.6f, y1 - y0));
         }
+        for (int c = 0; c <= kShades; ++c)
+            if (!shadeLists[(size_t) c].isEmpty()) {
+                g.setColour(shadeColour(c).withMultipliedAlpha(alpha));
+                g.fillRectList(shadeLists[(size_t) c]);
+            }
         g.setColour(Cua::purple.withAlpha(0.5f * alpha));
         g.fillPath(wave(a, b, kickScale, [](const Bin& x) { return x.kickMin; }, [](const Bin& x) { return x.kickMax; }));
     }

@@ -5,6 +5,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
+
 using TzAPVTS = juce::AudioProcessorValueTreeState;
 
 // Caption, dial, value pill.
@@ -86,6 +88,10 @@ private:
     float vAt(float y) const;
     std::pair<Grab, int> grabAt(juce::Point<float>) const;
     void commit();           // hand the edited curve to the processor
+    static constexpr int kShades = 24;
+    static int shadeIndex(float hz);
+    static juce::Colour shadeColour(int index);
+    std::array<juce::RectangleList<float>, kShades + 1> shadeLists; // reused each frame
 
     TranzitAudioProcessor& proc;
     std::vector<Bin> bins = std::vector<Bin>(kBins);
@@ -103,7 +109,7 @@ private:
     Hist cur;
     struct Meter { float level = -120, peak = -120; double peakAt = 0; };
     Meter mIn, mKick, mOut, mCut;
-    double lastMeterTime = 0.0;
+    double lastMeterTime = 0.0, lastZoomTime = 0.0;
     std::vector<Bin> fold = std::vector<Bin>(kBins); // one curve length, by position along the curve
     int lastFold = -1;
     tranzit::CurveShape shape;

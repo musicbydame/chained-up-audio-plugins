@@ -14,6 +14,7 @@
 // something to cut.
 
 #include "../plugin/PluginEditor.h"
+#include "ChainedUpFrameProbe.h"
 #include "../plugin/PluginProcessor.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -39,6 +40,8 @@ int main(int argc, char** argv) {
 
     bool neutral = false, bench = false;
     int width = 0, height = 0, live = 0, preset = -1;
+    double fps = 0.0;
+    std::vector<juce::AudioBuffer<float>> recorded;
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
         if (a == "--neutral") neutral = true;
@@ -47,6 +50,7 @@ int main(int argc, char** argv) {
         else if (a == "--bench") bench = true;
         else if (a == "--preset" && i + 1 < argc) { preset = juce::String(argv[++i]).getIntValue(); neutral = true; }
         else if (a == "--live" && i + 1 < argc) live = juce::String(argv[++i]).getIntValue();
+        else if (a == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
     }
 
     UmbraAudioProcessor proc;
@@ -102,6 +106,7 @@ int main(int argc, char** argv) {
                 buf.setSample(1, i, v);
             }
             for (int i = 0; i < block; ++i) sumIn += (double) buf.getSample(0, i) * buf.getSample(0, i);
+            if (fps > 0.0 && recorded.size() < 4000) recorded.push_back(buf);
             proc.processBlock(buf, midi);
             for (int i = 0; i < block; ++i) sumOut += (double) buf.getSample(0, i) * buf.getSample(0, i);
         }
@@ -158,5 +163,6 @@ int main(int argc, char** argv) {
     juce::FileOutputStream os(out);
     if (!os.openedOk() || !juce::PNGImageFormat().writeImageToStream(img, os)) return 1;
     std::printf("wrote %s\n", out.getFullPathName().toRawUTF8());
+    if (fps > 0.0) cua::runLive(proc, *ed, recorded, fps, fs);
     return 0;
 }

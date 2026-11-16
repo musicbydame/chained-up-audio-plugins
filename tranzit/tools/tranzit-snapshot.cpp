@@ -9,6 +9,7 @@
 
 #include "../plugin/TranzitEditor.h"
 #include "../plugin/TranzitProcessor.h"
+#include "ChainedUpFrameProbe.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -30,6 +31,8 @@ int main(int argc, char** argv) {
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "tranzit-snapshot.png"));
     bool noSc = false, sync = false, scf = false;
     int width = 0, height = 0, curve = -1, viewIndex = -1;
+    double fps = 0.0;
+    std::vector<juce::AudioBuffer<float>> recorded;
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
         if (a == "--no-sidechain") noSc = true;
@@ -39,6 +42,7 @@ int main(int argc, char** argv) {
         else if (a == "--view" && i + 1 < argc) viewIndex = juce::String(argv[++i]).getIntValue();
         else if (a == "--height" && i + 1 < argc) height = juce::String(argv[++i]).getIntValue();
         else if (a == "--no-split") scf = true;
+        else if (a == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
     }
 
     TranzitAudioProcessor proc;
@@ -96,6 +100,7 @@ int main(int argc, char** argv) {
                 buf.setSample(3, i, (float) kick);
             }
         }
+        if (fps > 0.0) recorded.push_back(buf);
         proc.processBlock(buf, midi);
     }
 
@@ -108,6 +113,7 @@ int main(int argc, char** argv) {
     juce::FileOutputStream os(out);
     juce::PNGImageFormat().writeImageToStream(img, os);
     std::printf("editor %dx%d\nwrote %s\n", ed->getWidth(), ed->getHeight(), out.getFullPathName().toRawUTF8());
+    if (fps > 0.0) cua::runLive(proc, *ed, recorded, fps, fs);
     proc.editorBeingDeleted(ed.get());
     return 0;
 }
