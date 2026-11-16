@@ -60,6 +60,18 @@ double Ducker::focusWeight(double hz, double lo, double hi) {
     return w;
 }
 
+double Ducker::splitWeight(double hz, const DuckerParams& p) {
+    return p.split ? focusWeight(hz, 1.0, p.splitHz) : 1.0;
+}
+
+void Ducker::designShelf(Shelf& s, double gainDb, double fs) {
+    // TPT high shelf (the same form as UMBRA's EQ). At 0 dB it is an exact identity.
+    const double A = std::pow(10.0, gainDb / 40.0), q = 0.70710678;
+    const double g = std::tan(M_PI * std::min(kShelfHz, 0.49 * fs) / fs) * std::sqrt(A), k = 1.0 / q;
+    s.m0 = A * A; s.m1 = k * (1.0 - A) * A; s.m2 = 1.0 - A * A;
+    finish(g, k, s.a1, s.a2, s.a3);
+}
+
 double Ducker::amountFor(double levelDb, double thresholdDb, double rangeDb) {
     const double r = std::max(1.0, rangeDb);
     const double x = std::clamp((levelDb - (thresholdDb - r)) / r, 0.0, 1.0);
@@ -140,8 +152,9 @@ void Ducker::reset() {
     std::memset(scIc1_, 0, sizeof(scIc1_)); std::memset(scIc2_, 0, sizeof(scIc2_));
     std::memset(mnIc1_, 0, sizeof(mnIc1_)); std::memset(mnIc2_, 0, sizeof(mnIc2_));
     std::memset(ic1_, 0, sizeof(ic1_)); std::memset(ic2_, 0, sizeof(ic2_));
-    std::memset(scfIc1_, 0, sizeof(scfIc1_)); std::memset(scfIc2_, 0, sizeof(scfIc2_));
-    scfLo_ = scfHi_ = -1.0f;
+    std::memset(shIc1_, 0, sizeof(shIc1_)); std::memset(shIc2_, 0, sizeof(shIc2_));
+    shelfDb_ = 0.0;
+    designShelf(shelf_, 0.0, fs_);
     for (int i = 0; i < kBands; ++i) {
         scPeak_[i] = mnPeak_[i] = scEnv_[i] = mnEnv_[i] = amount_[i] = holdLeft_[i] = cutDb_[i] = 0.0;
         designBell(cut_[i], bandHz(i), kBellQ, 0.0, fs_);
@@ -190,21 +203,6 @@ int Ducker::popScope(ScopeFrame* out, int maxFrames) {
     return n;
 }
 
-void Ducker::designScFilter(float lo, float hi) {
-    const double qs[2] = { 0.54119610, 1.30656296 }; // 4th-order Butterworth
-    lo = std::clamp(lo, 10.0f, 20000.0f);
-    hi = std::clamp(hi, lo * 1.05f, 20000.0f);
-    const double gLo = std::tan(M_PI * std::min((double) lo, 0.49 * fs_) / fs_);
-    const double gHi = std::tan(M_PI * std::min((double) hi, 0.49 * fs_) / fs_);
-    for (int i = 0; i < 2; ++i) {
-        scHp_[i].k = scLp_[i].k = 1.0 / qs[i];
-        finish(gLo, scHp_[i].k, scHp_[i].a1, scHp_[i].a2, scHp_[i].a3);
-        finish(gHi, scLp_[i].k, scLp_[i].a1, scLp_[i].a2, scLp_[i].a3);
-    }
-    scfLo_ = lo;
-    scfHi_ = hi;
-}
-
 void Ducker::controlTick() {
     const DuckerParams& p = target_;
     const double dt = kControlInterval / fs_;
@@ -212,8 +210,6 @@ void Ducker::controlTick() {
     const double aRel = std::exp(-dt / std::max(0.001, p.releaseMs * 0.001));
     const double holdS = std::max(0.0, p.holdMs * 0.001);
     const double depth = std::clamp((double) p.depthDb, 0.0, 24.0);
-
-    if (p.scFilter && (p.scLowHz != scfLo_ || p.scHighHz != scfHi_)) designScFilter(p.scLowHz, p.scHighHz);
 
     // Sync mode needs no detection, so it runs without lookahead (zero latency), like Kickstart.
     const bool sync = p.trigger == Trigger::Sync;
@@ -229,7 +225,7 @@ void Ducker::controlTick() {
     }
     double loudest = -240.0;
     for (int i = 0; i < kBands; ++i)
-        if (scEnv_[i] > 0.0 && focusWeight(bandHz(i), p.focusLoHz, p.focusHiHz) > 0.0) loudest = std::max(loudest, gainToDb(scEnv_[i]));
+        if (scEnv_[i] > 0.0 && splitWeight(bandHz(i), p) > 0.0) loudest = std::max(loudest, gainToDb(scEnv_[i]));
     const double precision = std::clamp((double) p.precision, 0.0, 1.0);
     loudestDb_ = std::max(-120.0, loudest);
 
@@ -260,13 +256,13 @@ void Ducker::controlTick() {
         const double kickDb = gainToDb(scEnv_[i]);
         const double effDb = kickDb - precision * std::max(0.0, loudest - kickDb);
         const double want = scEnv_[i] > 0.0
-                                ? amountFor(effDb, p.thresholdDb, p.rangeDb) * focusWeight(bandHz(i), p.focusLoHz, p.focusHiHz)
+                                ? amountFor(effDb, p.thresholdDb, p.rangeDb) * splitWeight(bandHz(i), p)
                                 : 0.0;
         double& a = amount_[i];
         if (curve != Curve::Follow) {
             // curve modes: a fixed shape per trigger, a 1 ms glide so steps never click
             double w;
-            if (sync) w = focusWeight(bandHz(i), p.focusLoHz, p.focusHiHz);
+            if (sync) w = splitWeight(bandHz(i), p);
             else {
                 if (curveT_ < 0.03) latch_[i] = std::max(latch_[i], want); // catch the kick's shape
                 w = latch_[i];
@@ -295,6 +291,15 @@ void Ducker::controlTick() {
         ui_[i].bass.store((float) gainToDb(mnEnv_[i]), std::memory_order_relaxed);
     }
 
+    // split off: everything above the top band follows the strongest band's duck
+    {
+        double top = 0.0;
+        if (!p.split)
+            for (int i = 0; i < kBands; ++i) top = std::max(top, amount_[i]);
+        const double sh = -depth * top;
+        if (sh != shelfDb_) { shelfDb_ = sh; designShelf(shelf_, sh, fs_); }
+    }
+
     const double mixT = std::clamp((double) p.mix, 0.0, 1.0), outT = dbToGain(p.outputDb);
     mix_ = mixT + (mix_ - mixT) * aSmooth_;
     out_ = outT + (out_ - outT) * aSmooth_;
@@ -313,35 +318,8 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
         if (ctrl_ == 0) controlTick();
         const int n = std::min(numSamples - done, kControlInterval - ctrl_);
 
-        // ---- sidechain filter: only the chosen band of the kick reaches detection, the kick
-        //      view and "listen"
-        const bool scf = target_.scFilter && scfLo_ > 0.0f;
-        float scBuf[kMaxChannels][kControlInterval];
         const float* scc[kMaxChannels] = { nullptr, nullptr };
-        for (int c = 0; c < S; ++c) {
-            if (!scf) { scc[c] = sc[c] + done; continue; }
-            for (int i = 0; i < n; ++i) {
-                double v = sc[c][done + i];
-                for (int st = 0; st < 2; ++st) { // high-pass: input - k*band - low
-                    const Pass& f = scHp_[st];
-                    double& i1 = scfIc1_[c][st];
-                    double& i2 = scfIc2_[c][st];
-                    const double v3 = v - i2, v1 = f.a1 * i1 + f.a2 * v3, v2 = i2 + f.a2 * i1 + f.a3 * v3;
-                    i1 = 2.0 * v1 - i1; i2 = 2.0 * v2 - i2;
-                    v = v - f.k * v1 - v2;
-                }
-                for (int st = 0; st < 2; ++st) { // low-pass
-                    const Pass& f = scLp_[st];
-                    double& i1 = scfIc1_[c][2 + st];
-                    double& i2 = scfIc2_[c][2 + st];
-                    const double v3 = v - i2, v1 = f.a1 * i1 + f.a2 * v3, v2 = i2 + f.a2 * i1 + f.a3 * v3;
-                    i1 = 2.0 * v1 - i1; i2 = 2.0 * v2 - i2;
-                    v = v2;
-                }
-                scBuf[c][i] = (float) v;
-            }
-            scc[c] = scBuf[c];
-        }
+        for (int c = 0; c < S; ++c) scc[c] = sc[c] + done;
 
         // ---- detection: sidechain bands (drive the cuts) and main bands (display only)
         bool scNonZero = false;
@@ -408,6 +386,15 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
                     const Svf& s = cut_[b];
                     v += s.m1 * svfBand(v, s.a1, s.a2, s.a3, ic1_[c][b], ic2_[c][b]);
                 }
+                {
+                    const Shelf& s = shelf_;
+                    double& i1 = shIc1_[c];
+                    double& i2 = shIc2_[c];
+                    const double v3 = v - i2, v1 = s.a1 * i1 + s.a2 * v3, v2 = i2 + s.a2 * i1 + s.a3 * v3;
+                    i1 = 2.0 * v1 - i1;
+                    i2 = 2.0 * v2 - i2;
+                    v = s.m0 * v + s.m1 * v1 + s.m2 * v2;
+                }
                 double y = delta ? dry - v : dry + mix * (v - dry);
                 if (listen) y = S > 0 ? scc[std::min(c, S - 1)][i] : 0.0;
                 x[i] = (float) (y * out);
@@ -436,6 +423,7 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
 
         double deepest = 0.0;
         for (int b = 0; b < kBands; ++b) deepest = std::min(deepest, cutDb_[b]);
+        deepest = std::min(deepest, shelfDb_);
         acc_.inMin = inMin; acc_.inMax = inMax; acc_.outMin = outMin; acc_.outMax = outMax; acc_.kickMin = kickMin; acc_.kickMax = kickMax;
         acc_.cutDb = std::min(acc_.cutDb, (float) deepest);
         ppq_ += (double) n * bpm_ / (60.0 * fs_);

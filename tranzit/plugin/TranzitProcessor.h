@@ -9,8 +9,6 @@ inline constexpr const char* depth = "depth";
 inline constexpr const char* threshold = "threshold";
 inline constexpr const char* range = "range";
 inline constexpr const char* precision = "precision";
-inline constexpr const char* focusLo = "focus_lo";
-inline constexpr const char* focusHi = "focus_hi";
 inline constexpr const char* attack = "attack";
 inline constexpr const char* hold = "hold";
 inline constexpr const char* release = "release";
@@ -23,9 +21,8 @@ inline constexpr const char* bypass = "bypass";
 inline constexpr const char* trigger = "trigger";
 inline constexpr const char* curve = "curve";
 inline constexpr const char* length = "length";
-inline constexpr const char* scFilter = "sc_filter";
-inline constexpr const char* scLow = "sc_low";
-inline constexpr const char* scHigh = "sc_high";
+inline constexpr const char* split = "split";
+inline constexpr const char* splitFreq = "split_freq";
 } // namespace TzIds
 
 class TranzitAudioProcessor : public juce::AudioProcessor {
@@ -85,12 +82,12 @@ private:
 
     tranzit::Ducker ducker;
     std::atomic<float>* depth = nullptr; std::atomic<float>* threshold = nullptr; std::atomic<float>* range = nullptr;
-    std::atomic<float>* precision = nullptr; std::atomic<float>* focusLo = nullptr; std::atomic<float>* focusHi = nullptr;
+    std::atomic<float>* precision = nullptr;
     std::atomic<float>* attack = nullptr; std::atomic<float>* hold = nullptr; std::atomic<float>* release = nullptr;
     std::atomic<float>* lookahead = nullptr; std::atomic<float>* mix = nullptr; std::atomic<float>* delta = nullptr;
     std::atomic<float>* listen = nullptr; std::atomic<float>* output = nullptr; std::atomic<float>* bypass = nullptr;
     std::atomic<float>* trigger = nullptr; std::atomic<float>* curve = nullptr; std::atomic<float>* length = nullptr;
-    std::atomic<float>* scFilter = nullptr; std::atomic<float>* scLow = nullptr; std::atomic<float>* scHigh = nullptr;
+    std::atomic<float>* split = nullptr; std::atomic<float>* splitFreq = nullptr;
     juce::AudioParameterBool* bypassParam = nullptr;
 
     void storeCustom(const tranzit::CurveShape& shape);

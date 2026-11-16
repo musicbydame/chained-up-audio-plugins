@@ -129,11 +129,11 @@ private:
     juce::TooltipWindow tooltips { this, 600 };
     TzKnob depth, threshold, range, precision, attack, hold, release;
     TzChoice trigger, curve, length;
-    TzToggle scFilter;
-    TzField scLow, scHigh;
+    TzToggle split;
+    TzField splitFreq;
     TranzitScope scope;
     TzToggle bypass, delta, listen;
-    TzField focusLo, focusHi, mix, output;
+    TzField mix, output;
     juce::ComboBox view;
     juce::Label viewLabel;
     juce::ComboBox lookahead;

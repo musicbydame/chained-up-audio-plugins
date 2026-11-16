@@ -5,7 +5,7 @@
 //   --curve N   0 Follow kick, 1 Pump, 2 Smooth, 3 Tight, 4 Linear, 5 Short, 6 Long, 7 Swell, 8 Gate
 //   --view N    0 curve, 1 one bar, 2 two bars, 3 meter
 //   --height N  window height (with --width; otherwise the default size)
-//   --sc-filter turn the sidechain filter on
+//   --no-split  duck the whole signal (turn "duck below" off)
 
 #include "../plugin/TranzitEditor.h"
 #include "../plugin/TranzitProcessor.h"
@@ -38,7 +38,7 @@ int main(int argc, char** argv) {
         else if (a == "--curve" && i + 1 < argc) curve = juce::String(argv[++i]).getIntValue();
         else if (a == "--view" && i + 1 < argc) viewIndex = juce::String(argv[++i]).getIntValue();
         else if (a == "--height" && i + 1 < argc) height = juce::String(argv[++i]).getIntValue();
-        else if (a == "--sc-filter") scf = true;
+        else if (a == "--no-split") scf = true;
     }
 
     TranzitAudioProcessor proc;
@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
     };
     if (sync) set(TzIds::trigger, 1);
     if (curve >= 0) set(TzIds::curve, (float) curve);
-    if (scf) set(TzIds::scFilter, 1);
+    if (scf) set(TzIds::split, 0);
     if (viewIndex >= 0) proc.apvts.state.setProperty("scopeView2", viewIndex, nullptr);
     const double fs = 48000.0;
     const int block = 128;

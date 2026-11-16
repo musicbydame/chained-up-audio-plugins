@@ -75,7 +75,7 @@ TEST(ducker_is_bit_transparent_without_a_kick) {
 TEST(ducker_cuts_the_kick_frequencies_and_leaves_the_rest) {
     const size_t n = (size_t) kFs * 2;
     auto bass = sine(50.0, 0.3, n);
-    add(bass, sine(400.0, 0.3, n, 0.7));
+    add(bass, sine(800.0, 0.3, n, 0.7));
     const auto kick = sine(50.0, 0.5, n, 1.3); // steady, well above the -18 dB threshold
     DuckerParams p;
     p.depthDb = 12.0f;
@@ -83,10 +83,10 @@ TEST(ducker_cuts_the_kick_frequencies_and_leaves_the_rest) {
     const auto y = run(p, bass, &kick);
     const size_t a = n / 2;
     const double g50 = db(amplitude(y, 50.0, a, n) / amplitude(bass, 50.0, a, n));
-    const double g400 = db(amplitude(y, 400.0, a, n) / amplitude(bass, 400.0, a, n));
-    NOTE("50 Hz (under the kick): %.2f dB, 400 Hz (bass harmonic): %.2f dB", g50, g400);
+    const double g400 = db(amplitude(y, 800.0, a, n) / amplitude(bass, 800.0, a, n));
+    NOTE("50 Hz (under the kick): %.2f dB, 800 Hz (bass harmonic, above the 320 Hz split): %.2f dB", g50, g400);
     CHECK_MSG(g50 < -10.5 && g50 > -13.5, "50 Hz cut %.2f dB, want about -12", g50);
-    CHECK_MSG(g400 > -0.5, "400 Hz cut %.2f dB, want untouched", g400);
+    CHECK_MSG(g400 > -0.5, "800 Hz cut %.2f dB, want untouched", g400);
 }
 
 TEST(ducker_uniform_cut_is_flat) {
@@ -223,7 +223,7 @@ TEST(ducker_sync_mode_pumps_on_the_beat_without_a_sidechain) {
     const double bpm = 120.0; // one beat = 500 ms
     const size_t n = (size_t) (kFs * 2.0);
     auto bass = sine(50.0, 0.3, n);
-    add(bass, sine(400.0, 0.3, n, 0.7));
+    add(bass, sine(800.0, 0.3, n, 0.7));
     DuckerParams p;
     p.trigger = Trigger::Sync;
     p.curve = Curve::Pump;
@@ -235,11 +235,11 @@ TEST(ducker_sync_mode_pumps_on_the_beat_without_a_sidechain) {
         const size_t a = (size_t) (t0 * kFs), b = (size_t) (t1 * kFs);
         return db(amplitude(y, f, a, b) / amplitude(bass, f, a, b));
     };
-    const double early = gainAt(50.0, 1.0, 1.04), late = gainAt(50.0, 1.40, 1.48), hi = gainAt(400.0, 1.0, 1.5);
-    NOTE("sync pump at 120 BPM: 50 Hz %.1f dB at the beat, %.1f dB late in it; 400 Hz %.2f dB", early, late, hi);
+    const double early = gainAt(50.0, 1.0, 1.04), late = gainAt(50.0, 1.40, 1.48), hi = gainAt(800.0, 1.0, 1.5);
+    NOTE("sync pump at 120 BPM: 50 Hz %.1f dB at the beat, %.1f dB late in it; 800 Hz %.2f dB", early, late, hi);
     CHECK_MSG(early < -8.0, "the beat should duck the low end (%.1f dB)", early);
     CHECK_MSG(late > -1.5, "the low end should be back late in the beat (%.1f dB)", late);
-    CHECK_MSG(hi > -1.5, "above the focus range (250 Hz) only the fade-out edge may touch 400 Hz (%.2f dB)", hi);
+    CHECK_MSG(hi > -0.6, "above the 320 Hz split nothing should move (%.2f dB)", hi);
 }
 
 TEST(ducker_audio_curve_plays_its_shape_after_the_kick) {
@@ -352,36 +352,28 @@ TEST(ducker_plays_a_drawn_curve) {
     CHECK_MSG(second > -1.0, "second half should be untouched (%.1f dB)", second);
 }
 
-TEST(ducker_sidechain_filter_ignores_what_it_blocks) {
-    // Bass with a 55 Hz fundamental and a 400 Hz harmonic. A 400 Hz hit on the sidechain (a
-    // snare or tom bleeding into the kick mic) ducks the bass's 400 Hz with the filter off.
-    // With the sidechain filter at 40..120 Hz it is ignored, while a real 55 Hz kick still ducks.
-    const size_t n = (size_t) kFs;
-    auto bass = sine(55.0, 0.3, n);
-    add(bass, sine(400.0, 0.2, n, 0.5));
-    auto burstAt = [&](double f, double amp) {
-        std::vector<float> sc(n, 0.0f);
-        const auto b = sine(f, amp, (size_t) (0.2 * kFs));
-        std::copy(b.begin(), b.end(), sc.begin() + (long) (0.4 * kFs));
-        return sc;
-    };
-    auto cut = [&](const std::vector<float>& sc, bool filter, double f) {
+TEST(ducker_split_ducks_below_it_and_passes_above) {
+    // Sync, Gate curve (down for most of the beat). Three tones: 60 Hz, 150 Hz and 2 kHz.
+    // Split at 320 Hz (Kickstart's default): the two lows duck, 2 kHz passes untouched.
+    // Split off: everything ducks, 2 kHz included.
+    const double bpm = 120.0;
+    const size_t n = (size_t) (kFs * 2.0);
+    auto measure = [&](bool split, double f) {
+        const auto x = sine(f, 0.3, n);
         DuckerParams p;
-        p.lookaheadMs = 0.0f;
-        p.scFilter = filter;
-        p.scLowHz = 40.0f;
-        p.scHighHz = 120.0f;
-        p.focusHiHz = 640.0f;
-        const auto y = run(p, bass, &sc);
-        const size_t a = (size_t) (0.45 * kFs), b = (size_t) (0.58 * kFs);
-        return db(amplitude(y, f, a, b) / amplitude(bass, f, a, b));
+        p.trigger = Trigger::Sync;
+        p.curve = Curve::Gate;
+        p.split = split;
+        p.splitHz = 320.0f;
+        const auto y = runWithTransport(p, x, nullptr, bpm);
+        const size_t a = (size_t) (1.05 * kFs), b = (size_t) (1.30 * kFs);
+        return db(amplitude(y, f, a, b) / amplitude(x, f, a, b));
     };
-    const auto hit = burstAt(400.0, 0.8);
-    const auto kick = burstAt(55.0, 0.8);
-    const double hitOff = cut(hit, false, 400.0), hitOn = cut(hit, true, 400.0), kickOn = cut(kick, true, 55.0);
-    NOTE("400 Hz hit on the sidechain, bass at 400 Hz: filter off %.1f dB, filter 40-120 Hz %.1f dB; 55 Hz kick with filter: %.1f dB",
-         hitOff, hitOn, kickOn);
-    CHECK_MSG(hitOff < -6.0, "without the filter the hit should duck the 400 Hz (%.1f dB)", hitOff);
-    CHECK_MSG(hitOn > -1.0, "with the filter on the hit should be ignored (%.1f dB)", hitOn);
-    CHECK_MSG(kickOn < -9.0, "a kick inside the filter band should still duck (%.1f dB)", kickOn);
+    const double on60 = measure(true, 60), on150 = measure(true, 150), on2k = measure(true, 2000);
+    const double off60 = measure(false, 60), off2k = measure(false, 2000);
+    NOTE("split 320 Hz: 60 Hz %.1f dB, 150 Hz %.1f dB, 2 kHz %.1f dB;  split off: 60 Hz %.1f dB, 2 kHz %.1f dB",
+         on60, on150, on2k, off60, off2k);
+    CHECK_MSG(on60 < -9.0 && on150 < -9.0, "below the split should duck (%.1f, %.1f dB)", on60, on150);
+    CHECK_MSG(on2k > -0.5, "above the split should pass (%.1f dB)", on2k);
+    CHECK_MSG(off60 < -9.0 && off2k < -9.0, "with the split off everything ducks (%.1f, %.1f dB)", off60, off2k);
 }

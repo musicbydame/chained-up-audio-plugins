@@ -43,8 +43,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout TranzitAudioProcessor::creat
     l.add(floatParam(TzIds::threshold, "Threshold", { -60.0f, 0.0f, 0.1f }, -18.0f, "dB", 1));
     l.add(floatParam(TzIds::range, "Range", { 1.0f, 48.0f, 0.1f }, 18.0f, "dB", 1));
     l.add(floatParam(TzIds::precision, "Precision", { 0.0f, 100.0f, 0.1f }, 50.0f, "%", 0));
-    l.add(hzParam(TzIds::focusLo, "Focus Low", 30.0f));
-    l.add(hzParam(TzIds::focusHi, "Focus High", 250.0f));
     l.add(floatParam(TzIds::attack, "Attack", logRange(0.1f, 30.0f), 1.0f, "ms", 1));
     l.add(floatParam(TzIds::hold, "Hold", { 0.0f, 200.0f, 0.1f }, 15.0f, "ms", 0));
     l.add(floatParam(TzIds::release, "Release", logRange(10.0f, 1000.0f), 90.0f, "ms", 0));
@@ -63,9 +61,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout TranzitAudioProcessor::creat
         juce::StringArray { "Follow kick", "Pump", "Smooth", "Tight", "Linear", "Short", "Long", "Swell", "Gate", "Custom" }, 0));
     l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { TzIds::length, 1 }, "Length",
                                                        juce::StringArray { "1/16", "1/8", "1/4", "1/2", "1/1" }, 2));
-    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::scFilter, 1 }, "Sidechain Filter", false));
-    l.add(hzParam(TzIds::scLow, "Sidechain Low", 30.0f, 20000.0f));
-    l.add(hzParam(TzIds::scHigh, "Sidechain High", 150.0f, 20000.0f));
+    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::split, 1 }, "Duck Below", true));
+    l.add(hzParam(TzIds::splitFreq, "Duck Below Frequency", 320.0f, 640.0f));
     return l;
 }
 
@@ -77,12 +74,12 @@ TranzitAudioProcessor::TranzitAudioProcessor()
       apvts(*this, nullptr, "Tranzit", createLayout()) {
     auto get = [this](const char* id) { return apvts.getRawParameterValue(id); };
     depth = get(TzIds::depth); threshold = get(TzIds::threshold); range = get(TzIds::range);
-    precision = get(TzIds::precision); focusLo = get(TzIds::focusLo); focusHi = get(TzIds::focusHi);
+    precision = get(TzIds::precision);
     attack = get(TzIds::attack); hold = get(TzIds::hold); release = get(TzIds::release);
     lookahead = get(TzIds::lookahead); mix = get(TzIds::mix); delta = get(TzIds::delta);
     listen = get(TzIds::listen); output = get(TzIds::output); bypass = get(TzIds::bypass);
     trigger = get(TzIds::trigger); curve = get(TzIds::curve); length = get(TzIds::length);
-    scFilter = get(TzIds::scFilter); scLow = get(TzIds::scLow); scHigh = get(TzIds::scHigh);
+    split = get(TzIds::split); splitFreq = get(TzIds::splitFreq);
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(TzIds::bypass));
     for (int c = 0; c < (int) Curve::Count; ++c) CurveShape::preset((Curve) c).toTable(presetTables[c]);
     storeCustom(CurveShape::preset(Curve::Pump));
@@ -131,8 +128,6 @@ DuckerParams TranzitAudioProcessor::readParams(bool bypassed) const {
     p.thresholdDb = threshold->load();
     p.rangeDb = range->load();
     p.precision = precision->load() / 100.0f;
-    p.focusLoHz = focusLo->load();
-    p.focusHiHz = focusHi->load();
     p.attackMs = attack->load();
     p.holdMs = hold->load();
     p.releaseMs = release->load();
@@ -145,9 +140,8 @@ DuckerParams TranzitAudioProcessor::readParams(bool bypassed) const {
     p.trigger = trigger->load() > 0.5f ? Trigger::Sync : Trigger::Audio;
     p.curve = (Curve) juce::jlimit(0, (int) Curve::Count - 1, juce::roundToInt(curve->load()));
     p.lengthBeats = kLengths[juce::jlimit(0, 4, juce::roundToInt(length->load()))];
-    p.scFilter = scFilter->load() > 0.5f;
-    p.scLowHz = scLow->load();
-    p.scHighHz = scHigh->load();
+    p.split = split->load() > 0.5f;
+    p.splitHz = splitFreq->load();
     return p;
 }
 

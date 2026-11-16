@@ -47,8 +47,10 @@ struct DuckerParams {
                                 // Each band's kick level is pushed down by this fraction of its
                                 // distance from the kick's loudest band, so filter leakage and
                                 // weak kick harmonics stop pulling the bass down.
-    float focusLoHz   = 30.0f;  // ducking fades out below / above these, over half an octave
-    float focusHiHz   = 250.0f;
+    // Split: only frequencies below splitHz are ducked; above it the signal passes untouched
+    // (fading over half an octave). With the split off the whole signal is ducked.
+    bool  split       = true;
+    float splitHz     = 320.0f;
     float attackMs    = 1.0f;
     float holdMs      = 15.0f;
     float releaseMs   = 90.0f;
@@ -60,11 +62,6 @@ struct DuckerParams {
     Trigger trigger   = Trigger::Audio;
     Curve curve       = Curve::Follow;  // Follow falls back to Pump in Sync mode
     float lengthBeats = 1.0f;           // curve length (and, in Sync mode, the repeat rate)
-    // Sidechain filter: TRANZIT only listens to this band of the kick (24 dB/oct each side).
-    // Frequencies it blocks can't trigger a cut, so bleed and clicks are ignored.
-    bool  scFilter    = false;
-    float scLowHz     = 30.0f;
-    float scHighHz    = 150.0f;
 };
 
 class Ducker {
@@ -101,6 +98,11 @@ public:
     static double responseDb(const float* cutDb, double freqHz, double sampleRate);
     // Weight of band i for a focus range (1 inside, raised-cosine fade over half an octave).
     static double focusWeight(double hz, double loHz, double hiHz);
+    // How much of the ducking applies at hz: 1 below the split, fading to 0 over half an octave
+    // above it; 1 everywhere with the split off.
+    static double splitWeight(double hz, const DuckerParams& p);
+    // With the split off, a high shelf above the top band ducks everything up there too.
+    static constexpr double kShelfHz = 820.0;
     // Ducking amount 0..1 for a kick level, threshold and range.
     static double amountFor(double levelDb, double thresholdDb, double rangeDb);
     // Duck amount 0..1 of a preset curve at t = 0..1 of its length (t >= 1 gives 0).
@@ -125,12 +127,7 @@ private:
 
     // detection
     Svf det_[kBands];
-    // sidechain filter: two high-pass then two low-pass TPT stages per channel
-    struct Pass { double a1 = 0, a2 = 0, a3 = 0, k = 1; };
-    Pass scHp_[2], scLp_[2];
-    double scfIc1_[kMaxChannels][4] {}, scfIc2_[kMaxChannels][4] {};
-    float scfLo_ = -1.0f, scfHi_ = -1.0f;
-    void designScFilter(float lo, float hi);
+
     double scIc1_[kMaxChannels][kBands] {}, scIc2_[kMaxChannels][kBands] {};
     double mnIc1_[kMaxChannels][kBands] {}, mnIc2_[kMaxChannels][kBands] {};
     double scPeak_[kBands] {}, mnPeak_[kBands] {};      // per-control-interval peaks
@@ -154,6 +151,10 @@ private:
     Svf cut_[kBands];
     double cutDb_[kBands] {};
     double ic1_[kMaxChannels][kBands] {}, ic2_[kMaxChannels][kBands] {};
+    struct Shelf { double a1 = 0, a2 = 0, a3 = 0, m0 = 1, m1 = 0, m2 = 0; } shelf_;
+    double shelfDb_ = 0.0;
+    double shIc1_[kMaxChannels] {}, shIc2_[kMaxChannels] {};
+    static void designShelf(Shelf& s, double gainDb, double fs);
 
     // lookahead + dry path
     std::vector<float> ring_[kMaxChannels];

@@ -772,20 +772,17 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
       trigger("trigger", p.apvts, TzIds::trigger, "Audio: duck on each kick from the sidechain input. Sync: duck on the beat from the host tempo, no sidechain needed"),
       curve("curve", p.apvts, TzIds::curve, "Follow kick tracks the kick band by band. The others play a fixed ducking shape on each trigger"),
       length("length", p.apvts, TzIds::length, "How long the curve lasts (a quarter is one beat). In Sync mode it also sets how often it repeats"),
-      scFilter("sc filter", p.apvts, TzIds::scFilter, "Only listen to this band of the kick. Anything outside it (clicks, hats, bleed) can't trigger a cut"),
-      scLow("", p.apvts, TzIds::scLow, "Sidechain filter: lowest frequency of the kick TRANZIT listens to", 0),
-      scHigh("", p.apvts, TzIds::scHigh, "Sidechain filter: highest frequency of the kick TRANZIT listens to", 0),
+      split("duck below", p.apvts, TzIds::split, "On: only frequencies below this are ducked; everything above passes untouched. Off: the whole signal is ducked"),
+      splitFreq("", p.apvts, TzIds::splitFreq, "Frequencies below this are ducked, above it they pass (Kickstart's default is 320 Hz)", 0),
       scope(p),
       bypass("bypass", p.apvts, TzIds::bypass, "Bypass, keeping the lookahead delay so timing doesn't jump"),
       delta("delta", p.apvts, TzIds::delta, "Hear only what is being removed"),
       listen("listen to kick", p.apvts, TzIds::listen, "Hear the sidechain, to check the routing"),
-      focusLo("focus", p.apvts, TzIds::focusLo, "Lowest frequency TRANZIT ducks (fades out over half an octave)"),
-      focusHi("to", p.apvts, TzIds::focusHi, "Highest frequency TRANZIT ducks (fades out over half an octave)"),
       mix("mix", p.apvts, TzIds::mix, "Blend of ducked and dry"),
       output("out", p.apvts, TzIds::output, "Output gain") {
     setLookAndFeel(&lnf);
-    for (auto* c : std::initializer_list<Component*> { &depth, &threshold, &range, &precision, &attack, &hold, &release, &trigger, &curve, &length, &scFilter, &scLow, &scHigh, &scope,
-                                                       &bypass, &delta, &listen, &focusLo, &focusHi, &mix, &output })
+    for (auto* c : std::initializer_list<Component*> { &depth, &threshold, &range, &precision, &attack, &hold, &release, &trigger, &curve, &length, &split, &splitFreq, &scope,
+                                                       &bypass, &delta, &listen, &mix, &output })
         addAndMakeVisible(c);
 
     lookahead.addItemList(p.apvts.getParameter(TzIds::lookahead)->getAllValueStrings(), 1);
@@ -831,10 +828,8 @@ void TranzitPanel::timerCallback() {
     const bool sync = proc.apvts.getRawParameterValue(TzIds::trigger)->load() > 0.5f;
     const bool follow = !sync && juce::roundToInt(proc.apvts.getRawParameterValue(TzIds::curve)->load()) == 0;
     // Sync needs no detection: threshold, range, precision, lookahead and listen don't apply.
-    for (Component* c : std::initializer_list<Component*> { &threshold, &range, &precision, &lookahead, &listen, &scFilter }) c->setEnabled(!sync);
-    const bool scf = !sync && proc.apvts.getRawParameterValue(TzIds::scFilter)->load() > 0.5f;
-    scLow.setEnabled(scf);
-    scHigh.setEnabled(scf);
+    for (Component* c : std::initializer_list<Component*> { &threshold, &range, &precision, &lookahead, &listen }) c->setEnabled(!sync);
+    splitFreq.setEnabled(proc.apvts.getRawParameterValue(TzIds::split)->load() > 0.5f);
     for (Component* c : std::initializer_list<Component*> { &attack, &hold, &release }) c->setEnabled(follow);
     length.setEnabled(!follow);
     repaint(268, 16, 168, 28); // status pill
@@ -890,9 +885,8 @@ void TranzitPanel::resized() {
     trigger.setBounds(20, 368, 210, 28);
     curve.setBounds(20, 402, 210, 28);
     length.setBounds(20, 436, 210, 28);
-    scFilter.setBounds(20, 470, 76, 28);
-    scLow.setBounds(102, 470, 64, 28);
-    scHigh.setBounds(170, 470, 64, 28);
+    split.setBounds(20, 470, 112, 28);
+    splitFreq.setBounds(138, 470, 92, 28);
     attack.setBounds(xs[0], 512, kw, kh);
     hold.setBounds(xs[1], 512, kw, kh);
     release.setBounds(xs[2], 512, kw, kh);
@@ -909,8 +903,6 @@ void TranzitPanel::resized() {
     delta.setBounds(362, by, 76, 30);
     output.setBounds(W - 16 - 116, by, 116, 30);
     mix.setBounds(output.getX() - 10 - 116, by, 116, 30);
-    focusLo.setBounds(452, by, 140, 30);
-    focusHi.setBounds(focusLo.getRight() + 6, by, 112, 30);
 }
 
 // ------------------------------------------------------------------------------------ editor
