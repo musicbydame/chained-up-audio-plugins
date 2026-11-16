@@ -89,6 +89,20 @@ if(UMBRA_BUILD_TESTS)
   add_test(NAME fuzion_tests COMMAND fuzion_tests)
 endif()
 
+# ---------------------------------------------------------------- ECLIPZE core + tests
+add_library(eclipze_core STATIC eclipze/core/Loudness.cpp eclipze/core/DeMaster.cpp eclipze/core/RefPlayer.cpp)
+target_include_directories(eclipze_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/eclipze/core)
+set_target_properties(eclipze_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(eclipze_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(eclipze_tests tests/main.cpp eclipze/tests/test_eclipze.cpp)
+  target_include_directories(eclipze_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(eclipze_tests PRIVATE eclipze_core)
+  add_test(NAME eclipze_tests COMMAND eclipze_tests)
+endif()
+
 # ---------------------------------------------------------------- plug-in
 if(UMBRA_BUILD_PLUGIN)
   include(FetchContent)
@@ -240,6 +254,44 @@ if(UMBRA_BUILD_PLUGIN)
   target_compile_definitions(FuzionSnapshot PRIVATE JucePlugin_Name="FUZION" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(FuzionSnapshot PRIVATE
     fuzion_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+  # ---------------------------------------------------------------- ECLIPZE plug-in
+  juce_add_plugin(Eclipze
+    PRODUCT_NAME "ECLIPZE"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.eclipze"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Eclz
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx Analyzer
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  set(ECLIPZE_UI_SOURCES eclipze/plugin/EclipzeProcessor.cpp eclipze/plugin/EclipzeEditor.cpp shared/ChainedUpTheme.cpp)
+  set(ECLIPZE_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
+  target_sources(Eclipze PRIVATE ${ECLIPZE_UI_SOURCES})
+  target_include_directories(Eclipze PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(Eclipze PUBLIC ${ECLIPZE_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Eclipze
+    PRIVATE
+      eclipze_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(EclipzeSnapshot PRODUCT_NAME "eclipze-snapshot")
+  target_sources(EclipzeSnapshot PRIVATE eclipze/tools/eclipze-snapshot.cpp ${ECLIPZE_UI_SOURCES})
+  target_include_directories(EclipzeSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(EclipzeSnapshot PRIVATE ${ECLIPZE_DEFS} JucePlugin_Name="ECLIPZE" JUCE_MODAL_LOOPS_PERMITTED=1)
+  target_link_libraries(EclipzeSnapshot PRIVATE
+    eclipze_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 endif()
