@@ -70,7 +70,16 @@ public:
     int fitSerial() const { return fitCount; } // goes up each time a fit finishes (ok or not)
 
     // ---- display (any thread) ----
-    const quazar::TrackState& trackState() const { return shownState; }
+    // the tracker's state, field by field (written by the audio thread each block)
+    quazar::TrackState trackState() const {
+        quazar::TrackState t;
+        t.hz = uiHz.load(std::memory_order_relaxed);
+        t.confidence = uiConfidence.load(std::memory_order_relaxed);
+        t.level = uiLevel.load(std::memory_order_relaxed);
+        t.voiced = uiVoiced.load(std::memory_order_relaxed);
+        t.autoGainDb = uiAutoGainDb.load(std::memory_order_relaxed);
+        return t;
+    }
     double sampleRateNow() const { return rateForUi.load(); }
     // The spectrum's feed: the delayed dry signal and what QUAZAR adds (both mono).
     static constexpr int kFifo = 1 << 15;
@@ -89,7 +98,8 @@ private:
     void setPresetName(const juce::String& name, int factory);
 
     quazar::Engine engine;
-    quazar::TrackState shownState;
+    std::atomic<float> uiHz { 0.0f }, uiConfidence { 0.0f }, uiLevel { 0.0f }, uiAutoGainDb { 0.0f };
+    std::atomic<bool> uiVoiced { false };
     juce::AudioParameterBool* bypassParam = nullptr;
     juce::AudioBuffer<float> taps { 2, 512 };
     int reportedLatency = -1;
@@ -105,8 +115,9 @@ private:
     bool applyingPreset = false;
 
     // fit capture: written by the audio thread while fitState == 1 (allocated in prepareToPlay)
-    std::vector<float> capMid, capSide;
-    std::atomic<int> fitState { 0 }, capWrite { 0 }; // 0 idle, 1 listening, 2 full
+    void sizeCapture(double sampleRate);
+    std::vector<float> capMid, capSide; // empty until listen & fit is first used
+    std::atomic<int> fitState { 0 }, capWrite { 0 }, capLen { 0 }; // fitState: 0 idle, 1 listening, 2 full
     quazar::FitResult fit;
     int fitCount = 0;
 };

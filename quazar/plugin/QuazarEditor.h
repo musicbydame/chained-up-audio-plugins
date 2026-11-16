@@ -83,7 +83,7 @@ private:
     juce::Rectangle<float> plot() const;
     float xOf(float hz) const;
     float yOf(float db) const;
-    void analyse();
+    void analyse(bool realTime = true); // false: a fixed step (the snapshot tool calls it per block)
     juce::Path curve(const std::vector<float>& db, bool closed) const;
     void paintFit(juce::Graphics&, juce::Rectangle<float> below);
 
@@ -96,6 +96,7 @@ private:
     std::vector<float> re = std::vector<float>(kBins), im = std::vector<float>(kBins);
     std::vector<float> dbDry = std::vector<float>(kBins, -120.0f), dbAdd = std::vector<float>(kBins, -120.0f);
     int seenSerial = 0, fitShownSerial = -1;
+    double lastAnalyse = 0.0;
     double fitShownAt = 0.0;
     juce::VBlankAttachment vblank { this, [this](double) { pull(); } };
 };

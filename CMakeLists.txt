@@ -225,7 +225,9 @@ if(UMBRA_BUILD_PLUGIN)
   set(QUAZAR_UI_SOURCES quazar/plugin/QuazarProcessor.cpp quazar/plugin/QuazarEditor.cpp shared/ChainedUpTheme.cpp)
   target_sources(Quazar PRIVATE ${QUAZAR_UI_SOURCES})
   target_include_directories(Quazar PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
-  target_compile_definitions(Quazar PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+  # QUAZAR reads MIDI notes only: no hidden MIDI CC parameters (JUCE adds ~2,000 by default, and
+  # automating many at once could grow the MIDI buffer on the audio thread)
+  target_compile_definitions(Quazar PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
   target_link_libraries(Quazar
     PRIVATE
       quazar_core

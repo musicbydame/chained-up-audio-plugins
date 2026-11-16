@@ -170,11 +170,11 @@ void QuazarAudioProcessor::prepareToPlay(double sampleRate, int) {
     held.clear();
     engine.setMidiNote(0.0f, 0.0f);
     fifo.reset();
-    // room for the fit capture, so the audio thread never allocates
+    // The fit capture (8 s, two channels) is only allocated once listen & fit is first used; if it
+    // was, keep it sized for this rate so the audio thread never allocates.
     fitState.store(0);
     capWrite.store(0);
-    const size_t cap = (size_t) (kFitSeconds * sampleRate);
-    if (capMid.size() != cap) { capMid.assign(cap, 0.0f); capSide.assign(cap, 0.0f); }
+    if (!capMid.empty()) sizeCapture(sampleRate);
 }
 
 void QuazarAudioProcessor::run(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool bypassed) {
@@ -186,19 +186,19 @@ void QuazarAudioProcessor::run(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
     engine.setParams(p);
 
     // listen & fit: keep the blocks that have something in them
-    if (fitState.load() == 1 && !capMid.empty()) {
+    if (fitState.load() == 1) { // the capture was sized by startFit / prepareToPlay before this was set
         const float* l = buffer.getReadPointer(0);
         const float* r = numCh > 1 ? buffer.getReadPointer(1) : l;
         double s = 0.0;
         for (int i = 0; i < n; ++i) s += 0.25 * (double) (l[i] + r[i]) * (l[i] + r[i]);
         if (std::sqrt(s / juce::jmax(1, n)) > 0.0018) { // about -55 dBFS
-            const int w = capWrite.load(), m = juce::jmin(n, (int) capMid.size() - w);
+            const int len = capLen.load(), w = capWrite.load(), m = juce::jmin(n, len - w);
             for (int i = 0; i < m; ++i) {
                 capMid[(size_t) (w + i)] = 0.5f * (l[i] + r[i]);
                 capSide[(size_t) (w + i)] = 0.5f * (l[i] - r[i]);
             }
             capWrite.store(w + m);
-            if (w + m >= (int) capMid.size()) fitState.store(2);
+            if (w + m >= len) fitState.store(2);
         }
     }
 
@@ -245,7 +245,14 @@ void QuazarAudioProcessor::run(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
     if (pos < n) processRange(pos, n - pos);
     if (sawNote) midiActive.store(true);
 
-    shownState = engine.state();
+    {
+        const auto st = engine.state();
+        uiHz.store(st.hz, std::memory_order_relaxed);
+        uiConfidence.store(st.confidence, std::memory_order_relaxed);
+        uiLevel.store(st.level, std::memory_order_relaxed);
+        uiVoiced.store(st.voiced, std::memory_order_relaxed);
+        uiAutoGainDb.store(st.autoGainDb, std::memory_order_relaxed);
+    }
     if (engine.latencySamples() != reportedLatency) {
         reportedLatency = engine.latencySamples();
         setLatencySamples(reportedLatency);
@@ -257,15 +264,23 @@ void QuazarAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer
 
 // ------------------------------------------------------------------------------------ listen & fit
 
+void QuazarAudioProcessor::sizeCapture(double sampleRate) {
+    const size_t cap = (size_t) (kFitSeconds * juce::jmax(8000.0, sampleRate));
+    if (capMid.size() != cap) { capMid.assign(cap, 0.0f); capSide.assign(cap, 0.0f); }
+    capLen.store((int) cap);
+}
+
 void QuazarAudioProcessor::startFit() {
-    if (capMid.empty()) return; // not prepared yet
+    if (fitState.load() != 0) return;
+    const double sr = getSampleRate() > 0.0 ? getSampleRate() : rateForUi.load();
+    sizeCapture(sr); // message thread; the audio thread only touches the capture while fitState == 1
     capWrite.store(0);
     fitState.store(1);
     startTimerHz(10);
 }
 
 float QuazarAudioProcessor::fitProgress() const {
-    return capMid.empty() ? 0.0f : juce::jlimit(0.0f, 1.0f, (float) capWrite.load() / (float) capMid.size());
+    return capLen.load() <= 0 ? 0.0f : juce::jlimit(0.0f, 1.0f, (float) capWrite.load() / (float) capLen.load());
 }
 
 void QuazarAudioProcessor::stopFit() {

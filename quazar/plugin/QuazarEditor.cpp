@@ -169,10 +169,15 @@ void QzSpectrum::pull() {
 
 void QzSpectrum::settle() {
     pull();
-    analyse();
+    analyse(false);
 }
 
-void QzSpectrum::analyse() {
+void QzSpectrum::analyse(bool realTime) {
+    // fall back at 72 dB per second of real time (it used to be 1.2 dB per analysis, which fell
+    // three times faster on a 180 Hz display than on a 60 Hz one)
+    const double now = Time::getMillisecondCounterHiRes() / 1000.0;
+    const float fall = realTime && lastAnalyse > 0.0 ? 72.0f * (float) jlimit(0.0, 0.1, now - lastAnalyse) : 1.2f;
+    lastAnalyse = now;
     float wsum = 0.0f;
     for (auto w : window) wsum += w;
     for (int k = 0; k < 2; ++k) {
@@ -183,7 +188,7 @@ void QzSpectrum::analyse() {
         for (int b = 0; b < kBins; ++b) {
             const float mag = 2.0f * std::sqrt(re[(size_t) b] * re[(size_t) b] + im[(size_t) b] * im[(size_t) b]) / wsum;
             const float v = 20.0f * std::log10(mag + 1e-9f);
-            db[(size_t) b] = v > db[(size_t) b] ? v : jmax(v, db[(size_t) b] - 1.2f); // fall back slowly
+            db[(size_t) b] = v > db[(size_t) b] ? v : jmax(v, db[(size_t) b] - fall); // fall back slowly
         }
     }
 }

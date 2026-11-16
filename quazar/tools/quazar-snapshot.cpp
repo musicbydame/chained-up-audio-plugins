@@ -6,6 +6,7 @@
 
 #include "../plugin/QuazarEditor.h"
 #include "../plugin/QuazarProcessor.h"
+#include "ChainedUpFrameProbe.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -14,10 +15,13 @@ int main(int argc, char** argv) {
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "quazar-snapshot.png"));
     int preset = -1, width = 0, height = 0;
     bool fit = false;
+    double fps = 0.0;
+    std::vector<juce::AudioBuffer<float>> recorded;
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
         if (a == "--preset" && i + 1 < argc) preset = juce::String(argv[++i]).getIntValue();
         else if (a == "--fit") fit = true;
+        else if (a == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
         else if (a == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
         else if (a == "--height" && i + 1 < argc) height = juce::String(argv[++i]).getIntValue();
         else if (a == "--list") {
@@ -62,6 +66,7 @@ int main(int argc, char** argv) {
             buf.setSample(1, i, (float) (0.32 * lp * env));
         }
         if (n > (long) fs) peakIn = std::max(peakIn, buf.getMagnitude(0, block));
+        if (fps > 0.0 && recorded.size() < 4000) recorded.push_back(buf);
         proc.processBlock(buf, midi);
         if (n > (long) fs) peakOut = std::max(peakOut, buf.getMagnitude(0, block));
         qz->settle();
@@ -81,6 +86,7 @@ int main(int argc, char** argv) {
     juce::FileOutputStream os(out);
     juce::PNGImageFormat().writeImageToStream(img, os);
     std::printf("editor %dx%d, preset \"%s\"\nwrote %s\n", ed->getWidth(), ed->getHeight(), proc.presetName().toRawUTF8(), out.getFullPathName().toRawUTF8());
+    if (fps > 0.0) cua::runLive(proc, *ed, recorded, fps, fs);
     proc.editorBeingDeleted(ed.get());
     return 0;
 }
