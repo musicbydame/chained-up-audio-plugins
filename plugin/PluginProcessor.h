@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ChainedUpPresets.h"
 #include "DynamicEq.h"
 #include "Suppressor.h"
 
@@ -49,10 +50,13 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
+    // the factory presets double as host programs
+    int getNumPrograms() override { return presets->numFactory(); }
+    int getCurrentProgram() override { return juce::jmax(0, presets->factoryIndex()); }
+    void setCurrentProgram(int index) override { presets->loadFactory(index); }
+    const juce::String getProgramName(int index) override {
+        return juce::isPositiveAndBelow(index, presets->numFactory()) ? presets->factoryPreset(index).name : juce::String();
+    }
     void changeProgramName(int, const juce::String&) override {}
 
     void getStateInformation(juce::MemoryBlock& destData) override;
@@ -62,6 +66,7 @@ public:
 
     // ---- for the editor ----
     juce::AudioProcessorValueTreeState apvts;
+    cua::PresetManager& presetManager() { return *presets; }
     umbra::TripleBuffer<umbra::AnalysisFrame>& analysis() { return suppressor.analysis(); }
     float bandDynamicGainDb(int i) const { return eq.dynamicGainDb(i); }
     double currentSampleRate() const { return sampleRateForUi.load(); }
@@ -86,6 +91,7 @@ private:
     BandRefs bandRefs[umbra::DynamicEq::kNumBands] {};
     std::atomic<float>* p[17] {};
     juce::AudioParameterBool* bypassParam = nullptr;
+    std::unique_ptr<cua::PresetManager> presets; // after apvts, so it goes first
 
     // dry path for bypass, delayed by the plug-in latency so bypass never shifts timing
     std::vector<std::vector<float>> bypassRing, bypassScratch;

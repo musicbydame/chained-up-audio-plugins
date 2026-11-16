@@ -1,4 +1,5 @@
 #include "TranzitProcessor.h"
+#include "ChainedUpState.h"
 #include "TranzitEditor.h"
 
 using namespace tranzit;
@@ -210,6 +211,7 @@ void TranzitAudioProcessor::setStateInformation(const void* data, int sizeInByte
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
         if (xml->hasTagName(apvts.state.getType())) {
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
+            cua::restoreExactParameterValues(apvts);
             CurveShape drawn;
             if (CurveShape::fromString(apvts.state.getProperty("curvePoints").toString().toStdString(), drawn)) storeCustom(drawn);
         }

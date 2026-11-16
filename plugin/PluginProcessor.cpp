@@ -1,5 +1,7 @@
 #include "PluginProcessor.h"
+#include "ChainedUpState.h"
 #include "PluginEditor.h"
+#include "UmbraPresets.h"
 
 using namespace umbra;
 
@@ -115,6 +117,9 @@ UmbraAudioProcessor::UmbraAudioProcessor()
                         get("dyn"), get("thr"), get("range"), get("att"), get("rel"), get("autorel") };
     }
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(ParamIDs::bypass));
+    // presets leave monitoring, routing and quality (latency) alone
+    presets = std::make_unique<cua::PresetManager>(apvts, umbra_presets::factory(), "UMBRA", "umbrapreset",
+                                                   juce::StringArray { ParamIDs::bypass, ParamIDs::quality, ParamIDs::sidechain, ParamIDs::delta });
 }
 
 bool UmbraAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -263,12 +268,17 @@ void UmbraAudioProcessor::processChunk(float* const* io, int numCh, const float*
 juce::AudioProcessorEditor* UmbraAudioProcessor::createEditor() { return new UmbraAudioProcessorEditor(*this); }
 
 void UmbraAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
+    presets->storeInState();
     if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, destData);
 }
 
 void UmbraAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
-        if (xml->hasTagName(apvts.state.getType())) apvts.replaceState(juce::ValueTree::fromXml(*xml));
+        if (xml->hasTagName(apvts.state.getType())) {
+            apvts.replaceState(juce::ValueTree::fromXml(*xml));
+            cua::restoreExactParameterValues(apvts);
+            presets->restoreFromState();
+        }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new UmbraAudioProcessor(); }

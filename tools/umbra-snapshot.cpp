@@ -2,6 +2,7 @@
 // processor, so the UI can be checked without a host.
 //   Usage: umbra-snapshot out.png [--neutral] [--width N]
 //   --neutral   leave every setting at its default (nothing engaged)
+//   --preset N  load factory preset N instead of the demo settings
 //   --width N   open the editor at N px wide (keeps the default height unless --height)
 //   --height N  open the editor at N px tall
 //   --bench     time 240 repaints of the spectrum display at 2x (retina) and report ms/frame
@@ -37,13 +38,14 @@ int main(int argc, char** argv) {
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "umbra-snapshot.png"));
 
     bool neutral = false, bench = false;
-    int width = 0, height = 0, live = 0;
+    int width = 0, height = 0, live = 0, preset = -1;
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
         if (a == "--neutral") neutral = true;
         else if (a == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
         else if (a == "--height" && i + 1 < argc) height = juce::String(argv[++i]).getIntValue();
         else if (a == "--bench") bench = true;
+        else if (a == "--preset" && i + 1 < argc) { preset = juce::String(argv[++i]).getIntValue(); neutral = true; }
         else if (a == "--live" && i + 1 < argc) live = juce::String(argv[++i]).getIntValue();
     }
 
@@ -57,6 +59,7 @@ int main(int argc, char** argv) {
         auto* p = proc.apvts.getParameter(id);
         p->setValueNotifyingHost(p->convertTo0to1(v));
     };
+    if (preset >= 0) proc.presetManager().loadFactory(preset);
     if (!neutral) {
         set(ParamIDs::resOn, 1);
         set(ParamIDs::band(0, "on"), 1); set(ParamIDs::band(0, "freq"), 60); set(ParamIDs::band(0, "type"), 3);
@@ -74,6 +77,7 @@ int main(int argc, char** argv) {
     const double A = std::pow(10, 16.0 / 40), w0 = 2 * juce::MathConstants<double>::pi * 3200 / fs, al = std::sin(w0) / 36;
     const double a0 = 1 + al / A, b0 = (1 + al * A) / a0, b1 = -2 * std::cos(w0) / a0, b2 = (1 - al * A) / a0, a2 = (1 - al / A) / a0;
     double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    double sumIn = 0, sumOut = 0; // level check for presets
 
     auto pump = [&](int blocks) {
         for (int b = 0; b < blocks; ++b) {
@@ -97,7 +101,9 @@ int main(int argc, char** argv) {
                 buf.setSample(0, i, v);
                 buf.setSample(1, i, v);
             }
+            for (int i = 0; i < block; ++i) sumIn += (double) buf.getSample(0, i) * buf.getSample(0, i);
             proc.processBlock(buf, midi);
+            for (int i = 0; i < block; ++i) sumOut += (double) buf.getSample(0, i) * buf.getSample(0, i);
         }
     };
 
@@ -145,7 +151,8 @@ int main(int argc, char** argv) {
             std::printf("display %dx%d @2x: %.2f ms/frame (120 Hz budget 8.33 ms)\n", disp->getWidth(), disp->getHeight(), ms);
         }
     }
-    std::printf("editor %dx%d\n", ed->getWidth(), ed->getHeight());
+    std::printf("editor %dx%d, preset \"%s\", level change %+.1f dB\n", ed->getWidth(), ed->getHeight(),
+                proc.presetManager().name().toRawUTF8(), 10.0 * std::log10((sumOut + 1e-20) / (sumIn + 1e-20)));
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();
     juce::FileOutputStream os(out);

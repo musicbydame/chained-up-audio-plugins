@@ -112,8 +112,9 @@ void Field::resized() {
 
 // ---------------------------------------------------------------------------------- panel
 
-UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p) {
+UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(p.presetManager()) {
     auto& s = proc.apvts;
+    addAndMakeVisible(presetBar);
 
     addAndMakeVisible(display);
     display.setComponentID("display");
@@ -403,8 +404,9 @@ void UmbraPanel::resized() {
     // ---- main column
     const int x0 = kSideW + kPad, x1 = W - kPad, mw = x1 - x0;
 
-    latencyPill = { x0, kPad, 232, 28 };
+    latencyPill = { x0, kPad, 220, 28 };
     latency.setBounds(latencyPill.withTrimmedLeft(28).withTrimmedRight(8));
+    presetBar.setBounds(latencyPill.getRight() + 12, kPad, presetBar.preferredWidth(), 28);
     sidechain.setBounds(x1 - 120, kPad, 120, 28);
     quality.setBounds(sidechain.getX() - 12 - 132, kPad, 132, 28);
     qualityCaption = { quality.getX() - 70, kPad, 62, 28 };

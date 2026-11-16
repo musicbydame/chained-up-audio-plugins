@@ -109,7 +109,8 @@ if(UMBRA_BUILD_PLUGIN)
     plugin/PluginProcessor.cpp
     plugin/PluginEditor.cpp
     plugin/SpectrumDisplay.cpp
-    shared/ChainedUpTheme.cpp)
+    shared/ChainedUpTheme.cpp
+    shared/ChainedUpPresets.cpp)
   target_include_directories(Umbra PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shared)
 
   target_compile_definitions(Umbra PUBLIC
@@ -134,7 +135,8 @@ if(UMBRA_BUILD_PLUGIN)
     plugin/PluginProcessor.cpp
     plugin/PluginEditor.cpp
     plugin/SpectrumDisplay.cpp
-    shared/ChainedUpTheme.cpp)
+    shared/ChainedUpTheme.cpp
+    shared/ChainedUpPresets.cpp)
   target_include_directories(UmbraSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shared)
   target_compile_definitions(UmbraSnapshot PRIVATE
     JucePlugin_Name="UMBRA"
