@@ -92,6 +92,8 @@ public:
     juce::File exportRiser(bool withHit);
     struct SampleView {
         std::vector<float> riserLo, riserHi, hitLo, hitHi;
+        std::vector<float> specDb;    // the riser's average spectrum (implozion::kSpecPoints)
+        std::vector<uint8_t> spectro; // its spectrogram (kSpecCols x kSpecPoints)
         double riserSec = 0.0, hitSec = 0.0;
         int serial = 0;
     };
@@ -101,6 +103,7 @@ public:
     // ---- display (any thread) ----
     implozion::Engine::Ui& ui() { return engine.ui; }
     implozion::Engine::Shown liveShown() const { return engine.shown(); }
+    int liveShownSerial() const { return engine.shownSerial(); }
     double riserSeconds() const;      // the riser length the settings give now
     double bpmNow() const { return bpm.load(); }
     double latencySeconds() const { return engine.latencySamples() / juce::jmax(1.0, getSampleRate()); }

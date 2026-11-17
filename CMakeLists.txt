@@ -281,6 +281,7 @@ if(UMBRA_BUILD_PLUGIN)
     PRIVATE
       fuzion_core
       juce::juce_audio_utils
+    juce::juce_dsp
     PUBLIC
       juce::juce_recommended_config_flags
       juce::juce_recommended_lto_flags
@@ -293,6 +294,7 @@ if(UMBRA_BUILD_PLUGIN)
   target_link_libraries(FuzionSnapshot PRIVATE
     fuzion_core
     juce::juce_audio_utils
+    juce::juce_dsp
     juce::juce_recommended_config_flags)
   # ---------------------------------------------------------------- ECLIPZE plug-in
   juce_add_plugin(Eclipze
@@ -319,6 +321,7 @@ if(UMBRA_BUILD_PLUGIN)
     PRIVATE
       eclipze_core
       juce::juce_audio_utils
+    juce::juce_dsp
     PUBLIC
       juce::juce_recommended_config_flags
       juce::juce_recommended_lto_flags
@@ -331,6 +334,7 @@ if(UMBRA_BUILD_PLUGIN)
   target_link_libraries(EclipzeSnapshot PRIVATE
     eclipze_core
     juce::juce_audio_utils
+    juce::juce_dsp
     juce::juce_recommended_config_flags)
   # ---------------------------------------------------------------- QUAZAR plug-in
   juce_add_plugin(Quazar

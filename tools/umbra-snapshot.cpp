@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "umbra-snapshot.png"));
 
-    bool neutral = false, bench = false;
+    bool neutral = false, bench = false, openMenu = false;
     int width = 0, height = 0, live = 0, preset = -1;
     double fps = 0.0;
     juce::String switchTo;
@@ -50,6 +50,7 @@ int main(int argc, char** argv) {
         else if (a == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
         else if (a == "--height" && i + 1 < argc) height = juce::String(argv[++i]).getIntValue();
         else if (a == "--bench") bench = true;
+        else if (a == "--menu") openMenu = true; // open the finish side menu before the capture
         else if (a == "--switch" && i + 1 < argc) switchTo = juce::String(argv[++i]).toLowerCase();
         else if (a == "--preset" && i + 1 < argc) { preset = juce::String(argv[++i]).getIntValue(); neutral = true; }
         else if (a == "--live" && i + 1 < argc) live = juce::String(argv[++i]).getIntValue();
@@ -122,6 +123,15 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 12; ++i) {           // let the display timers pick up and smooth a few frames
         pump(8);
         juce::MessageManager::getInstance()->runDispatchLoopUntil(40);
+    }
+    if (openMenu) {
+        std::function<cua::FinishPicker*(juce::Component&)> find = [&](juce::Component& c) -> cua::FinishPicker* {
+            if (auto* fp = dynamic_cast<cua::FinishPicker*>(&c)) return fp;
+            for (auto* ch : c.getChildren()) if (auto* fp = find(*ch)) return fp;
+            return nullptr;
+        };
+        if (auto* fp = find(*ed)) fp->showMenu();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(300); // let the panel finish sliding in
     }
     if (live > 0) {
         std::printf("live: before window %.1f MB\n", footprintMb());
