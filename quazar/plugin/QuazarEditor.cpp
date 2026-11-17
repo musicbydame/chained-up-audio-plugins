@@ -1,4 +1,5 @@
 #include "QuazarEditor.h"
+#include "ChainedUpWindow.h"
 #include "DameLogo.h"
 
 using namespace juce;
@@ -94,10 +95,9 @@ void EngineCard::setHeaderTabs(std::unique_ptr<QzTabs> t, int width) {
 void EngineCard::paint(Graphics& g) {
     const auto r = getLocalBounds().toFloat().reduced(0.5f);
     const bool on = apvts.getRawParameterValue(onId)->load() > 0.5f;
-    g.setColour(Cua::bg);
-    g.fillRoundedRectangle(r, 12.0f);
+    Cua::paintCard(g, r);
     g.setColour(on ? Cua::purple.withAlpha(0.35f) : Cua::line);
-    g.drawRoundedRectangle(r, 12.0f, 1.0f);
+    g.drawRect(r, 1.0f);
 }
 
 void EngineCard::resized() {
@@ -223,7 +223,7 @@ Path QzSpectrum::curve(const std::vector<float>& db, bool closed) const {
 void QzSpectrum::paint(Graphics& g) {
     const auto a = plot();
     g.setColour(Cua::bg);
-    g.fillRoundedRectangle(getLocalBounds().toFloat(), 12.0f);
+    g.fillRoundedRectangle(getLocalBounds().toFloat(), Cua::kR);
 
     // grid
     g.setFont(ChainedUpLookAndFeel::font(10.5f));
@@ -308,19 +308,19 @@ void QzSpectrum::paint(Graphics& g) {
     // the pitch readout
     auto box = Rectangle<float>(a.getRight() - 162, a.getY() + 36, 150, 64); // top right: the low end stays clear
     g.setColour(Cua::bg.withAlpha(0.85f));
-    g.fillRoundedRectangle(box, 10.0f);
+    g.fillRoundedRectangle(box, Cua::kR);
     g.setColour(Cua::line);
-    g.drawRoundedRectangle(box, 10.0f, 1.0f);
+    g.drawRoundedRectangle(box, Cua::kR, 1.0f);
     auto in = box.reduced(12, 6);
     const bool midi = roundToInt(val(QzIds::mode)) == 1;
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText(midi ? "pitch from MIDI" : "tracked pitch", in.removeFromTop(16), Justification::centredLeft);
+    g.drawText(String(midi ? "pitch from MIDI" : "tracked pitch").toUpperCase(), in.removeFromTop(16), Justification::centredLeft);
     if (f0 > 0.0f) {
         int oct; float cents;
         quazar::noteName(f0, oct, cents);
         g.setColour(voiced ? Cua::ink : Cua::faint);
-        g.setFont(ChainedUpLookAndFeel::font(24.0f, true));
+        g.setFont(Cua::display(31.0f));
         auto row = in.removeFromTop(28);
         g.drawText(noteText(f0), row, Justification::centredLeft);
         g.setFont(ChainedUpLookAndFeel::font(11.5f));
@@ -345,7 +345,7 @@ void QzSpectrum::paint(Graphics& g) {
         g.setColour(k == 0 ? QzColours::dry.darker(0.25f) : QzColours::added);
         g.fillRoundedRectangle(legend.getX(), legend.getCentreY() - 2, 14, 4, 2);
         g.setColour(Cua::dim);
-        g.drawText(k == 0 ? "input" : "added", legend.withTrimmedLeft(20), Justification::centredLeft);
+        g.drawText(String(k == 0 ? "input" : "added").toUpperCase(), legend.withTrimmedLeft(20), Justification::centredLeft);
         legend.removeFromLeft(80);
     }
 }
@@ -364,9 +364,9 @@ void QzSpectrum::paintFit(Graphics& g, Rectangle<float> below) {
     auto card = Rectangle<float>(below.getRight() - 300, below.getBottom() + 10, 300, 18.0f + 16.0f * (float) lines);
     DropShadow(Cua::purpleLo.withAlpha(0.18f), 14, { 0, 4 }).drawForRectangle(g, card.toNearestInt());
     g.setColour(Cua::bg);
-    g.fillRoundedRectangle(card, 10.0f);
+    g.fillRoundedRectangle(card, Cua::kR);
     g.setColour(fit.ok ? Cua::purple.withAlpha(0.5f) : Cua::warn);
-    g.drawRoundedRectangle(card, 10.0f, 1.2f);
+    g.drawRoundedRectangle(card, Cua::kR, 1.2f);
     auto in = card.reduced(14, 10);
     g.setColour(Cua::ink);
     g.setFont(ChainedUpLookAndFeel::font(13.5f, true));
@@ -374,7 +374,7 @@ void QzSpectrum::paintFit(Graphics& g, Rectangle<float> below) {
     auto section = [&](const char* title, const std::vector<std::string>& items, Colour c) {
         g.setColour(Cua::dim);
         g.setFont(ChainedUpLookAndFeel::caption());
-        g.drawText(title, in.removeFromTop(16), Justification::centredLeft);
+        g.drawText(String(title).toUpperCase(), in.removeFromTop(16), Justification::centredLeft);
         g.setFont(ChainedUpLookAndFeel::font(12.0f));
         g.setColour(c);
         for (const auto& s : items) g.drawFittedText(String(s), in.removeFromTop(16).withTrimmedLeft(6).toNearestInt(), Justification::centredLeft, 1, 0.8f);
@@ -506,6 +506,7 @@ QuazarPanel::QuazarPanel(QuazarAudioProcessor& p)
       autoGain("auto gain", p.apvts, QzIds::autoGain, "Keeps the output as loud as the input, so you hear the change and not just more level"),
       mix("mix", p.apvts, QzIds::mix, "Blend with the dry signal", 40),
       output("out", p.apvts, QzIds::output, "Output gain", 40) {
+    addAndMakeVisible(finishPicker);
     setLookAndFeel(&lnf);
 
     sub.setHeaderTabs(std::make_unique<QzTabs>(p.apvts, QzIds::subOct, StringArray { "0", "-1", "-2" }, "Octaves below the note"), 84);
@@ -573,38 +574,24 @@ void QuazarPanel::timerCallback() {
 void QuazarPanel::caption(Graphics& g, const String& text, int x, int y) const {
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText(text, x, y, 200, 16, Justification::centredLeft);
+    g.drawText(String(text).toUpperCase(), x, y, 200, 16, Justification::centredLeft);
 }
 
 void QuazarPanel::paint(Graphics& g) {
-    g.fillAll(Cua::bg);
-    g.setColour(Cua::side);
-    g.fillRect(0, 0, 250, getHeight());
-    g.setColour(Cua::line);
-    g.drawVerticalLine(250, 0.0f, (float) getHeight());
-
-    static const Path logo = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
-    const float lh = 38.0f, lw = lh * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
-    const auto lr = Rectangle<float>(22, 18, lw, lh);
-    g.setColour(Cua::ink);
-    g.fillPath(logo, logo.getTransformToScaleToFit(lr, true));
-    g.setFont(ChainedUpLookAndFeel::font(23.0f, true).withExtraKerningFactor(0.06f));
-    g.drawText("QUAZAR", Rectangle<float>(lr.getRight() + 12, 16, 160, 26), Justification::centredLeft);
-    g.setFont(ChainedUpLookAndFeel::font(12.0f));
-    g.setColour(Cua::dim);
-    g.drawText("pitch-tracking bass enhancer", Rectangle<float>(lr.getRight() + 12, 40, 180, 16), Justification::centredLeft);
+    Cua::paintChassis(g, getLocalBounds(), 250);
+    Cua::paintBrand(g, "QUAZAR", "pitch-tracking bass enhancer", 20.0f, 250);
 
     // right column
     const int rx = getWidth() - 16 - 212;
     g.setColour(Cua::side);
-    g.fillRoundedRectangle(Rectangle<float>((float) rx - 8, 60, 228, (float) getHeight() - 60 - 16), 12.0f);
+    g.fillRoundedRectangle(Rectangle<float>((float) rx - 8, 60, 228, (float) getHeight() - 60 - 16), Cua::kR);
     caption(g, "saturation", rx, 68);
     caption(g, "tone", rx, 242);
     caption(g, "output filters", rx, 364);
     caption(g, "tracking", rx, 452);
 
     g.setColour(Cua::line);
-    g.drawRoundedRectangle(spectrum.getBounds().toFloat().expanded(1.0f), 12.0f, 1.0f);
+    g.drawRoundedRectangle(spectrum.getBounds().toFloat().expanded(1.0f), Cua::kR, 1.0f);
 
     if (proc.apvts.getRawParameterValue(QzIds::mode)->load() > 0.5f && !proc.midiActive.load()) {
         g.setColour(Cua::warn);
@@ -614,6 +601,7 @@ void QuazarPanel::paint(Graphics& g) {
 }
 
 void QuazarPanel::resized() {
+    finishPicker.setBounds(cua::FinishPicker::boundsFor(250));
     const int W = getWidth(), H = getHeight();
     // engines (the sidebar keeps its design size)
     int y = 72;
@@ -653,7 +641,7 @@ void QuazarPanel::resized() {
 
 namespace {
 const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
-constexpr int kMinW = 800, kMinH = 512;
+constexpr int kMinW = 800; // the height follows the design proportions
 } // namespace
 
 // Same resizing rules as the other Chained Up Audio plug-ins.
@@ -661,9 +649,8 @@ QuazarEditor::QuazarEditor(QuazarAudioProcessor& p) : AudioProcessorEditor(p), p
     addAndMakeVisible(panel);
     int w = QuazarPanel::kWidth, h = QuazarPanel::kHeight;
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
-    if (savedW >= kMinW && savedH >= kMinH) { w = savedW; h = savedH; }
-    setResizable(true, true);
-    setResizeLimits(kMinW, kMinH, 5120, 3200);
+    if (savedW >= kMinW && savedH > 0) { w = savedW; h = cua::heightFor(savedW, QuazarPanel::kWidth, QuazarPanel::kHeight); }
+    cua::lockAspect(*this, QuazarPanel::kWidth, QuazarPanel::kHeight, kMinW);
     setSize(w, h);
     constructed = true;
 }

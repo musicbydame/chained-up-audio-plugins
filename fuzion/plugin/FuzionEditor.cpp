@@ -1,4 +1,5 @@
 #include "FuzionEditor.h"
+#include "ChainedUpWindow.h"
 #include "DameLogo.h"
 
 using namespace juce;
@@ -83,13 +84,8 @@ void FzCard::addKnob(std::unique_ptr<FzKnob> k) { addAndMakeVisible(*k); knobs.a
 
 void FzCard::paint(Graphics& g) {
     const auto r = getLocalBounds().toFloat().reduced(0.5f);
-    g.setColour(Cua::bg);
-    g.fillRoundedRectangle(r, 12.0f);
-    g.setColour(Cua::line);
-    g.drawRoundedRectangle(r, 12.0f, 1.0f);
-    g.setColour(Cua::ink);
-    g.setFont(ChainedUpLookAndFeel::font(13.0f, true).withExtraKerningFactor(0.08f));
-    g.drawText(title, 14, 8, 140, 24, Justification::centredLeft);
+    Cua::paintCard(g, r);
+    Cua::paintHeading(g, title, Rectangle<float>(14, 8, 140, 24));
 }
 
 void FzCard::resized() {
@@ -149,7 +145,7 @@ void AlignCard::paint(Graphics& g) {
     const bool on = proc.layersMode();
     g.setFont(ChainedUpLookAndFeel::caption());
     g.setColour(Cua::dim);
-    g.drawText("phase at crossover", r.removeFromTop(16), Justification::centredLeft);
+    g.drawText("PHASE AT CROSSOVER", r.removeFromTop(16), Justification::centredLeft);
     if (!on) {
         g.setColour(Cua::faint);
         g.setFont(ChainedUpLookAndFeel::font(11.5f));
@@ -231,7 +227,7 @@ void FzScope::tick(double now) {
 
 void FzScope::paint(Graphics& g) {
     g.setColour(Cua::bg);
-    g.fillRoundedRectangle(getLocalBounds().toFloat(), 12.0f);
+    g.fillRoundedRectangle(getLocalBounds().toFloat(), Cua::kR);
     const auto a = plot();
     auto waves = a.withHeight(a.getHeight() * 0.66f);
     auto gains = a.withTrimmedTop(waves.getHeight() + 14.0f);
@@ -243,7 +239,7 @@ void FzScope::paint(Graphics& g) {
         g.setColour(c);
         g.fillRoundedRectangle(legend.getX(), legend.getCentreY() - 2, 14, 4, 2);
         g.setColour(Cua::dim);
-        g.drawText(text, legend.withTrimmedLeft(20), Justification::centredLeft);
+        g.drawText(String(text).toUpperCase(), legend.withTrimmedLeft(20), Justification::centredLeft);
         legend.removeFromLeft(w);
     };
     item("sub", FzColours::sub, 58);
@@ -318,7 +314,7 @@ void FzScope::paintGains(Graphics& g, Rectangle<float> lane) {
     auto yOf = [&](float db) { return lane.getY() + lane.getHeight() * jlimit(0.0f, 1.0f, -db / kRange); };
 
     g.setColour(Cua::side);
-    g.fillRoundedRectangle(lane, 6.0f);
+    g.fillRoundedRectangle(lane, Cua::kR);
     g.setFont(ChainedUpLookAndFeel::font(10.0f));
     for (float db : { 0.0f, -6.0f, -12.0f, -18.0f }) {
         g.setColour(db == 0.0f ? Cua::gridMaj : Cua::grid);
@@ -326,7 +322,7 @@ void FzScope::paintGains(Graphics& g, Rectangle<float> lane) {
     }
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText("gain change", lane.withTrimmedLeft(36).withHeight(16), Justification::centredLeft);
+    g.drawText("GAIN CHANGE", lane.withTrimmedLeft(36).withHeight(16), Justification::centredLeft);
 
     auto line = [&](auto get, Colour c, float thick, bool fill) {
         Path p;
@@ -366,9 +362,9 @@ void FzScope::paintGains(Graphics& g, Rectangle<float> lane) {
     const auto& m = proc.meters();
     auto box = Rectangle<float>(lane.getRight() - 132, lane.getY() + 8, 124, 62);
     g.setColour(Cua::bg.withAlpha(0.92f));
-    g.fillRoundedRectangle(box, 8.0f);
+    g.fillRoundedRectangle(box, Cua::kR);
     g.setColour(Cua::line);
-    g.drawRoundedRectangle(box, 8.0f, 1.0f);
+    g.drawRoundedRectangle(box, Cua::kR, 1.0f);
     box = box.reduced(10, 8);
     g.setFont(ChainedUpLookAndFeel::font(11.0f, true));
     auto row = [&](const String& name, float v, Colour c) {
@@ -388,17 +384,17 @@ void FzScope::paintGains(Graphics& g, Rectangle<float> lane) {
 void FzScope::paintCohesion(Graphics& g, Rectangle<float> box) {
     DropShadow(Cua::purpleLo.withAlpha(0.10f), 12, { 0, 3 }).drawForRectangle(g, box.toNearestInt());
     g.setColour(Cua::bg.withAlpha(0.94f));
-    g.fillRoundedRectangle(box, 10.0f);
+    g.fillRoundedRectangle(box, Cua::kR);
     g.setColour(Cua::line);
-    g.drawRoundedRectangle(box, 10.0f, 1.0f);
+    g.drawRoundedRectangle(box, Cua::kR, 1.0f);
     auto in = box.reduced(12, 8);
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText("cohesion", in.removeFromTop(16), Justification::centredLeft);
+    g.drawText("COHESION", in.removeFromTop(16), Justification::centredLeft);
     auto pct = [](float v) { return v < 0.0f ? String("--") : String(roundToInt(jmax(0.0f, v) * 100.0f)) + " %"; };
     auto big = in.removeFromTop(30);
     g.setColour(cohOut < 0.0f ? Cua::faint : Cua::ink);
-    g.setFont(ChainedUpLookAndFeel::font(26.0f, true));
+    g.setFont(Cua::display(34.0f));
     g.drawText(pct(cohOut), big, Justification::centredLeft);
     g.setFont(ChainedUpLookAndFeel::font(11.0f));
     g.setColour(Cua::dim);
@@ -441,6 +437,7 @@ FuzionPanel::FuzionPanel(FuzionAudioProcessor& p)
       listen(p.apvts, FzIds::listen, { "both", "sub", "top" }, "Listen to the sub band or the top band alone, after FUZION's processing"),
       mix("mix", p.apvts, FzIds::mix, "Blend with the dry signal", 40),
       output("out", p.apvts, FzIds::output, "Output gain", 40) {
+    addAndMakeVisible(finishPicker);
     setLookAndFeel(&lnf);
 
     compress.addKnob(std::make_unique<FzKnob>("threshold", p.apvts, FzIds::thresh, "Where compression starts. Both bands use the same threshold"));
@@ -501,34 +498,20 @@ void FuzionPanel::timerCallback() {
 }
 
 void FuzionPanel::paint(Graphics& g) {
-    g.fillAll(Cua::bg);
-    g.setColour(Cua::side);
-    g.fillRect(0, 0, 250, getHeight());
-    g.setColour(Cua::line);
-    g.drawVerticalLine(250, 0.0f, (float) getHeight());
-
-    static const Path logo = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
-    const float lh = 38.0f, lw = lh * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
-    const auto lr = Rectangle<float>(22, 18, lw, lh);
-    g.setColour(Cua::ink);
-    g.fillPath(logo, logo.getTransformToScaleToFit(lr, true));
-    g.setFont(ChainedUpLookAndFeel::font(23.0f, true).withExtraKerningFactor(0.06f));
-    g.drawText("FUZION", Rectangle<float>(lr.getRight() + 12, 16, 160, 26), Justification::centredLeft);
-    g.setFont(ChainedUpLookAndFeel::font(12.0f));
-    g.setColour(Cua::dim);
-    g.drawText("sub + top bass glue", Rectangle<float>(lr.getRight() + 12, 40, 180, 16), Justification::centredLeft);
+    Cua::paintChassis(g, getLocalBounds(), 250);
+    Cua::paintBrand(g, "FUZION", "sub + top bass glue", 20.0f, 250);
 
     // right column
     const int rx = getWidth() - 16 - 212;
     g.setColour(Cua::side);
-    g.fillRoundedRectangle(Rectangle<float>((float) rx - 8, 60, 228, (float) getHeight() - 60 - 16), 12.0f);
+    g.fillRoundedRectangle(Rectangle<float>((float) rx - 8, 60, 228, (float) getHeight() - 60 - 16), Cua::kR);
 
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText("listen", rx + 4, 548, 200, 16, Justification::centredLeft);
+    g.drawText("LISTEN", rx + 4, 548, 200, 16, Justification::centredLeft);
 
     g.setColour(Cua::line);
-    g.drawRoundedRectangle(scope.getBounds().toFloat().expanded(1.0f), 12.0f, 1.0f);
+    g.drawRoundedRectangle(scope.getBounds().toFloat().expanded(1.0f), Cua::kR, 1.0f);
 
     if (proc.layersMode() && !proc.meters().sidechainSignal.load()) {
         g.setColour(Cua::warn);
@@ -540,6 +523,7 @@ void FuzionPanel::paint(Graphics& g) {
 }
 
 void FuzionPanel::resized() {
+    finishPicker.setBounds(cua::FinishPicker::boundsFor(250));
     const int W = getWidth(), H = getHeight();
     // sidebar (keeps its design size)
     compress.setBounds(14, 72, 222, 226);
@@ -570,7 +554,7 @@ void FuzionPanel::resized() {
 
 namespace {
 const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
-constexpr int kMinW = 800, kMinH = 512;
+constexpr int kMinW = 800; // the height follows the design proportions
 } // namespace
 
 // Same resizing rules as the other Chained Up Audio plug-ins.
@@ -578,9 +562,8 @@ FuzionEditor::FuzionEditor(FuzionAudioProcessor& p) : AudioProcessorEditor(p), p
     addAndMakeVisible(panel);
     int w = FuzionPanel::kWidth, h = FuzionPanel::kHeight;
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
-    if (savedW >= kMinW && savedH >= kMinH) { w = savedW; h = savedH; }
-    setResizable(true, true);
-    setResizeLimits(kMinW, kMinH, 5120, 3200);
+    if (savedW >= kMinW && savedH > 0) { w = savedW; h = cua::heightFor(savedW, FuzionPanel::kWidth, FuzionPanel::kHeight); }
+    cua::lockAspect(*this, FuzionPanel::kWidth, FuzionPanel::kHeight, kMinW);
     setSize(w, h);
     constructed = true;
 }

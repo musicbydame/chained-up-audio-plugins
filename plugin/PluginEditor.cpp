@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "DameLogo.h"
+#include "ChainedUpWindow.h"
 
 using namespace juce;
 
@@ -194,6 +195,7 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(
         if (proc.readBand(b).on) { first = b; break; }
     selectBand(first);
 
+    addAndMakeVisible(finishPicker);
     setLookAndFeel(&lnf); // after the children exist, so they all pick it up
     setSize(kWidth, kHeight);
     tick();
@@ -281,34 +283,16 @@ void UmbraPanel::tick() {
 }
 
 void UmbraPanel::paint(Graphics& g) {
-    g.fillAll(Palette::face);
+    Cua::paintChassis(g, getLocalBounds(), kSideW);
+    Cua::paintBrand(g, "UMBRA", "resonance suppressor + EQ", 20.0f, kSideW);
 
-    // ---- sidebar
-    g.setColour(Cua::side);
-    g.fillRect(0, 0, kSideW, getHeight());
-    g.setColour(Cua::line);
-    g.drawVerticalLine(kSideW, 0.0f, (float) getHeight());
-
-    static const Path dameLogo = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
-    const float lh = 38.0f, lw = lh * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
-    const auto logo = Rectangle<float>(22, 22, lw, lh);
-    g.setColour(Palette::ink);
-    g.fillPath(dameLogo, dameLogo.getTransformToScaleToFit(logo, true));
-    g.setFont(UmbraLookAndFeel::font(23.0f, true).withExtraKerningFactor(0.06f));
-    g.drawText("UMBRA", Rectangle<float>(logo.getRight() + 12, 20, 170, 26), Justification::centredLeft);
-    g.setFont(UmbraLookAndFeel::font(12.0f));
-    g.setColour(Palette::dim);
-    g.drawText("resonance suppressor + EQ", Rectangle<float>(logo.getRight() + 12, 44, 180, 16), Justification::centredLeft);
-
-    g.setColour(Palette::ink);
-    g.setFont(UmbraLookAndFeel::font(15.0f, true));
-    g.drawText("resonance", Rectangle<int>(22, 92, 140, 28), Justification::centredLeft);
+    Cua::paintHeading(g, "resonance", Rectangle<float>(22, 92, 140, 28), Justification::centredLeft, 24.0f);
 
     // max cut meter
     {
         const auto chip = cutChip.toFloat();
         g.setColour(Cua::well);
-        g.fillRoundedRectangle(chip, chip.getHeight() * 0.5f);
+        g.fillRoundedRectangle(chip, Cua::kR);
         g.setFont(UmbraLookAndFeel::font(12.0f));
         g.setColour(Palette::dim);
         g.drawText("max cut", chip.withWidth(70).withTrimmedLeft(12), Justification::centredLeft);
@@ -325,26 +309,26 @@ void UmbraPanel::paint(Graphics& g) {
         g.drawText(dbText(-std::abs(cutShown)), chip.withTrimmedLeft(chip.getWidth() - 66).withTrimmedRight(10), Justification::centredRight);
     }
 
-    g.setColour(Palette::faint);
-    g.setFont(UmbraLookAndFeel::font(11.0f));
-    g.drawText("Chained Up Audio", Rectangle<int>(0, getHeight() - 30, kSideW, 16), Justification::centred);
+    g.setColour(Palette::dim);
+    g.setFont(Cua::display(15.0f));
+    g.drawText("CHAINED UP AUDIO", Rectangle<int>(0, getHeight() - 32, kSideW, 18), Justification::centred);
 
     // ---- top bar: latency pill
     {
         const auto pill = latencyPill.toFloat();
         g.setColour(Cua::well);
-        g.fillRoundedRectangle(pill, pill.getHeight() * 0.5f);
+        g.fillRoundedRectangle(pill, Cua::kR);
         g.setColour(Cua::purple);
         g.fillEllipse(Rectangle<float>(0, 0, 8, 8).withCentre({ pill.getX() + 16, pill.getCentreY() }));
         g.setColour(Palette::dim);
         g.setFont(UmbraLookAndFeel::caption());
-        g.drawText("quality", qualityCaption, Justification::centredRight);
+        g.drawText("QUALITY", qualityCaption, Justification::centredRight);
     }
 
     // ---- cards
     g.setColour(Cua::line);
-    g.drawRoundedRectangle(displayCard.toFloat().reduced(0.5f), 12.0f, 1.0f);
-    g.drawRoundedRectangle(bandCard.toFloat().reduced(0.5f), 12.0f, 1.0f);
+    g.drawRoundedRectangle(displayCard.toFloat().reduced(0.5f), Cua::kR, 1.0f);
+    g.drawRoundedRectangle(bandCard.toFloat().reduced(0.5f), Cua::kR, 1.0f);
     g.setColour(Palette::divider);
     g.fillRect(dynDivider);
 
@@ -357,15 +341,15 @@ void UmbraPanel::paint(Graphics& g) {
         auto r = liveCell;
         g.setColour(Palette::dim.withMultipliedAlpha(a));
         g.setFont(UmbraLookAndFeel::caption());
-        g.drawText("live gain", r.removeFromTop(kCaptionH), Justification::centred);
+        g.drawText("LIVE GAIN", r.removeFromTop(kCaptionH), Justification::centred);
         auto pill = r.removeFromBottom(22).withSizeKeepingCentre(72, 22).toFloat();
         r.removeFromBottom(6);
         const auto well = r.toFloat().withSizeKeepingCentre(52, jmin(60.0f, (float) r.getHeight() - 4.0f));
         g.setColour(Cua::well);
-        g.fillRoundedRectangle(well, 12.0f);
+        g.fillRoundedRectangle(well, Cua::kR);
         const auto meter = well.withSizeKeepingCentre(8, well.getHeight() - 14.0f);
         g.setColour(Cua::track.darker(0.03f));
-        g.fillRoundedRectangle(meter, 4.0f);
+        g.fillRoundedRectangle(meter, Cua::kR);
         g.setColour(Palette::faint);
         g.fillRect(meter.withHeight(1.0f).withY(meter.getCentreY()));
         const float h = jlimit(0.0f, 1.0f, std::abs(liveGainShown) / 18.0f) * meter.getHeight() * 0.5f;
@@ -375,7 +359,7 @@ void UmbraPanel::paint(Graphics& g) {
                                                       : meter.withTop(meter.getCentreY()).withHeight(h), 3.0f);
         }
         g.setColour(Cua::bg.overlaidWith(col.withAlpha(active ? 0.12f : 0.05f)));
-        g.fillRoundedRectangle(pill, pill.getHeight() * 0.5f);
+        g.fillRoundedRectangle(pill, Cua::kR);
         g.setColour(Palette::ink.withMultipliedAlpha(a));
         g.setFont(UmbraLookAndFeel::font(13.0f, true));
         g.drawText(dbText(active ? liveGainShown : 0.0f), pill, Justification::centred);
@@ -383,6 +367,7 @@ void UmbraPanel::paint(Graphics& g) {
 }
 
 void UmbraPanel::resized() {
+    finishPicker.setBounds(cua::FinishPicker::boundsFor(kSideW));
     const int W = getWidth(), H = getHeight();
 
     // ---- sidebar
@@ -457,7 +442,7 @@ void UmbraPanel::resized() {
 
 namespace {
 const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
-constexpr int kMinW = 960, kMinH = 640;
+constexpr int kMinW = 960; // the height follows the design proportions
 
 // First open: a comfortable size for the screen it is on (about 93% of its height),
 // never smaller than the design size if that fits.
@@ -470,7 +455,8 @@ Rectangle<int> defaultEditorSize() {
     if (w > area.getWidth() * 0.94) { w = roundToInt(area.getWidth() * 0.94); h = roundToInt(w / aspect); }
     if (w < UmbraPanel::kWidth && UmbraPanel::kWidth <= area.getWidth() && UmbraPanel::kHeight <= area.getHeight())
         { w = UmbraPanel::kWidth; h = UmbraPanel::kHeight; }
-    return { jmax(kMinW, w), jmax(kMinH, h) };
+    w = jmax(kMinW, w);
+    return { w, cua::heightFor(w, UmbraPanel::kWidth, UmbraPanel::kHeight) };
 }
 } // namespace
 
@@ -480,9 +466,8 @@ UmbraAudioProcessorEditor::UmbraAudioProcessorEditor(UmbraAudioProcessor& p) : A
     // Read it before setResizeLimits: that call resizes the empty editor, which would overwrite it.
     auto size = defaultEditorSize();
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
-    if (savedW >= kMinW && savedH >= kMinH) size = { savedW, savedH };
-    setResizable(true, true);
-    setResizeLimits(kMinW, kMinH, 5120, 3200); // any shape: the layout adapts, the scale stays uniform
+    if (savedW >= kMinW && savedH > 0) size = { savedW, cua::heightFor(savedW, UmbraPanel::kWidth, UmbraPanel::kHeight) };
+    cua::lockAspect(*this, UmbraPanel::kWidth, UmbraPanel::kHeight, kMinW); // any size, always the design proportions
     setSize(size.getWidth(), size.getHeight());
     constructed = true;
 }

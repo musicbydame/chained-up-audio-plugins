@@ -68,6 +68,7 @@ private:
 
     UmbraAudioProcessor& proc;
     UmbraLookAndFeel lnf;
+    cua::FinishPicker finishPicker;
     juce::TooltipWindow tooltips { this, 600 };
     SpectrumDisplay display;
     cua::PresetBar presetBar;

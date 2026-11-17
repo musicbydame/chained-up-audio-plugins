@@ -1,0 +1,302 @@
+#include "ImplozionEngine.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+namespace implozion {
+
+namespace {
+double coefMs(double fs, double ms) { return std::exp(-1.0 / (fs * ms * 0.001)); }
+} // namespace
+
+void overview(const float* const* x, int numCh, int len, int columns, std::vector<float>& lo, std::vector<float>& hi) {
+    columns = std::max(1, columns);
+    lo.assign((size_t) columns, 0.0f);
+    hi.assign((size_t) columns, 0.0f);
+    if (len <= 0) return;
+    for (int c = 0; c < columns; ++c) {
+        const int a = (int) ((int64_t) len * c / columns), b = std::max(a + 1, (int) ((int64_t) len * (c + 1) / columns));
+        float l = 0, h = 0;
+        for (int i = a; i < std::min(b, len); ++i) {
+            const float v = numCh > 1 ? 0.5f * (x[0][i] + x[1][i]) : x[0][i];
+            l = std::min(l, v);
+            h = std::max(h, v);
+        }
+        lo[(size_t) c] = l;
+        hi[(size_t) c] = h;
+    }
+}
+
+Engine::~Engine() { stopWorker(); }
+
+void Engine::stopWorker() {
+    running.store(false);
+    if (thread.joinable()) thread.join();
+    // nothing else runs now: free whatever is still in flight
+    Result r;
+    while (results.pop(r)) delete r.riser;
+    Riser* d;
+    while (done.pop(d)) delete d;
+    for (auto& v : voices) {
+        delete v.riser;
+        v = {};
+    }
+}
+
+void Engine::prepare(double sampleRate, int numChannels) {
+    stopWorker();
+    fs = sampleRate > 0 ? sampleRate : 48000.0;
+    channels = std::clamp(numChannels, 1, 2);
+    ringLen = (int64_t) ((kMaxRiserCap + kSourceMax + kMargin) * fs) + 16384;
+    for (auto& r : ring) r.assign((size_t) ringLen, 0.0f);
+    const int jobCap = (int) ((kSourceMax + kPreroll) * fs) + 64;
+    for (auto& j : jobs)
+        for (auto& c : j.ch) c.assign((size_t) jobCap, 0.0f);
+    int idx;
+    while (readyJobs.pop(idx)) {}
+    while (freeJobs.pop(idx)) {}
+    for (int i = 0; i < kJobs; ++i) freeJobs.push(i);
+    fastA = coefMs(fs, 0.3); fastR = coefMs(fs, 15.0);
+    slowA = coefMs(fs, 40.0); slowR = coefMs(fs, 250.0);
+    setMaxRiser(maxRiser);
+    reset();
+    renderFs.store(fs);
+    running.store(true);
+    thread = std::thread([this] { worker(); });
+}
+
+void Engine::reset() {
+    for (auto& r : ring) std::fill(r.begin(), r.end(), 0.0f);
+    pos = 0;
+    fastEnv = slowEnv = 0.0;
+    armed = true;
+    lastTrigger = INT64_MIN / 2;
+    for (auto& p : pending) p = {};
+    for (auto& v : voices) finish(v);
+    gainOut = std::pow(10.0, live.outputDb / 20.0);
+    dryGain = live.dry ? 1.0 : 0.0;
+    riserGain = live.risers ? 1.0 : 0.0;
+}
+
+void Engine::setMaxRiser(double seconds) {
+    maxRiser = std::clamp(seconds, 0.25, kMaxRiserCap);
+    latency = (int) ((maxRiser + kSourceMax + kMargin) * fs);
+}
+
+void Engine::finish(Voice& v) {
+    if (v.riser != nullptr && !done.push(v.riser)) delete v.riser; // (can't happen: done is larger than the voice count)
+    v = {};
+}
+
+void Engine::trigger(int64_t at) {
+    Pending* slot = nullptr;
+    for (auto& p : pending)
+        if (!p.used) { slot = &p; break; }
+    if (slot == nullptr) { ui.dropped.fetch_add(1, std::memory_order_relaxed); return; }
+    lastTrigger = at;
+    int64_t onset = at;
+    if (!live.midiTrigger) {
+        // the detector fires a little after the attack starts: walk back to where it began
+        const double thr = std::pow(10.0, live.thresholdDb / 20.0) * 0.5;
+        const int64_t back = std::min<int64_t>(at, (int64_t) (0.005 * fs));
+        for (int64_t k = at - back; k <= at; ++k) {
+            const auto i = (size_t) (k % ringLen);
+            if (std::max(std::abs(ring[0][i]), std::abs(ring[1][i])) >= thr) { onset = k; break; }
+        }
+    }
+    slot->used = true;
+    slot->onset = onset;
+    slot->sourceLen = (int) (std::clamp((double) live.sourceSec, 0.02, kSourceMax) * fs);
+    slot->readyAt = onset + slot->sourceLen;
+}
+
+void Engine::dispatch(Pending& p) {
+    p.used = false;
+    int idx = -1;
+    if (!freeJobs.pop(idx)) { ui.dropped.fetch_add(1, std::memory_order_relaxed); return; }
+    auto& j = jobs[(size_t) idx];
+    j.preroll = (int) (kPreroll * fs);
+    j.len = std::min(j.preroll + p.sourceLen, (int) j.ch[0].size());
+    for (int k = 0; k < j.len; ++k) {
+        const int64_t at = p.onset - j.preroll + k;
+        const auto i = (size_t) (((at % ringLen) + ringLen) % ringLen);
+        j.ch[0][(size_t) k] = at >= 0 ? ring[0][i] : 0.0f;
+        j.ch[1][(size_t) k] = at >= 0 ? ring[1][i] : 0.0f;
+    }
+    j.onset = p.onset;
+    j.params = render;
+    j.riserLen = (int) std::clamp(std::round(live.riserSec * fs), 16.0, maxRiser * fs);
+    j.gap = (int) (std::clamp((double) live.gapMs, 0.0, 250.0) * 0.001 * fs);
+    readyJobs.push(idx);
+}
+
+void Engine::process(float* const* io, int numCh, int n, const int* midiNotes, int numMidi) {
+    blockRunning.store(true);
+    numCh = std::clamp(numCh, 1, 2);
+
+    // sample mode: a new sample replaces the old one; voices still playing the old one stop here,
+    // before anything reads them, so the owner may free it once this block has ended
+    const SampleSource* s = sample.load(std::memory_order_acquire);
+    if (s != lastSample) {
+        for (auto& v : voices)
+            if (v.src != nullptr) v = {};
+        lastSample = s;
+    }
+    auto startSampleVoice = [&](int64_t hitAt) {
+        if (s == nullptr) return;
+        for (auto& v : voices)
+            if (v.riser == nullptr && v.src == nullptr) {
+                const int gap = (int) (std::clamp((double) live.gapMs, 0.0, 250.0) * 0.001 * fs);
+                v.src = s;
+                v.hitAt = hitAt;
+                v.start = hitAt - gap - s->riser.length();
+                v.end = hitAt + (int64_t) s->hit[0].size();
+                return;
+            }
+    };
+    if (previewRequest.exchange(false, std::memory_order_acq_rel) && s != nullptr) {
+        // play it now: the riser starts at the current output position
+        const int gap = (int) (std::clamp((double) live.gapMs, 0.0, 250.0) * 0.001 * fs);
+        startSampleVoice(pos - latency + s->riser.length() + gap);
+    }
+
+    Result r;
+    while (results.pop(r)) {
+        bool placed = false;
+        for (auto& v : voices)
+            if (v.riser == nullptr && v.src == nullptr) {
+                v.riser = r.riser;
+                v.start = r.start;
+                v.end = r.start + r.riser->length();
+                placed = true;
+                break;
+            }
+        if (!placed && !done.push(r.riser)) delete r.riser;
+    }
+
+    const double thr = std::pow(10.0, live.thresholdDb / 20.0);
+    const int64_t spacing = (int64_t) (std::max(0.0f, live.spacingSec) * fs);
+    const double targetOut = std::pow(10.0, live.outputDb / 20.0), targetDry = live.dry ? 1.0 : 0.0, targetRiser = live.risers ? 1.0 : 0.0;
+    const double glide = 1.0 - std::exp(-1.0 / (0.01 * fs));
+    const bool detect = !live.sampleMode && !live.midiTrigger;
+    int mi = 0;
+
+    for (int i = 0; i < n; ++i) {
+        const float x0 = io[0][i], x1 = numCh > 1 ? io[1][i] : x0;
+        const auto w = (size_t) (pos % ringLen);
+        ring[0][w] = x0;
+        ring[1][w] = x1;
+
+        if (detect) {
+            const double a = std::max(std::abs(x0), std::abs(x1));
+            fastEnv = a + (fastEnv - a) * (a > fastEnv ? fastA : fastR);
+            slowEnv = a + (slowEnv - a) * (a > slowEnv ? slowA : slowR);
+            if (fastEnv < thr * 0.5) armed = true;
+            const bool rising = (armed && fastEnv >= thr) || (fastEnv >= thr && fastEnv >= 2.8 * slowEnv);
+            if (rising && pos - lastTrigger >= spacing) {
+                trigger(pos);
+                armed = false;
+            }
+        }
+        while (mi < numMidi && midiNotes[mi] <= i) {
+            if (live.sampleMode) startSampleVoice(pos);
+            else if (live.midiTrigger && pos - lastTrigger >= spacing) trigger(pos);
+            ++mi;
+        }
+        for (auto& p : pending)
+            if (p.used && pos >= p.readyAt) dispatch(p);
+
+        // the delayed timeline
+        const int64_t t = pos - latency;
+        double y[2] = { 0.0, 0.0 };
+        if (t >= 0) {
+            const auto ri = (size_t) (t % ringLen);
+            y[0] = ring[0][ri];
+            y[1] = ring[1][ri];
+        }
+        gainOut += (targetOut - gainOut) * glide;
+        dryGain += (targetDry - dryGain) * glide;
+        riserGain += (targetRiser - riserGain) * glide;
+        y[0] *= dryGain;
+        y[1] *= dryGain;
+        double add[2] = { 0.0, 0.0 };
+        for (auto& v : voices) {
+            if (v.riser == nullptr && v.src == nullptr) continue;
+            const Riser& rz = v.riser != nullptr ? *v.riser : v.src->riser;
+            const int64_t j = t - v.start;
+            if (j >= 0 && j < rz.length())
+                for (int c = 0; c < 2; ++c) add[c] += rz.ch[c][(size_t) j];
+            if (v.src != nullptr) {
+                const int64_t k = t - v.hitAt;
+                if (k >= 0 && k < (int64_t) v.src->hit[0].size())
+                    for (int c = 0; c < 2; ++c) add[c] += v.src->hit[c][(size_t) k];
+            }
+            if (t >= v.end) finish(v);
+        }
+        y[0] += add[0] * riserGain;
+        y[1] += add[1] * riserGain;
+        io[0][i] = (float) (y[0] * gainOut);
+        if (numCh > 1) io[1][i] = (float) (y[1] * gainOut);
+        ++pos;
+    }
+
+    // meters
+    ui.inputDb.store((float) (20.0 * std::log10(std::max(fastEnv, 1e-6))), std::memory_order_relaxed);
+    float prog = -1.0f, hitProg = -1.0f;
+    const int64_t t = pos - latency;
+    for (const auto& v : voices) {
+        if (v.riser == nullptr && v.src == nullptr) continue;
+        const int len = v.riser != nullptr ? v.riser->length() : v.src->riser.length();
+        if (t >= v.start && t < v.start + len) prog = (float) (t - v.start) / (float) len;
+        if (v.src != nullptr && t >= v.hitAt && t < v.end) hitProg = (float) (t - v.hitAt) / (float) std::max<int64_t>(1, v.end - v.hitAt);
+    }
+    ui.progress.store(prog, std::memory_order_relaxed);
+    ui.hitProgress.store(hitProg, std::memory_order_relaxed);
+    blockRunning.store(false);
+}
+
+void Engine::worker() {
+    RiserRenderer renderer;
+    const double wfs = renderFs.load();
+    while (running.load()) {
+        bool any = false;
+        int idx;
+        while (readyJobs.pop(idx)) {
+            auto& j = jobs[(size_t) idx];
+            auto* r = new Riser;
+            const float* src[2] = { j.ch[0].data(), j.ch[1].data() };
+            renderer.render(src, 2, j.len, j.preroll, wfs, j.riserLen, j.params, *r);
+            const Result res { r, j.onset - j.gap - j.riserLen };
+            {
+                // what the display shows: this riser and the hit it leads into
+                Shown s;
+                const float* rr[2] = { r->ch[0].data(), r->ch[1].data() };
+                overview(rr, 2, r->length(), 400, s.riserLo, s.riserHi);
+                const float* hh[2] = { j.ch[0].data() + j.preroll, j.ch[1].data() + j.preroll };
+                const int hitLen = j.len - j.preroll;
+                const int hitCols = std::clamp((int) (400.0 * hitLen / std::max(1, r->length())), 12, 200);
+                overview(hh, 2, hitLen, hitCols, s.hitLo, s.hitHi);
+                s.riserSec = r->length() / wfs;
+                s.hitSec = hitLen / wfs;
+                std::lock_guard<std::mutex> g(shownLock);
+                s.serial = shownData.serial + 1;
+                shownData = std::move(s);
+            }
+            freeJobs.push(idx);
+            if (!results.push(res)) delete r;
+            ui.risers.fetch_add(1, std::memory_order_relaxed);
+            any = true;
+        }
+        Riser* d;
+        while (done.pop(d)) delete d;
+        if (!any) std::this_thread::sleep_for(std::chrono::milliseconds(3));
+    }
+}
+
+Engine::Shown Engine::shown() const {
+    std::lock_guard<std::mutex> g(shownLock);
+    return shownData;
+}
+
+} // namespace implozion

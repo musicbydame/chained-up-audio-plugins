@@ -1,4 +1,5 @@
 #include "EclipzeEditor.h"
+#include "ChainedUpWindow.h"
 #include "DameLogo.h"
 
 using namespace juce;
@@ -81,7 +82,7 @@ AbSwitch::AbSwitch(EclipzeAudioProcessor& p)
 void AbSwitch::paint(Graphics& g) {
     const auto r = getLocalBounds().toFloat();
     g.setColour(Cua::well);
-    g.fillRoundedRectangle(r, 16.0f);
+    g.fillRoundedRectangle(r, Cua::kR);
     const auto inner = r.reduced(5.0f);
     const float half = inner.getWidth() * 0.5f;
     for (int side = 0; side < 2; ++side) {
@@ -92,13 +93,13 @@ void AbSwitch::paint(Graphics& g) {
             DropShadow(accent.withAlpha(0.35f), 10, { 0, 3 }).drawForRectangle(g, h.reduced(2.0f).toNearestInt());
             ColourGradient grad(accent.brighter(0.25f), h.getX(), h.getY(), accent.darker(0.15f), h.getRight(), h.getBottom(), false);
             g.setGradientFill(grad);
-            g.fillRoundedRectangle(h, 12.0f);
+            g.fillRoundedRectangle(h, Cua::kR);
         }
-        g.setColour(sel ? Colours::white : Cua::dim);
-        g.setFont(ChainedUpLookAndFeel::font(27.0f, true).withExtraKerningFactor(0.08f));
+        g.setColour(sel ? Cua::onAccent : Cua::dim);
+        g.setFont(Cua::display(42.0f));
         g.drawText(side == 0 ? "MIX" : "REF", h.withTrimmedBottom(26.0f).withTrimmedTop(8.0f), Justification::centred);
         g.setFont(ChainedUpLookAndFeel::font(11.5f));
-        g.setColour(sel ? Colours::white.withAlpha(0.85f) : Cua::faint);
+        g.setColour(sel ? Cua::onAccent.withAlpha(0.85f) : Cua::faint);
         const String sub = side == 0 ? String("your track") : refName.isNotEmpty() ? refName : String("no reference");
         g.drawFittedText(sub, h.removeFromBottom(30.0f).reduced(8.0f, 0.0f).toNearestInt(), Justification::centredTop, 1, 0.85f);
     }
@@ -142,7 +143,7 @@ void EclipzeView::pushHistory() {
 
 void EclipzeView::paint(Graphics& g) {
     g.setColour(Cua::bg);
-    g.fillRoundedRectangle(getLocalBounds().toFloat(), 12.0f);
+    g.fillRoundedRectangle(getLocalBounds().toFloat(), Cua::kR);
     const int si = proc.currentSlot();
     const auto* t = proc.track(si);
 
@@ -150,11 +151,11 @@ void EclipzeView::paint(Graphics& g) {
     auto head = getLocalBounds().toFloat().reduced(18.0f, 0.0f).withHeight(48.0f).withTrimmedTop(10.0f);
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText("reference " + String(si + 1), head.removeFromTop(16.0f), Justification::centredLeft);
+    g.drawText(String("reference " + String(si + 1)).toUpperCase(), head.removeFromTop(16.0f), Justification::centredLeft);
     g.setColour(Cua::ink);
-    g.setFont(ChainedUpLookAndFeel::font(16.0f, true));
+    g.setFont(Cua::display(24.0f));
     const String title = proc.isLoading(si) ? String("loading...") : t != nullptr ? t->name : String("empty");
-    g.drawText(title, head.withTrimmedRight(260.0f), Justification::centredLeft);
+    g.drawText(title.toUpperCase(), head.withTrimmedRight(260.0f), Justification::centredLeft);
     if (t != nullptr) {
         g.setColour(Cua::dim);
         g.setFont(ChainedUpLookAndFeel::font(12.5f));
@@ -171,7 +172,7 @@ void EclipzeView::paintOverview(Graphics& g, const RefTrack* t) {
     if (t == nullptr) {
         // drop zone
         g.setColour(dragHover ? Cua::purple.withAlpha(0.08f) : Cua::side);
-        g.fillRoundedRectangle(a, 10.0f);
+        g.fillRoundedRectangle(a, Cua::kR);
         Path border;
         border.addRoundedRectangle(a.reduced(0.5f), 10.0f);
         const float dash[] = { 6.0f, 5.0f };
@@ -190,7 +191,7 @@ void EclipzeView::paintOverview(Graphics& g, const RefTrack* t) {
     }
 
     g.setColour(Cua::side);
-    g.fillRoundedRectangle(a, 10.0f);
+    g.fillRoundedRectangle(a, Cua::kR);
     const float mid = a.getCentreY(), half = a.getHeight() * 0.46f;
     const int cols = RefTrack::kOverview;
     const float pos = proc.readout.refPos.load();
@@ -264,7 +265,7 @@ void EclipzeView::paintHistory(Graphics& g) {
     if (a.getHeight() < 30.0f) return;
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText("loudness as you hear it, last 30 s (LUFS short-term)", Rectangle<float>(a.getX(), a.getY() - 26.0f, 400.0f, 16.0f),
+    g.drawText("LOUDNESS AS YOU HEAR IT, LAST 30 S (LUFS SHORT-TERM)", Rectangle<float>(a.getX(), a.getY() - 26.0f, 400.0f, 16.0f),
                Justification::centredLeft);
     // legend
     auto legend = Rectangle<float>(a.getRight() - 150.0f, a.getY() - 26.0f, 190.0f, 16.0f);
@@ -272,7 +273,7 @@ void EclipzeView::paintHistory(Graphics& g) {
         g.setColour(k == 0 ? EzColours::mix : EzColours::ref);
         g.fillRoundedRectangle(legend.getX(), legend.getCentreY() - 2.0f, 14.0f, 4.0f, 2.0f);
         g.setColour(Cua::dim);
-        g.drawText(k == 0 ? "mix" : "reference", legend.withTrimmedLeft(20.0f), Justification::centredLeft);
+        g.drawText(String(k == 0 ? "mix" : "reference").toUpperCase(), legend.withTrimmedLeft(20.0f), Justification::centredLeft);
         legend.removeFromLeft(k == 0 ? 60.0f : 0.0f);
     }
 
@@ -351,6 +352,7 @@ EclipzePanel::EclipzePanel(EclipzeAudioProcessor& p)
       bypass("bypass", p.apvts, EzIds::bypass, "Pass your mix through untouched"),
       mono("mono", p.apvts, EzIds::mono, "Check both in mono"),
       trim("ref trim", p.apvts, EzIds::trim, "Nudge the reference after matching, if your ears disagree with the meter", 56) {
+    addAndMakeVisible(finishPicker);
     setLookAndFeel(&lnf);
     for (auto* c : std::initializer_list<Component*> { &abSwitch, &matchToggle, &demaster, &amount, &view, &load, &clear, &bypass, &mono, &trim })
         addAndMakeVisible(c);
@@ -478,24 +480,8 @@ void EclipzePanel::filesDropped(const StringArray& files, int, int) {
 }
 
 void EclipzePanel::paint(Graphics& g) {
-    g.fillAll(Cua::bg);
-    // sidebar
-    g.setColour(Cua::side);
-    g.fillRect(0, 0, 250, getHeight());
-    g.setColour(Cua::line);
-    g.drawVerticalLine(250, 0.0f, (float) getHeight());
-
-    // logo and name
-    static const Path logo = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
-    const float lh = 38.0f, lw = lh * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
-    const auto lr = Rectangle<float>(22, 22, lw, lh);
-    g.setColour(Cua::ink);
-    g.fillPath(logo, logo.getTransformToScaleToFit(lr, true));
-    g.setFont(ChainedUpLookAndFeel::font(23.0f, true).withExtraKerningFactor(0.06f));
-    g.drawText("ECLIPZE", Rectangle<float>(lr.getRight() + 12, 20, 160, 26), Justification::centredLeft);
-    g.setFont(ChainedUpLookAndFeel::font(12.0f));
-    g.setColour(Cua::dim);
-    g.drawText("reference A/B checker", Rectangle<float>(lr.getRight() + 12, 44, 170, 16), Justification::centredLeft);
+    Cua::paintChassis(g, getLocalBounds(), 250);
+    Cua::paintBrand(g, "ECLIPZE", "reference A/B checker", 20.0f, 250);
 
     paintMatch(g, matchArea());
     paintMeters(g, metersArea()); // pinned to the bottom, like the bottom bar
@@ -506,7 +492,7 @@ void EclipzePanel::paint(Graphics& g) {
     const bool own = !o.matchOn.load();
     const auto pill = Rectangle<float>(268, 16, 168, 28);
     g.setColour(Cua::well);
-    g.fillRoundedRectangle(pill, 14.0f);
+    g.fillRoundedRectangle(pill, Cua::kR);
     g.setColour(!hasRef ? Cua::warn : !playing ? Cua::faint : own || matched ? Cua::ok : Cua::warn);
     g.fillEllipse(Rectangle<float>(0, 0, 8, 8).withCentre({ pill.getX() + 16, pill.getCentreY() }));
     g.setColour(Cua::ink);
@@ -516,19 +502,16 @@ void EclipzePanel::paint(Graphics& g) {
 
     // card
     g.setColour(Cua::line);
-    g.drawRoundedRectangle(view.getBounds().toFloat().expanded(1.0f), 12.0f, 1.0f);
+    g.drawRoundedRectangle(view.getBounds().toFloat().expanded(1.0f), Cua::kR, 1.0f);
 }
 
 void EclipzePanel::paintMatch(Graphics& g, Rectangle<float> r) {
     const auto& o = proc.readout;
-    g.setColour(Cua::bg);
-    g.fillRoundedRectangle(r, 12.0f);
-    g.setColour(Cua::line);
-    g.drawRoundedRectangle(r, 12.0f, 1.0f);
+    Cua::paintCard(g, r);
     auto in = r.reduced(14.0f, 8.0f);
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText("level match", in.removeFromTop(16.0f), Justification::centredLeft);
+    g.drawText("LEVEL MATCH", in.removeFromTop(16.0f), Justification::centredLeft);
     const float mg = o.mixGainDb.load(), rg = o.refGainDb.load();
     const bool hasRef = proc.track(proc.currentSlot()) != nullptr;
     if (!o.matchOn.load()) {
@@ -536,7 +519,7 @@ void EclipzePanel::paintMatch(Graphics& g, Rectangle<float> r) {
         const float d = o.refOverMixDb.load();
         const bool known = hasRef && o.matched.load();
         g.setColour(known ? EzColours::ref : Cua::faint);
-        g.setFont(ChainedUpLookAndFeel::font(20.0f, true));
+        g.setFont(Cua::display(27.0f));
         g.drawText(!known ? String("off") : "ref " + fmtDb(d), in.removeFromTop(24.0f), Justification::centredLeft);
         g.setColour(Cua::dim);
         g.setFont(ChainedUpLookAndFeel::font(11.5f));
@@ -547,7 +530,7 @@ void EclipzePanel::paintMatch(Graphics& g, Rectangle<float> r) {
     }
     const bool refSide = std::abs(rg) >= std::abs(mg);
     g.setColour(!hasRef ? Cua::faint : refSide ? EzColours::ref : EzColours::mix);
-    g.setFont(ChainedUpLookAndFeel::font(20.0f, true));
+    g.setFont(Cua::display(27.0f));
     g.drawText(!hasRef ? String("--") : (refSide ? "ref " : "mix ") + fmtDb(refSide ? rg : mg), in.removeFromTop(24.0f), Justification::centredLeft);
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::font(11.5f));
@@ -558,7 +541,7 @@ void EclipzePanel::paintMeters(Graphics& g, Rectangle<float> r) {
     const auto& o = proc.readout;
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText("heard loudness (short-term)", r.removeFromTop(18.0f), Justification::centredLeft);
+    g.drawText("HEARD LOUDNESS (SHORT-TERM)", r.removeFromTop(18.0f), Justification::centredLeft);
     const float m = o.mixShort.load(), rf = o.refShort.load();
     const float vals[2] = { m > -70.0f ? m + o.mixGainDb.load() : -200.0f,
                             rf > -70.0f && o.refPos.load() >= 0.0f ? rf + o.refGainDb.load() : -200.0f };
@@ -573,16 +556,17 @@ void EclipzePanel::paintMeters(Graphics& g, Rectangle<float> r) {
         g.drawText(fmtLufs(vals[k]), num, Justification::centredRight);
         auto bar = row.reduced(4.0f, 9.0f);
         g.setColour(Cua::track);
-        g.fillRoundedRectangle(bar, bar.getHeight() * 0.5f);
+        g.fillRoundedRectangle(bar, Cua::kR);
         const float frac = jlimit(0.0f, 1.0f, (vals[k] + 40.0f) / 37.0f);
         if (frac > 0.0f) {
             g.setColour(k == 0 ? EzColours::mix : EzColours::ref);
-            g.fillRoundedRectangle(bar.withWidth(jmax(bar.getHeight(), bar.getWidth() * frac)), bar.getHeight() * 0.5f);
+            g.fillRoundedRectangle(bar.withWidth(jmax(bar.getHeight(), bar.getWidth() * frac)), Cua::kR);
         }
     }
 }
 
 void EclipzePanel::resized() {
+    finishPicker.setBounds(cua::FinishPicker::boundsFor(250));
     const int W = getWidth(), H = getHeight();
     abSwitch.setBounds(20, 80, 210, 104);
     matchToggle.setBounds(20 + 210 - 12 - 64, 196 + 7, 64, 24);
@@ -607,7 +591,7 @@ void EclipzePanel::resized() {
 
 namespace {
 const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
-constexpr int kMinW = 800, kMinH = 512;
+constexpr int kMinW = 800; // the height follows the design proportions
 } // namespace
 
 // Same resizing rules as UMBRA and TRANZIT.
@@ -615,9 +599,8 @@ EclipzeEditor::EclipzeEditor(EclipzeAudioProcessor& p) : AudioProcessorEditor(p)
     addAndMakeVisible(panel);
     int w = EclipzePanel::kWidth, h = EclipzePanel::kHeight;
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
-    if (savedW >= kMinW && savedH >= kMinH) { w = savedW; h = savedH; }
-    setResizable(true, true);
-    setResizeLimits(kMinW, kMinH, 5120, 3200);
+    if (savedW >= kMinW && savedH > 0) { w = savedW; h = cua::heightFor(savedW, EclipzePanel::kWidth, EclipzePanel::kHeight); }
+    cua::lockAspect(*this, EclipzePanel::kWidth, EclipzePanel::kHeight, kMinW);
     setSize(w, h);
     constructed = true;
 }

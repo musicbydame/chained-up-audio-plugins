@@ -217,10 +217,10 @@ void SpectrumDisplay::paintStatic(Graphics& g, bool resOn) const {
     }
 
     // plot background
-    g.setGradientFill(ColourGradient(Colours::white, 0, r.getY(), Palette::raised, 0, r.getBottom(), false));
-    g.fillRoundedRectangle(r.expanded(2.0f), 10.0f);
-    g.setColour(Colour(0xffeef1f6));
-    g.drawRoundedRectangle(r.expanded(2.0f), 10.0f, 1.0f);
+    g.setGradientFill(ColourGradient(Cua::well.interpolatedWith(Cua::raised, 0.35f), 0, r.getY(), Cua::well, 0, r.getBottom(), false));
+    g.fillRect(r.expanded(2.0f));
+    g.setColour(Cua::lineHi);
+    g.drawRect(r.expanded(2.0f), 1.0f);
 
     // grid
     for (double f : { 30.0, 40.0, 60.0, 70.0, 80.0, 90.0, 300.0, 400.0, 600.0, 700.0, 800.0, 900.0, 3000.0, 4000.0, 6000.0, 7000.0, 8000.0, 9000.0 }) {
@@ -238,7 +238,7 @@ void SpectrumDisplay::paintStatic(Graphics& g, bool resOn) const {
     }
     for (double db : { -12.0, -6.0, 0.0, 6.0, 12.0 }) {
         const float y = yForEqDb(db);
-        g.setColour(db == 0.0 ? Colour(0xffcdd3de) : Colour(0xffeef1f6));
+        g.setColour(db == 0.0 ? Cua::gridMaj.brighter(0.4f) : Cua::grid);
         g.drawHorizontalLine(roundToInt(y), r.getX(), r.getRight());
         g.setColour(Palette::dim);
         g.drawText(db == 0.0 ? "0" : (db > 0 ? "+" : "-") + String((int) std::abs(db)), Rectangle<float>(r.getRight() + 6, y - 7, 28, 14),
@@ -263,7 +263,7 @@ void SpectrumDisplay::paint(Graphics& g) {
     // display and peer scales by hand double-counts on some platforms and makes a 4x larger image.
     // The cap keeps the cache bounded on very large windows; beyond it the layer is upscaled a little.
     const float scale = jlimit(0.5f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
-    if (staticLayer.isNull() || std::abs(staticScale - scale) > 1e-3f || staticResOn != resOn
+    if (staticLayer.isNull() || std::abs(staticScale - scale) > 1e-3f || staticResOn != resOn || staticGen != Cua::generation()
         || staticLayer.getWidth() != roundToInt((float) getWidth() * scale)) {
         staticLayer = Image(Image::RGB, jmax(1, roundToInt((float) getWidth() * scale)), jmax(1, roundToInt((float) getHeight() * scale)), true);
         Graphics sg(staticLayer);
@@ -271,6 +271,7 @@ void SpectrumDisplay::paint(Graphics& g) {
         paintStatic(sg, resOn);
         staticScale = scale;
         staticResOn = resOn;
+        staticGen = Cua::generation();
     }
     g.drawImageTransformed(staticLayer, AffineTransform::scale(1.0f / staticScale));
 
@@ -396,7 +397,7 @@ void SpectrumDisplay::paint(Graphics& g) {
         g.setColour(Palette::blue.withAlpha(dragFocus == i ? 0.9f : 0.55f));
         g.drawLine(x, r.getY(), x, r.getBottom(), 1.5f);
         const float hy = r.getBottom() - 16.0f;
-        g.setColour(Colours::white);
+        g.setColour(Cua::well);
         g.fillEllipse(x - 6, hy - 6, 12, 12);
         g.setColour(Palette::blue);
         g.drawEllipse(x - 6, hy - 6, 12, 12, 2.0f);
@@ -421,7 +422,7 @@ void SpectrumDisplay::paint(Graphics& g) {
             g.setColour(col.withAlpha(vis));
             g.fillPath(dashed);
             g.fillEllipse(pos.x - 5, yd - 5, 10, 10);
-            g.setColour(Colours::white.withAlpha(vis));
+            g.setColour(Cua::well.withAlpha(vis));
             g.drawEllipse(pos.x - 5, yd - 5, 10, 10, 1.5f);
         }
         const float rr = kNodeR + (b == hover || b == dragBand ? 1.5f : 0.0f);
@@ -438,8 +439,9 @@ void SpectrumDisplay::paint(Graphics& g) {
             g.fillEllipse(node.translated(0, 1.5f).expanded(1.0f));
             g.setColour(col);
             g.fillEllipse(node);
-            g.setColour(Colours::white);
+            g.setColour(Cua::well);
             g.drawEllipse(node.expanded(1.0f), 2.5f);
+            g.setColour(Cua::onAccent);
             g.drawText(String(b + 1), node, Justification::centred);
         }
         if (bands[b].dynamic && bandHasGain(bands[b].type)) {
@@ -458,10 +460,10 @@ void SpectrumDisplay::paint(Graphics& g) {
         g.setFont(UmbraLookAndFeel::font(12.0f));
         const float tw = GlyphArrangement::getStringWidth(g.getCurrentFont(), t) + 20.0f;
         const auto box = Rectangle<float>(r.getRight() - tw - 8, r.getBottom() - 30, tw, 22);
-        g.setColour(Colours::white.withAlpha(0.92f));
-        g.fillRoundedRectangle(box, 11.0f);
-        g.setColour(Palette::border);
-        g.drawRoundedRectangle(box, 11.0f, 1.0f);
+        g.setColour(Cua::raised.withAlpha(0.94f));
+        g.fillRect(box);
+        g.setColour(Cua::lineHi);
+        g.drawRect(box, 1.0f);
         g.setColour(Palette::ink);
         g.drawText(t, box, Justification::centred);
     }

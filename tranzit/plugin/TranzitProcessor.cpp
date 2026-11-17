@@ -191,8 +191,32 @@ void TranzitAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypa
         }
     }
 
+    // spectrum view tap: bass in and kick before ducking, bass out after
+    const long long w0 = tap.written.load(std::memory_order_relaxed);
+    {
+        const float g = numCh > 1 ? 0.5f : 1.0f, gs = numSc > 1 ? 0.5f : 1.0f;
+        for (int i = 0; i < n; ++i) {
+            const auto k = (size_t) ((w0 + i) & SpectrumTap::kMask);
+            float m = 0.0f, kk = 0.0f;
+            for (int c = 0; c < numCh; ++c) m += main.getReadPointer(c)[i];
+            for (int c = 0; c < numSc; ++c) kk += sc[c][i];
+            tap.in[k] = m * g;
+            tap.kick[k] = kk * gs;
+        }
+    }
+
     ducker.setParams(readParams(forceBypass || bypass->load() > 0.5f));
     ducker.process(main.getArrayOfWritePointers(), numCh, numSc > 0 ? sc : nullptr, numSc, n);
+
+    {
+        const float g = numCh > 1 ? 0.5f : 1.0f;
+        for (int i = 0; i < n; ++i) {
+            float m = 0.0f;
+            for (int c = 0; c < numCh; ++c) m += main.getReadPointer(c)[i];
+            tap.out[(size_t) ((w0 + i) & SpectrumTap::kMask)] = m * g;
+        }
+        tap.written.store(w0 + n, std::memory_order_release);
+    }
 
     if (ducker.latencySamples() != reportedLatency) {
         reportedLatency = ducker.latencySamples();

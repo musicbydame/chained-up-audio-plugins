@@ -165,7 +165,9 @@ void PitchTracker::analyse() {
     if (historyCount < 3) { est.hz = hz; return; }
     float s[3] = { history[0], history[1], history[2] };
     std::sort(s, s + 3);
-    est.hz = s[1];
+    // all three within a semitone: a steady or gliding note, so take the newest (no median lag);
+    // otherwise one of them slipped (an octave error, a transient): the median throws it out
+    est.hz = s[2] < s[0] * 1.0594631f ? hz : s[1];
 }
 
 const char* noteName(float hz, int& octave, float& cents) {

@@ -9,8 +9,8 @@
 using EzAPVTS = juce::AudioProcessorValueTreeState;
 
 namespace EzColours {
-inline const juce::Colour mix = Cua::purple;
-inline const juce::Colour ref { 0xffec4899 }; // pink, as TRANZIT's bass
+inline const juce::Colour& mix = Cua::purple;
+inline const juce::Colour& ref = Cua::refTone; // the reference: the finish's complement
 } // namespace EzColours
 
 // Caption, dial, value pill.
@@ -122,6 +122,7 @@ private:
 
     EclipzeAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
+    cua::FinishPicker finishPicker;
     juce::TooltipWindow tooltips { this, 600 };
     AbSwitch abSwitch;
     EzToggle demaster;
