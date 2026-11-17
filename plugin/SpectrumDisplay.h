@@ -81,6 +81,7 @@ private:
     juce::Image staticLayer, sweepStrip; // sweepStrip: 1 px tall, stretched
     float staticScale = 0.0f;
     bool staticResOn = false;
+    int staticGen = -1; // theme generation the static layer was drawn with
     juce::VBlankAttachment vblank { this, cua::capFps([this](double) { tick(); }) };
     std::vector<juce::RangedAudioParameter*> gestureParams;
 };

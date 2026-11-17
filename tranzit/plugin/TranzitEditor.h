@@ -5,6 +5,7 @@
 #include "TranzitProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
 
 #include <array>
 
@@ -43,6 +44,44 @@ struct TzToggle : juce::TextButton {
     TzAPVTS::ButtonAttachment attachment;
 };
 
+// The spectrum view's analyser. It reads the processor's tap on the message thread: 8192-point
+// FFTs (4096-sample Hann window, zero padded) of the bass in, the bass out and the kick, mapped to
+// 384 log-spaced points with meter ballistics, a peak hold, the cut per frequency, and a
+// spectrogram of the bass out (one row per 512 samples, newest at the top).
+class TzSpectrum {
+public:
+    static constexpr int kPoints = 384, kRows = 128, kHop = 512, kWin = 4096, kOrder = 13, kFft = 1 << kOrder;
+    static constexpr float kMinHz = 20.0f, kMaxHz = 20000.0f;
+    explicit TzSpectrum(const TranzitAudioProcessor&);
+    void update();                 // pull new audio, advance the ballistics and the spectrogram
+    bool ready() const { return haveFrame; }
+    static float pointHz(int i) { return kMinHz * std::pow(kMaxHz / kMinHz, (float) i / (float) (kPoints - 1)); }
+    const juce::Image& spectrogram(); // kPoints x kRows
+    float in[kPoints] {}, out[kPoints] {}, kick[kPoints] {}, peak[kPoints] {}, cut[kPoints] {};
+    float kickLevel = -120.0f;     // loudest point of the kick spectrum
+
+private:
+    void analyse(const std::vector<float>& ring, long long endPos, float* dbOut);
+    void mapPoints(double fs);
+    const TranzitAudioProcessor& proc;
+    juce::dsp::FFT fft { kOrder };
+    std::vector<float> work = std::vector<float>(2 * kFft), window = std::vector<float>(kWin);
+    float norm = 1.0f;
+    struct Map { int k0 = 0, k1 = 0; float frac = 0; bool interp = true; };
+    std::vector<Map> map = std::vector<Map>(kPoints);
+    double mappedFs = 0.0;
+    long long lastPos = -1;
+    double lastTime = 0.0;
+    bool haveFrame = false;
+    float tIn[kPoints] {}, tOut[kPoints] {}, tKick[kPoints] {};
+    std::vector<juce::uint8> rows = std::vector<juce::uint8>(kPoints * kRows);
+    int rowHead = 0;
+    bool rowsDirty = true;
+    int imageGen = -1;
+    juce::Image image;
+    juce::PixelARGB lut[256];
+};
+
 // The waveform view: time runs left to right, one bar (or the chosen length) wide, locked to
 // the host's beat while it plays. Two lanes: how deep the cut is, and the kick (purple) with the
 // bass (pink) in one lane, so you see the bass dip under each kick. The bass is shaded by pitch:
@@ -56,7 +95,9 @@ public:
     // Curve: the curve editor (one curve length, the drawn curve over the kick and bass).
     // Timeline: setBeats wide, locked to the host's beat. Meter: Compactor-style level history
     // with the threshold, the cut and level meters.
-    enum class View { Curve, Timeline, Meter };
+    // Spectrum: the bass in and out and the kick by frequency, the cut per frequency hanging from
+    // the top (as in UMBRA), the duck-below split, and a spectrogram of the bass out behind it.
+    enum class View { Curve, Timeline, Meter, Spectrum };
     void setView(View v);
 
     void mouseMove(const juce::MouseEvent&) override;
@@ -78,6 +119,9 @@ private:
     void paintCurve(juce::Graphics&);
     void paintWaves(juce::Graphics&, const std::vector<Bin>& from, int last, juce::Rectangle<float> lane, float alpha);
     void paintMeter(juce::Graphics&);
+    void paintSpectrum(juce::Graphics&);
+    TzSpectrum spectrum;
+    juce::Point<float> hoverPos { -1.0f, -1.0f };
     void addToHistory(const tranzit::ScopeFrame&);
     juce::Rectangle<float> meterPlot() const;
     float yOfDb(float db) const;   // meter view: -60..0 dBFS
@@ -133,6 +177,7 @@ private:
     void timerCallback() override; // status pill and which controls apply in the current mode
     TranzitAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
+    cua::FinishPicker finishPicker;
     juce::TooltipWindow tooltips { this, 600 };
     TzKnob depth, threshold, range, precision, attack, hold, release;
     TzChoice trigger, curve, length;
