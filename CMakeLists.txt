@@ -1,0 +1,353 @@
+cmake_minimum_required(VERSION 3.22)
+
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
+project(Umbra VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+option(UMBRA_BUILD_PLUGIN  "Build the JUCE plug-in (VST3/AU)" ON)
+option(UMBRA_BUILD_TESTS   "Build the core tests" ON)
+option(UMBRA_INSTALL_PLUGIN "Copy the plug-in to the user plug-in folders after building" ON)
+
+# ---------------------------------------------------------------- core (no JUCE)
+set(UMBRA_CORE_SOURCES core/Fft.cpp core/Suppressor.cpp core/DynamicEq.cpp)
+
+function(umbra_core_library name)
+  add_library(${name} STATIC ${UMBRA_CORE_SOURCES})
+  target_include_directories(${name} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/core)
+  set_target_properties(${name} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  if(MSVC)
+    target_compile_definitions(${name} PUBLIC _USE_MATH_DEFINES)
+  endif()
+  if(APPLE)
+    target_link_libraries(${name} PUBLIC "-framework Accelerate")
+  endif()
+endfunction()
+
+umbra_core_library(umbra_core)
+
+# ---------------------------------------------------------------- tests and tools
+if(UMBRA_BUILD_TESTS)
+  enable_testing()
+  set(UMBRA_TEST_SOURCES tests/main.cpp tests/test_fft.cpp tests/test_suppressor.cpp tests/test_dynamic_eq.cpp)
+  find_program(UMBRA_JSC jsc PATHS
+    /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers
+    /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers)
+
+  function(umbra_test_exe name core)
+    add_executable(${name} ${UMBRA_TEST_SOURCES})
+    target_link_libraries(${name} PRIVATE ${core})
+    target_compile_definitions(${name} PRIVATE UMBRA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    if(UMBRA_JSC)
+      target_compile_definitions(${name} PRIVATE UMBRA_JSC="${UMBRA_JSC}")
+    endif()
+    add_test(NAME ${name} COMMAND ${name})
+  endfunction()
+
+  umbra_test_exe(umbra_tests umbra_core)
+  if(APPLE)
+    # Also test the portable FFT backend that Windows builds use.
+    umbra_core_library(umbra_core_portable)
+    target_compile_definitions(umbra_core_portable PUBLIC UMBRA_FFT_PORTABLE=1)
+    umbra_test_exe(umbra_tests_portable umbra_core_portable)
+  endif()
+
+  add_executable(umbra-render tools/umbra-render.cpp)
+  target_link_libraries(umbra-render PRIVATE umbra_core)
+endif()
+
+# ---------------------------------------------------------------- TRANZIT core + tests
+add_library(tranzit_core STATIC tranzit/core/Ducker.cpp tranzit/core/CurveShape.cpp)
+target_include_directories(tranzit_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tranzit/core)
+set_target_properties(tranzit_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(tranzit_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(tranzit_tests tests/main.cpp tranzit/tests/test_ducker.cpp)
+  target_include_directories(tranzit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(tranzit_tests PRIVATE tranzit_core)
+  add_test(NAME tranzit_tests COMMAND tranzit_tests)
+endif()
+
+# ---------------------------------------------------------------- FUZION core + tests
+add_library(fuzion_core STATIC fuzion/core/FuzionEngine.cpp)
+target_include_directories(fuzion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/fuzion/core)
+set_target_properties(fuzion_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(fuzion_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(fuzion_tests tests/main.cpp fuzion/tests/test_fuzion.cpp)
+  target_include_directories(fuzion_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(fuzion_tests PRIVATE fuzion_core)
+  add_test(NAME fuzion_tests COMMAND fuzion_tests)
+endif()
+
+# ---------------------------------------------------------------- ECLIPZE core + tests
+add_library(eclipze_core STATIC eclipze/core/Loudness.cpp eclipze/core/DeMaster.cpp eclipze/core/RefPlayer.cpp)
+target_include_directories(eclipze_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/eclipze/core)
+set_target_properties(eclipze_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(eclipze_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(eclipze_tests tests/main.cpp eclipze/tests/test_eclipze.cpp)
+  target_include_directories(eclipze_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(eclipze_tests PRIVATE eclipze_core)
+  add_test(NAME eclipze_tests COMMAND eclipze_tests)
+endif()
+
+# ---------------------------------------------------------------- QUAZAR core + tests
+add_library(quazar_core STATIC quazar/core/PitchTracker.cpp quazar/core/QuazarEngine.cpp quazar/core/BassFit.cpp core/Fft.cpp)
+target_include_directories(quazar_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/quazar/core ${CMAKE_CURRENT_SOURCE_DIR}/core)
+set_target_properties(quazar_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(quazar_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(APPLE)
+  target_link_libraries(quazar_core PUBLIC "-framework Accelerate")
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(quazar_tests tests/main.cpp quazar/tests/test_quazar.cpp quazar/tests/test_fit.cpp)
+  target_include_directories(quazar_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(quazar_tests PRIVATE quazar_core)
+  add_test(NAME quazar_tests COMMAND quazar_tests)
+endif()
+
+# ---------------------------------------------------------------- plug-in
+if(UMBRA_BUILD_PLUGIN)
+  include(FetchContent)
+  FetchContent_Declare(juce
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 8.0.15
+    GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(juce)
+
+  set(UMBRA_FORMATS VST3)
+  if(APPLE)
+    list(APPEND UMBRA_FORMATS AU)
+  endif()
+
+  juce_add_plugin(Umbra
+    PRODUCT_NAME "UMBRA"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.umbra"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Umbr
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx EQ
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+
+  target_sources(Umbra PRIVATE
+    plugin/PluginProcessor.cpp
+    plugin/PluginEditor.cpp
+    plugin/SpectrumDisplay.cpp
+    shared/ChainedUpTheme.cpp
+    shared/ChainedUpPresets.cpp)
+  target_include_directories(Umbra PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+
+  target_compile_definitions(Umbra PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+  target_link_libraries(Umbra
+    PRIVATE
+      umbra_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  # Renders the editor to a PNG after running audio through the processor (UI checks, docs).
+  juce_add_console_app(UmbraSnapshot PRODUCT_NAME "umbra-snapshot")
+  target_sources(UmbraSnapshot PRIVATE
+    tools/umbra-snapshot.cpp
+    plugin/PluginProcessor.cpp
+    plugin/PluginEditor.cpp
+    plugin/SpectrumDisplay.cpp
+    shared/ChainedUpTheme.cpp
+    shared/ChainedUpPresets.cpp)
+  target_include_directories(UmbraSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(UmbraSnapshot PRIVATE
+    JucePlugin_Name="UMBRA"
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+  target_link_libraries(UmbraSnapshot PRIVATE
+    umbra_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+  # ---------------------------------------------------------------- TRANZIT plug-in
+  juce_add_plugin(Tranzit
+    PRODUCT_NAME "TRANZIT"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.tranzit"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Tzit
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx Dynamics
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  set(TRANZIT_UI_SOURCES tranzit/plugin/TranzitProcessor.cpp tranzit/plugin/TranzitEditor.cpp shared/ChainedUpTheme.cpp)
+  target_sources(Tranzit PRIVATE ${TRANZIT_UI_SOURCES})
+  target_include_directories(Tranzit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(Tranzit PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Tranzit
+    PRIVATE
+      tranzit_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(TranzitSnapshot PRODUCT_NAME "tranzit-snapshot")
+  target_sources(TranzitSnapshot PRIVATE tranzit/tools/tranzit-snapshot.cpp ${TRANZIT_UI_SOURCES})
+  target_include_directories(TranzitSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(TranzitSnapshot PRIVATE
+    JucePlugin_Name="TRANZIT"
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+  target_link_libraries(TranzitSnapshot PRIVATE
+    tranzit_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+  # ---------------------------------------------------------------- FUZION plug-in
+  juce_add_plugin(Fuzion
+    PRODUCT_NAME "FUZION"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.fuzion"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Fzon
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx Dynamics
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  set(FUZION_UI_SOURCES fuzion/plugin/FuzionProcessor.cpp fuzion/plugin/FuzionEditor.cpp shared/ChainedUpTheme.cpp shared/ChainedUpPresets.cpp)
+  target_sources(Fuzion PRIVATE ${FUZION_UI_SOURCES})
+  target_include_directories(Fuzion PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(Fuzion PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Fuzion
+    PRIVATE
+      fuzion_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(FuzionSnapshot PRODUCT_NAME "fuzion-snapshot")
+  target_sources(FuzionSnapshot PRIVATE fuzion/tools/fuzion-snapshot.cpp ${FUZION_UI_SOURCES})
+  target_include_directories(FuzionSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(FuzionSnapshot PRIVATE JucePlugin_Name="FUZION" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+  target_link_libraries(FuzionSnapshot PRIVATE
+    fuzion_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+  # ---------------------------------------------------------------- ECLIPZE plug-in
+  juce_add_plugin(Eclipze
+    PRODUCT_NAME "ECLIPZE"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.eclipze"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Eclz
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx Analyzer
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  set(ECLIPZE_UI_SOURCES eclipze/plugin/EclipzeProcessor.cpp eclipze/plugin/EclipzeEditor.cpp shared/ChainedUpTheme.cpp)
+  set(ECLIPZE_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
+  target_sources(Eclipze PRIVATE ${ECLIPZE_UI_SOURCES})
+  target_include_directories(Eclipze PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(Eclipze PUBLIC ${ECLIPZE_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Eclipze
+    PRIVATE
+      eclipze_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(EclipzeSnapshot PRODUCT_NAME "eclipze-snapshot")
+  target_sources(EclipzeSnapshot PRIVATE eclipze/tools/eclipze-snapshot.cpp ${ECLIPZE_UI_SOURCES})
+  target_include_directories(EclipzeSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(EclipzeSnapshot PRIVATE ${ECLIPZE_DEFS} JucePlugin_Name="ECLIPZE" JUCE_MODAL_LOOPS_PERMITTED=1)
+  target_link_libraries(EclipzeSnapshot PRIVATE
+    eclipze_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+  # ---------------------------------------------------------------- QUAZAR plug-in
+  juce_add_plugin(Quazar
+    PRODUCT_NAME "QUAZAR"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.quazar"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Qzar
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx
+    AU_MAIN_TYPE kAudioUnitType_MusicEffect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  set(QUAZAR_UI_SOURCES quazar/plugin/QuazarProcessor.cpp quazar/plugin/QuazarEditor.cpp shared/ChainedUpTheme.cpp)
+  target_sources(Quazar PRIVATE ${QUAZAR_UI_SOURCES})
+  target_include_directories(Quazar PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  # QUAZAR reads MIDI notes only: no hidden MIDI CC parameters (JUCE adds ~2,000 by default, and
+  # automating many at once could grow the MIDI buffer on the audio thread)
+  target_compile_definitions(Quazar PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
+  target_link_libraries(Quazar
+    PRIVATE
+      quazar_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(QuazarSnapshot PRODUCT_NAME "quazar-snapshot")
+  target_sources(QuazarSnapshot PRIVATE quazar/tools/quazar-snapshot.cpp ${QUAZAR_UI_SOURCES})
+  target_include_directories(QuazarSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(QuazarSnapshot PRIVATE JucePlugin_Name="QUAZAR" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+  target_link_libraries(QuazarSnapshot PRIVATE
+    quazar_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+endif()

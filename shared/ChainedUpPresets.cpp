@@ -1,0 +1,221 @@
+#include "ChainedUpPresets.h"
+
+#include <map>
+
+namespace cua {
+
+using namespace juce;
+
+// ------------------------------------------------------------------------------------ manager
+
+PresetManager::PresetManager(AudioProcessorValueTreeState& state, std::vector<FactoryPreset> f, const String& folder,
+                             const String& ext, StringArray ex)
+    : apvts(state), factory(std::move(f)), folderName(folder), extension(ext), excluded(std::move(ex)) {
+    for (auto* prm : apvts.processor.getParameters())
+        if (auto* r = dynamic_cast<RangedAudioParameter*>(prm)) apvts.addParameterListener(r->getParameterID(), this);
+    if (!factory.empty()) currentName = factory.front().name;
+}
+
+PresetManager::~PresetManager() {
+    for (auto* prm : apvts.processor.getParameters())
+        if (auto* r = dynamic_cast<RangedAudioParameter*>(prm)) apvts.removeParameterListener(r->getParameterID(), this);
+}
+
+void PresetManager::parameterChanged(const String& id, float) {
+    if (!applying && !isExcluded(id)) isEdited.store(true);
+}
+
+void PresetManager::setCurrent(const String& n, int index) {
+    currentName = n;
+    currentFactory = index;
+    isEdited.store(false);
+    storeInState();
+}
+
+void PresetManager::apply(const std::function<float(RangedAudioParameter&)>& valueFor) {
+    if (apvts.undoManager != nullptr) apvts.undoManager->beginNewTransaction("Load preset");
+    applying = true;
+    for (auto* prm : apvts.processor.getParameters()) {
+        auto* r = dynamic_cast<RangedAudioParameter*>(prm);
+        if (r == nullptr || isExcluded(r->getParameterID())) continue;
+        const float norm = r->convertTo0to1(valueFor(*r));
+        if (std::abs(norm - r->getValue()) > 1e-6f) {
+            r->beginChangeGesture();
+            r->setValueNotifyingHost(norm);
+            r->endChangeGesture();
+        }
+    }
+    applying = false;
+}
+
+void PresetManager::loadFactory(int index) {
+    if (!isPositiveAndBelow(index, numFactory())) return;
+    const auto& pr = factory[(size_t) index];
+    apply([&pr](RangedAudioParameter& r) {
+        for (const auto& [id, v] : pr.values)
+            if (r.getParameterID() == id) return v;
+        return r.convertFrom0to1(r.getDefaultValue());
+    });
+    setCurrent(pr.name, index);
+}
+
+File PresetManager::userFolder() const {
+#if JUCE_MAC
+    return File::getSpecialLocation(File::userHomeDirectory).getChildFile("Library/Audio/Presets/Chained Up Audio/" + folderName);
+#else
+    return File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("Chained Up Audio/" + folderName + " Presets");
+#endif
+}
+
+Array<File> PresetManager::userPresets() const {
+    auto files = userFolder().findChildFiles(File::findFiles, false, "*." + extension);
+    files.sort();
+    return files;
+}
+
+bool PresetManager::saveUser(const String& rawName) {
+    const auto shown = rawName.trim();
+    const auto fileName = File::createLegalFileName(shown);
+    if (fileName.isEmpty()) return false;
+    XmlElement xml("ChainedUpPreset");
+    xml.setAttribute("name", shown);
+    xml.setAttribute("plugin", folderName);
+    for (auto* prm : apvts.processor.getParameters())
+        if (auto* r = dynamic_cast<RangedAudioParameter*>(prm); r != nullptr && !isExcluded(r->getParameterID())) {
+            auto* e = xml.createNewChildElement("param");
+            e->setAttribute("id", r->getParameterID());
+            e->setAttribute("value", (double) r->convertFrom0to1(r->getValue()));
+        }
+    const auto folder = userFolder();
+    if (!folder.createDirectory()) return false;
+    if (!xml.writeTo(folder.getChildFile(fileName + "." + extension))) return false;
+    setCurrent(shown, -1);
+    return true;
+}
+
+bool PresetManager::loadUser(const File& file) {
+    auto xml = XmlDocument::parse(file);
+    if (xml == nullptr || !xml->hasTagName("ChainedUpPreset")) return false;
+    std::map<String, float> values;
+    for (auto* e : xml->getChildWithTagNameIterator("param")) values[e->getStringAttribute("id")] = (float) e->getDoubleAttribute("value");
+    apply([&values](RangedAudioParameter& r) {
+        const auto it = values.find(r.getParameterID());
+        return it != values.end() ? it->second : r.convertFrom0to1(r.getDefaultValue());
+    });
+    setCurrent(xml->getStringAttribute("name", file.getFileNameWithoutExtension()), -1);
+    return true;
+}
+
+void PresetManager::storeInState() {
+    apvts.state.setProperty("presetName", currentName, nullptr);
+    apvts.state.setProperty("presetFactory", currentFactory, nullptr);
+    apvts.state.setProperty("presetEdited", isEdited.load(), nullptr);
+}
+
+void PresetManager::restoreFromState() {
+    currentName = apvts.state.getProperty("presetName", factory.empty() ? String("Init") : factory.front().name).toString();
+    currentFactory = (int) apvts.state.getProperty("presetFactory", 0);
+    isEdited.store((bool) apvts.state.getProperty("presetEdited", false));
+}
+
+// ------------------------------------------------------------------------------------ bar
+
+PresetBar::PresetBar(PresetManager& p, UndoManager* u) : presets(p), undo(u) {
+    for (auto* b : { &prev, &next, &name, &saveButton }) addAndMakeVisible(b);
+    if (undo != nullptr) { addAndMakeVisible(undoButton); addAndMakeVisible(redoButton); }
+    prev.setTooltip("Previous preset");
+    next.setTooltip("Next preset");
+    name.setTooltip("Browse presets");
+    saveButton.setTooltip("Save these settings as your own preset");
+    undoButton.setTooltip("Undo");
+    redoButton.setTooltip("Redo");
+    prev.onClick = [this] { step(-1); };
+    next.onClick = [this] { step(1); };
+    name.onClick = [this] { showMenu(); };
+    saveButton.onClick = [this] { save(); };
+    undoButton.onClick = [this] { if (undo) undo->undo(); };
+    redoButton.onClick = [this] { if (undo) undo->redo(); };
+    timerCallback();
+    startTimerHz(8);
+}
+
+void PresetBar::resized() {
+    const int h = getHeight();
+    prev.setBounds(0, 0, 30, h);
+    name.setBounds(36, 0, 190, h);
+    next.setBounds(232, 0, 30, h);
+    saveButton.setBounds(270, 0, 54, h);
+    undoButton.setBounds(334, 0, 52, h);
+    redoButton.setBounds(392, 0, 52, h);
+}
+
+void PresetBar::timerCallback() {
+    const String text = presets.name() + (presets.edited() ? " *" : "");
+    if (name.getButtonText() != text) name.setButtonText(text);
+    if (undo != nullptr) {
+        undoButton.setEnabled(undo->canUndo());
+        redoButton.setEnabled(undo->canRedo());
+    }
+}
+
+void PresetBar::showMenu() {
+    PopupMenu m;
+    String lastCat;
+    for (int i = 0; i < presets.numFactory(); ++i) {
+        const auto& pr = presets.factoryPreset(i);
+        if (pr.category != lastCat) { m.addSectionHeader(pr.category); lastCat = pr.category; }
+        m.addItem(i + 1, pr.name, true, presets.factoryIndex() == i);
+    }
+    const auto user = presets.userPresets();
+    m.addSectionHeader("Your presets");
+    if (user.isEmpty()) m.addItem(-1, "(none saved yet)", false);
+    for (int i = 0; i < user.size(); ++i)
+        m.addItem(10000 + i, user[i].getFileNameWithoutExtension(), true,
+                  presets.factoryIndex() < 0 && presets.name() == user[i].getFileNameWithoutExtension());
+    m.addSeparator();
+    m.addItem(20000, "Save as...");
+    m.addItem(20001, "Show presets folder");
+    m.showMenuAsync(PopupMenu::Options().withTargetComponent(&name), [this, user](int r) {
+        if (r >= 1 && r <= presets.numFactory()) presets.loadFactory(r - 1);
+        else if (r >= 10000 && r < 10000 + user.size()) presets.loadUser(user[r - 10000]);
+        else if (r == 20000) save();
+        else if (r == 20001) {
+            auto folder = presets.userFolder();
+            folder.createDirectory();
+            folder.revealToUser();
+        }
+        timerCallback();
+    });
+}
+
+void PresetBar::step(int delta) {
+    const auto user = presets.userPresets();
+    const int nf = presets.numFactory(), total = nf + user.size();
+    if (total == 0) return;
+    int cur = presets.factoryIndex();
+    if (cur < 0) {
+        cur = 0;
+        for (int i = 0; i < user.size(); ++i)
+            if (user[i].getFileNameWithoutExtension() == presets.name()) cur = nf + i;
+    }
+    const int nxt = ((cur + delta) % total + total) % total;
+    if (nxt < nf) presets.loadFactory(nxt);
+    else presets.loadUser(user[nxt - nf]);
+    timerCallback();
+}
+
+void PresetBar::save() {
+    saveDialog = std::make_unique<AlertWindow>("Save preset", "Name your preset. It will appear under \"Your presets\".", MessageBoxIconType::NoIcon, this);
+    saveDialog->setLookAndFeel(&getLookAndFeel());
+    saveDialog->addTextEditor("name", presets.factoryIndex() > 0 ? presets.name() + " (mine)" : presets.name());
+    saveDialog->addButton("Save", 1, KeyPress(KeyPress::returnKey));
+    saveDialog->addButton("Cancel", 0, KeyPress(KeyPress::escapeKey));
+    saveDialog->enterModalState(true, ModalCallbackFunction::create([this](int result) {
+        if (result == 1 && saveDialog != nullptr && !presets.saveUser(saveDialog->getTextEditorContents("name")))
+            AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Couldn't save", "Check the name and try again.");
+        MessageManager::callAsync([safe = Component::SafePointer<PresetBar>(this)] { if (safe) safe->saveDialog.reset(); });
+        timerCallback();
+    }));
+}
+
+} // namespace cua

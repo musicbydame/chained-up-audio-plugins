@@ -1,0 +1,1125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UMBRA — a dynamic resonance suppressor for Ableton Live (design write-up)</title>
+<style>
+  :root {
+    --page-bg: var(--background, #f9f9f7);
+    --ink: var(--foreground, #0b0b0b);
+    --ink-2: #52514e;
+    --ink-muted: #898781;
+    --line: var(--border, rgba(11,11,11,0.10));
+    --surface: #fcfcfb;
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
+    --s1: #2a78d6;  /* categorical slot 1: blue   */
+    --s2: #eb6834;  /* categorical slot 2: orange */
+    --code-bg: var(--code-background, #f0efec);
+    --sans: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+    --mono: var(--font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
+    --r: var(--radius, 10px);
+  }
+  :root[data-theme="dark"] {
+    --page-bg: var(--background, #0d0d0d);
+    --ink: var(--foreground, #f0efec);
+    --ink-2: #c3c2b7;
+    --line: var(--border, rgba(255,255,255,0.10));
+    --surface: #1a1a19;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --s1: #3987e5;
+    --s2: #d95926;
+    --code-bg: var(--code-background, #222220);
+  }
+  html { background: var(--page-bg); color: var(--ink); font-family: var(--sans); }
+  body { margin: 0; }
+  :root.standalone .doc { padding-left: 20px; padding-right: 20px; }
+  .doc { max-width: 860px; margin: 0 auto; padding: 8px 0 64px; line-height: 1.6; font-size: 15.5px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 6px 0 10px; letter-spacing: -0.01em; }
+  h2 { font-size: 21px; margin: 46px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 26px 0 4px; }
+  p, li { color: var(--ink); }
+  .kicker { font-size: 12.5px; color: var(--ink-muted); text-transform: uppercase; letter-spacing: .08em; }
+  .dek { font-size: 17px; color: var(--ink-2); margin: 0 0 18px; }
+  .muted { color: var(--ink-muted); }
+  code, .mono { font-family: var(--mono); font-size: 0.9em; }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 14px 16px; border-radius: var(--r); overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.55; }
+  .tldr { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 20px; }
+  .tldr ul { margin: 6px 0 0; padding-left: 20px; }
+  .tldr li { margin: 3px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; margin: 10px 0; }
+  th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--ink-2); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; padding-right: 12px; }
+  .tablewrap { overflow-x: auto; }
+
+  /* figures */
+  figure { margin: 22px 0; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; }
+  figcaption { font-size: 13px; color: var(--ink-2); margin-top: 8px; line-height: 1.5; }
+  figcaption b { color: var(--ink); }
+  .fig-title { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
+  .fig-sub { font-size: 12.5px; color: var(--ink-muted); margin: 0 0 8px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--ink-2); margin: 0 0 6px; }
+  .lg-item { display: inline-flex; align-items: center; gap: 6px; }
+  .lg-item i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
+  .lg-item i.sw { width: 10px; height: 10px; border-radius: 2px; }
+  .plot { position: relative; }
+  .plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { font-family: var(--sans); }
+  .grid { stroke: var(--grid); stroke-width: 1; }
+  .axis { stroke: var(--axis); stroke-width: 1; }
+  .tick { fill: var(--ink-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .unit { fill: var(--ink-muted); font-size: 11px; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+         border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.45; box-shadow: 0 4px 16px rgba(0,0,0,.14);
+         white-space: nowrap; display: none; z-index: 5; font-variant-numeric: tabular-nums; }
+  .tip .row { display: flex; align-items: center; gap: 6px; }
+  .tip i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; }
+  .tip b { font-weight: 600; }
+
+  /* controls */
+  .controls { position: sticky; top: 0; z-index: 10; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r);
+              padding: 14px 16px 12px; margin: 16px 0 6px; box-shadow: 0 6px 18px rgba(0,0,0,.06); }
+  .controls .hdr { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+  .controls .hdr b { font-size: 13.5px; }
+  .controls .hdr span { font-size: 12px; color: var(--ink-muted); }
+  .ctl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 16px; }
+  .ctl label { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); }
+  .ctl label output { color: var(--ink); font-variant-numeric: tabular-nums; font-weight: 600; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--s1); margin: 2px 0 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; margin-top: 4px; }
+  .seg button { font: inherit; font-size: 12px; padding: 3px 12px; border: 0; background: transparent; color: var(--ink-2); cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--s1); color: #fff; }
+  .resetbtn { font: inherit; font-size: 12px; border: 1px solid var(--line); background: transparent; color: var(--ink-2); border-radius: 7px; padding: 3px 10px; cursor: pointer; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+  .tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; }
+  .tile .lbl { font-size: 12px; color: var(--ink-2); }
+  .tile .val { font-size: 22px; font-weight: 600; margin-top: 2px; }
+  .tile .sub { font-size: 11.5px; color: var(--ink-muted); }
+
+  .callout { border-left: 3px solid var(--s1); padding: 4px 0 4px 14px; margin: 14px 0; color: var(--ink-2); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 640px) { .two { grid-template-columns: 1fr; } h1 { font-size: 25px; } }
+  .heatwrap canvas { display: none; }
+  .scale { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--ink-muted); margin-top: 6px; }
+  .scale .bar { height: 8px; width: 160px; border-radius: 4px; }
+  .footnote { font-size: 12.5px; color: var(--ink-muted); }
+  .mock { border-radius: var(--r); overflow: hidden; }
+</style>
+</head>
+<body>
+<article class="doc">
+
+<div class="kicker">Design write-up · v0.1 · 15 Nov 2026</div>
+<h1>UMBRA: a dynamic resonance suppressor for Ableton Live</h1>
+<p class="dek">A from-scratch take on the soothe idea: find the frequencies that ring louder than the ones around them <em>right now</em>, turn only those down, then let go.</p>
+
+<div class="tldr">
+  <b>TL;DR</b>
+  <ul>
+    <li><b>What it is:</b> a dynamic EQ that works in the frequency domain, with ~1,000 independent bands. Each band's gain depends on how far that frequency sticks out above a smoothed estimate of the spectrum around it, so it reacts to <em>shape</em>, not loudness.</li>
+    <li><b>Format:</b> VST3 (Windows + macOS) and AU (macOS), built with JUCE 8. It goes on any Live track, return or rack chain.</li>
+    <li><b>Latency:</b> 2,048 samples (42.7 ms at 48 kHz) in Standard mode. Live's delay compensation hides it on playback. A 1,024-sample Low-latency mode is there for tracking.</li>
+    <li><b>CPU:</b> one forward and one inverse FFT per channel every 512 samples, which works out to roughly 1% of one core per stereo instance (estimate, measured in M1).</li>
+    <li><b>The figures are real.</b> Every chart below is computed in this page by a JavaScript copy of the algorithm, running on a synthetic test clip. Move the controls in §3 and the charts recompute.</li>
+  </ul>
+</div>
+
+<div class="tiles" id="tiles">
+  <div class="tile"><div class="lbl">Null test at Depth 0</div><div class="val" id="t-null">…</div><div class="sub">output vs input, whole clip</div></div>
+  <div class="tile"><div class="lbl">Deepest cut, snapshot frame</div><div class="val" id="t-peak">…</div><div class="sub" id="t-peak-sub">&nbsp;</div></div>
+  <div class="tile"><div class="lbl">Average cut over the clip</div><div class="val" id="t-mean">…</div><div class="sub">inside the focus band</div></div>
+  <div class="tile"><div class="lbl">Reference model speed</div><div class="val" id="t-speed">…</div><div class="sub">mono, plain JS, no SIMD</div></div>
+</div>
+
+<h2 id="s1">1. The problem</h2>
+<p>A static EQ cut stays at the same frequency all the time, but resonances in real recordings come and go. A vocal gets harsh around 3 kHz on certain vowels. A hi-hat rings at one pitch on some hits. An acoustic guitar body booms on a couple of notes. Cut deep enough to fix the worst moment and you dull every other moment. A multiband compressor reacts to time but is far too coarse: four or five wide bands can't isolate a peak that's a sixth of an octave wide.</p>
+<p>What we want is a cut that is:</p>
+<ul>
+  <li><b>narrow:</b> shaped like the resonance, not like a shelf;</li>
+  <li><b>only there while the problem is:</b> on when the peak shows up, off when it leaves;</li>
+  <li><b>relative:</b> triggered by a frequency standing out from its neighbours, not by absolute level, so it behaves the same whether the track peaks at −20 or −2 dBFS.</li>
+</ul>
+<p>Just as important is what it must <em>not</em> do. It shouldn't dull the whole track. Content that's broad and locally flat, like sibilance, transients and noise, should pass. It shouldn't pump or warble (the "musical noise" of bad spectral processing), and it shouldn't smear transients. Most of the design below exists to meet those constraints.</p>
+
+<h2 id="s2">2. Signal flow</h2>
+<figure>
+  <div class="panel"><div class="fig-title">Figure 1. One frame through UMBRA</div>
+  <div class="fig-sub">Left column: the audio path. Right column: the detector that computes the gain mask. Everything in the right column runs once per hop (every 512 samples at 48 kHz).</div>
+  <div id="fig-flow"></div></div>
+  <figcaption>The audio is only multiplied by a real, zero-phase gain per bin, so UMBRA changes magnitudes and adds a fixed delay. It never changes phase relationships, which keeps it mono- and parallel-safe.</figcaption>
+</figure>
+
+<section class="s3wrap">
+<h2 id="s3">3. The algorithm, step by step</h2>
+<p>The controls below drive every figure in this section. The test clip is 1.6 s at 48 kHz: a vocal-like harmonic tone with broad formants, a <b>fixed narrow resonance at 3.2 kHz</b>, a <b>whistle at about 6 kHz from 0.45 to 1.05 s</b>, a snare-like noise burst at 0.20 s and a sibilant burst at 1.20 s (details in <a href="#appA">Appendix A</a>). The spectrum figures show one <em>snapshot</em> frame, which you choose with the last slider.</p>
+
+<div class="controls" id="controls">
+  <div class="hdr"><b>UMBRA controls (drive Figures 2–8)</b><span><span id="busy">computing…</span> <button class="resetbtn" id="reset" style="margin-left:8px">Reset</button></span></div>
+  <div class="ctl-grid">
+    <div class="ctl"><label>Depth <output id="o-depth"></output></label><input id="depth" type="range" min="0" max="20" step="0.5"></div>
+    <div class="ctl"><label>Sharpness <output id="o-sharpness"></output></label><input id="sharpness" type="range" min="0" max="10" step="0.1"></div>
+    <div class="ctl"><label>Selectivity <output id="o-selectivity"></output></label><input id="selectivity" type="range" min="0" max="10" step="0.1"></div>
+    <div class="ctl"><label>Attack <output id="o-attack"></output></label><input id="attack" type="range" min="1" max="50" step="1"></div>
+    <div class="ctl"><label>Release <output id="o-release"></output></label><input id="release" type="range" min="10" max="500" step="5"></div>
+    <div class="ctl"><label>Focus low <output id="o-focusLo"></output></label><input id="focusLo" type="range" min="0" max="1" step="0.005"></div>
+    <div class="ctl"><label>Focus high <output id="o-focusHi"></output></label><input id="focusHi" type="range" min="0" max="1" step="0.005"></div>
+    <div class="ctl"><label>Snapshot time <output id="o-snap"></output></label><input id="snap" type="range" min="0.05" max="1.55" step="0.01"></div>
+    <div class="ctl"><label>Mode</label>
+      <div class="seg" role="group" aria-label="Mode"><button id="m-soft" aria-pressed="true">Soft</button><button id="m-hard" aria-pressed="false">Hard</button></div>
+    </div>
+  </div>
+</div>
+
+<h3>3.1 Framing: STFT with perfect reconstruction</h3>
+<p>Audio goes into a FIFO. Every <code>H = N/4</code> samples we take the last <code>N</code> samples, multiply by a window, FFT, process, inverse-FFT, window again and overlap-add. Defaults: <code>N = 2048</code> at 44.1/48 kHz. N doubles at 88.2/96 kHz and quadruples at 176.4/192 kHz, so time and frequency resolution in seconds and Hz stay the same at every sample rate (and so does the sound of a preset).</p>
+<p>Analysis and synthesis both use a <b>√Hann</b> window. Their product is a Hann window, and Hann windows at 75% overlap sum to exactly 2, so with all gains at 1 the chain reconstructs the input perfectly up to a constant delay. The first tile above checks that on the whole clip. Using √Hann on the output side also fades out any time-aliasing the gain mask causes at the frame edges.</p>
+<pre>x_t[n] = w[n] · x[tH + n],   w[n] = √(½ − ½cos(2πn/N))
+X_t[k] = FFT(x_t)[k],         k = 0 … N/2
+y[tH + n] += ½ · w[n] · IFFT(G_t · X_t)[n]</pre>
+
+<h3>3.2 Detection spectrum</h3>
+<p>The detector doesn't look at raw <code>|X|²</code>. On noisy content a single bin's magnitude jumps around by ±5 dB from frame to frame, and a detector driven by that trips on random bins. That's what you hear as musical noise. So each bin's power is first integrated with a one-pole filter (τ = 15 ms, about 1.4 hops):</p>
+<pre>P_t[k] = a·P_{t−1}[k] + (1−a)·|X_t[k]|²,    a = exp(−H / (fs · 15 ms))</pre>
+<p>15 ms is short enough to catch a resonance on a single syllable and long enough to settle the noise. The attack and release controls come later, on the gain, not on the detector.</p>
+
+<h3>3.3 Robust spectral envelope (Sharpness)</h3>
+<p>This step is the core of the plugin. "Resonance" means "louder than the spectrum around it", so we need a good estimate of <em>the spectrum around it</em>. UMBRA uses a log-frequency moving average in the <b>power</b> domain, in two passes:</p>
+<pre>E1 = box_b(P)                    b = 2^(−Sharpness/3.3) octaves, never narrower than 500 Hz
+E  = box_b( min(P, E1 · 10^(6/10)) )    clip anything > 6 dB over the first pass, average again</pre>
+<p>Three choices matter here:</p>
+<ul>
+  <li><b>Power, not dB.</b> Averaging in dB sits halfway between harmonic peaks and the valleys between them, so every harmonic looks like a resonance. Averaging power sits much closer to the peaks, so a harmonic series reads as roughly "normal" and only a peak that clearly beats its neighbours stands out.</li>
+  <li><b>Two passes with clipping.</b> A big resonance lifts its own average and partly hides itself. Clipping it at the first-pass envelope plus 6 dB and averaging again stops the peak from raising the bar it's measured against.</li>
+  <li><b>Octave-proportional width with a floor.</b> Width in octaves means a 100 Hz room mode and a 6 kHz whistle are judged on the same musical scale. The 500 Hz floor matters at low frequencies, where a fraction of an octave gets narrower than the spacing between harmonics.</li>
+</ul>
+<p><b>Sharpness</b> sets <code>b</code>: from 1 octave at 0 (broad bumps count as resonances, so cuts are wide) to about ⅛ octave at 10 (only needle-thin peaks count).</p>
+
+<figure>
+  <div class="panel"><div class="fig-title">Figure 2. Detection: what counts as a resonance</div>
+  <div class="fig-sub" id="fig2-sub">Snapshot frame. The shaded area is where the spectrum rises above envelope + threshold. Only those regions get cut.</div>
+  <div id="fig2"></div></div>
+  <figcaption>At the default settings, look at 3.2 kHz (the fixed resonance) and, during 0.45–1.05 s, 6 kHz (the whistle). The broad formant bumps under 3 kHz mostly stay below the line. One thing it gets wrong: the harmonic at ~516 Hz, right on the first formant, really does stand ~12 dB above its surroundings and gets flagged. Dots mark the three most-cut regions in this frame. Telling a loud harmonic from a resonance is the hardest problem in this kind of plugin (§8). Raising <b>Selectivity</b> only shrinks that cut, because the harmonic really is a peak. Moving <b>Focus low</b> above ~750 Hz (half an octave of skirt past 516 Hz) removes it.</figcaption>
+</figure>
+
+<h3>3.4 Gain computer (Depth, Selectivity, Mode)</h3>
+<p>For each bin, the <em>excess</em> is how far the detection spectrum sits above the envelope, minus a threshold θ set by <b>Selectivity</b>. Excess turns into gain reduction through a saturating curve whose ceiling is <b>Depth</b>:</p>
+<pre>e[k]  = 10·log10(P[k] / E[k]) − θ,           θ = 2 + 0.8 · Selectivity   (dB)
+g*[k] = −Depth · (1 − exp(−e[k] / κ)) · w(f_k)   if e[k] > 0, else 0
+κ     = 8 dB (Soft) | 3 dB (Hard)</pre>
+<p>The curve never exceeds Depth. That's a promise to the user: at Depth 6 no bin ever drops more than 6 dB, however big the resonance. <b>Soft</b> reaches the ceiling gradually, so mild peaks get mild cuts. <b>Hard</b> gets close to the ceiling within a few dB of excess, which acts more like a gate on the resonance.</p>
+<p><b>How the default was chosen.</b> Selectivity trades cuts on real resonances against collateral cuts on harmonics. On the test clip, energy change in each region at the 0.8 s snapshot:</p>
+<div class="tablewrap"><table>
+  <thead><tr><th>Selectivity</th><th class="num">3.2 kHz resonance</th><th class="num">6 kHz whistle</th><th class="num">516 Hz harmonic</th><th class="num">600 Hz – 2.8 kHz (collateral)</th><th class="num">6.5 – 12 kHz (collateral)</th></tr></thead>
+  <tbody>
+    <tr><td>4</td><td class="num">−4.8 dB</td><td class="num">−6.7 dB</td><td class="num">−4.3 dB</td><td class="num">−2.0 dB</td><td class="num">−1.0 dB</td></tr>
+    <tr><td>5</td><td class="num">−4.5 dB</td><td class="num">−6.5 dB</td><td class="num">−3.9 dB</td><td class="num">−1.5 dB</td><td class="num">−0.6 dB</td></tr>
+    <tr><td><b>6 (default)</b></td><td class="num">−4.3 dB</td><td class="num">−6.4 dB</td><td class="num">−3.5 dB</td><td class="num">−0.9 dB</td><td class="num">−0.2 dB</td></tr>
+    <tr><td>7</td><td class="num">−4.0 dB</td><td class="num">−6.2 dB</td><td class="num">−3.1 dB</td><td class="num">−0.4 dB</td><td class="num">−0.1 dB</td></tr>
+  </tbody>
+</table></div>
+<p>From 4 to 6 the collateral cuts drop by more than half while the targets lose only about half a dB. Past 6 the targets start to give ground too. Neither target reaches the 8 dB Depth, for two reasons. On the Soft curve a peak has to stand far above θ to approach the ceiling (Figure 3), and these numbers are energy over a band that includes neighbouring bins, which get cut less. These numbers come from a synthetic clip, so the real default gets set in M4 on actual material.</p>
+<figure>
+  <div class="panel"><div class="fig-title">Figure 3. Transfer curve: excess in, gain reduction out</div>
+  <div class="fig-sub" id="fig3-sub"></div>
+  <div id="fig3"></div></div>
+  <figcaption>The x-axis is the bin's level above the envelope, before the threshold. Nothing happens until it passes θ. Depth sets the floor of both curves, and Mode sets how quickly they reach it.</figcaption>
+</figure>
+
+<h3>3.5 Focus weighting</h3>
+<p><code>w(f)</code> is 1 inside the focus band [Focus low, Focus high] and falls to 0 over half an octave outside it, with a raised-cosine skirt. It multiplies the gain, not the detection, so energy outside the band still sets the envelope. Narrowing the band doesn't change what counts as a resonance inside it.</p>
+
+<h3>3.6 Shaping the mask in frequency and time (Attack, Release)</h3>
+<p>The raw target <code>g*</code> is jagged, sometimes a single bin wide. Applying it as-is gives notch-like cuts that sound phasey and ring for a whole frame. Two steps fix this:</p>
+<ol>
+  <li><b>Across frequency:</b> widen each cut with a log-frequency min-filter, then smooth it with a box of the same width (<code>b/3</code> octaves). The min-filter keeps the depth and the box turns it into a bell. Smoothing alone would average a one-bin cut down to nothing; the first version of the reference model did exactly that and only managed −0.7 dB on a −6.8 dB target.</li>
+  <li><b>Across time:</b> each bin gets its own attack/release smoother, running once per hop. "Attack" means the gain is going <em>down</em>.</li>
+</ol>
+<pre>ĝ = box_{b/3}( min_{b/3}(g*) )
+G_t[k] = c·G_{t−1}[k] + (1−c)·ĝ[k],   c = exp(−H/(fs·τ)),  τ = Attack if ĝ[k] &lt; G_{t−1}[k] else Release</pre>
+<figure>
+  <div class="panel"><div class="fig-title">Figure 4. The gain mask for the snapshot frame</div>
+  <div class="fig-sub">Raw per-bin target versus the gain actually applied after widening, smoothing and attack/release.</div>
+  <div id="fig4"></div></div>
+  <figcaption>Jagged spikes in, smooth bells out. Where the applied curve is deeper than the raw target, the release is still holding a cut from earlier frames.</figcaption>
+</figure>
+<figure>
+  <div class="panel"><div class="fig-title">Figure 5. One band over time: the 6 kHz bin</div>
+  <div class="fig-sub">Shaped target (before time smoothing) versus the applied gain, across the whole clip.</div>
+  <div id="fig5"></div></div>
+  <figcaption>The whistle comes in at 0.45 s and leaves at 1.05 s. Attack sets how fast the applied gain dives to the target, Release how long it takes to recover. Short release follows the whistle exactly; long release keeps the cut down between events and sounds smoother but more "processed". The small dips outside the whistle are the tone's own 35th harmonic (≈ 5.95 kHz) swinging through this bin with the vibrato.</figcaption>
+</figure>
+
+<h3>3.7 Resynthesis, Mix and Delta</h3>
+<p>The applied gain multiplies both the positive- and negative-frequency bins (real, zero-phase), followed by an inverse FFT, √Hann and overlap-add. The dry signal is delayed by exactly the STFT latency inside the plugin, so <b>Mix</b> is a true parallel blend with no comb filtering. <b>Delta</b> outputs <code>dry − wet</code>: only what UMBRA is removing. It's the fastest way to hear whether you're cutting the resonance or the vocal.</p>
+<figure>
+  <div class="panel"><div class="fig-title">Figure 6. Before and after, snapshot frame</div>
+  <div class="fig-sub">Input spectrum versus output spectrum. The output is measured from the processed audio with the same analysis, not estimated.</div>
+  <div id="fig6"></div></div>
+  <figcaption>The big differences are at the flagged peaks: 3.2 kHz, the 6 kHz whistle and the 516 Hz harmonic. Elsewhere the two curves sit within about a decibel. It's a bit more below 200 Hz, where the 170 Hz fundamental falls inside the focus band's skirt, and the small offset that remains comes from harmonics that just clear the threshold (Figure 4). Push Selectivity down to 3 and watch that offset grow: that's what over-processing looks like.</figcaption>
+</figure>
+<figure>
+  <div class="panel"><div class="fig-title">Figure 7. Gain reduction across the whole clip</div>
+  <div class="fig-sub">Time (x) by frequency (y, log). Stronger colour means more reduction. Hover any cell for its value.</div>
+  <div id="fig7" class="heatwrap"></div>
+  <div class="scale" id="fig7-scale"></div></div>
+  <figcaption>Read it like a spectrogram of the cuts. The 3.2 kHz resonance and the 516 Hz formant harmonic are steady horizontal lines, the whistle a band at 6 kHz switching on and off, and the snare (0.2 s) and sibilance (1.2 s) barely register because they're broad. A horizontal line that never moves is a hint that a static EQ cut would do the same job more cheaply.</figcaption>
+</figure>
+
+</section>
+
+<h2 id="s4">4. Controls</h2>
+<div class="tablewrap"><table>
+  <thead><tr><th>Control</th><th>Range</th><th>Default</th><th>What it does internally</th></tr></thead>
+  <tbody>
+    <tr><td><b>Depth</b></td><td>0 – 20 dB</td><td>8 dB</td><td>Ceiling of the gain curve. No bin is ever cut by more than this.</td></tr>
+    <tr><td><b>Sharpness</b></td><td>0 – 10</td><td>5</td><td>Envelope width <code>b = 2^(−S/3.3)</code> octaves (1 → ⅛). Mask smoothing width <code>b/3</code>.</td></tr>
+    <tr><td><b>Selectivity</b></td><td>0 – 10</td><td>6</td><td>Threshold <code>θ = 2 + 0.8·Sel</code> dB above the envelope.</td></tr>
+    <tr><td><b>Attack</b></td><td>1 – 50 ms</td><td>5 ms</td><td>Per-bin one-pole time constant when the gain is falling.</td></tr>
+    <tr><td><b>Release</b></td><td>10 – 500 ms</td><td>100 ms</td><td>Per-bin one-pole time constant when the gain is recovering.</td></tr>
+    <tr><td><b>Mode</b></td><td>Soft / Hard</td><td>Soft</td><td>Knee <code>κ</code> = 8 dB / 3 dB.</td></tr>
+    <tr><td><b>Focus low / high</b></td><td>20 Hz – 20 kHz</td><td>200 Hz / 18 kHz</td><td>Weight <code>w(f)</code> on the gain, ½-octave raised-cosine skirts. Drag handles on the display.</td></tr>
+    <tr><td><b>Mix</b></td><td>0 – 100%</td><td>100%</td><td>Blend with the latency-aligned dry signal.</td></tr>
+    <tr><td><b>Delta</b></td><td>Off / On</td><td>Off</td><td>Output <code>dry − wet</code> (only what's being removed).</td></tr>
+    <tr><td><b>Output</b></td><td>±12 dB</td><td>0 dB</td><td>Post gain.</td></tr>
+    <tr><td><b>Stereo</b></td><td>L/R · M/S · Mid · Side</td><td>L/R</td><td>Channel encoding before the STFT. Mid/Side modes process one channel and pass the other through.</td></tr>
+    <tr><td><b>Link</b></td><td>0 – 100%</td><td>100%</td><td>Blend between per-channel and shared (max) detection (§5).</td></tr>
+    <tr><td><b>Sidechain</b></td><td>Off / On</td><td>Off</td><td>Detect on the aux input and apply to the main input (§5).</td></tr>
+    <tr><td><b>Quality</b></td><td>Low-latency · Standard · High</td><td>Standard</td><td><code>N</code> = 1024 / 2048 / 4096 at 48 kHz. Changes latency, so it's not automatable.</td></tr>
+  </tbody>
+</table></div>
+<p class="muted">All continuous controls are automatable. Gains are recomputed once per hop and mapped values are interpolated across the hop, so automation never zippers.</p>
+
+<h2 id="s5">5. Stereo, Mid/Side and sidechain</h2>
+<p><b>Link.</b> Detecting each channel independently can cut a peak on the left and not the right, which moves the stereo image. With Link at 100% both channels share one detection spectrum, <code>P = max(P_L, P_R)</code> per bin, so they get identical gains. Link blends between the two: <code>P_ch' = (1−λ)·P_ch + λ·max(P_L, P_R)</code>.</p>
+<p><b>Mid/Side.</b> Encode <code>M = (L+R)/2, S = (L−R)/2</code> before the STFT and decode after. "Side only" is the classic trick for harsh, wide reverb returns and doubled guitars without touching the centre.</p>
+<p><b>External sidechain.</b> The plugin declares an optional stereo aux input bus. When Sidechain is on, the detector reads the aux spectrum and the gains go on the main signal. Example: carve guitar or synth resonances only where they collide with the vocal. In Live, a VST3 plug-in's aux input shows up in the device's sidechain routing chooser (to verify on Live 11 and 12 in M3).</p>
+
+<h2 id="s6">6. Living inside Ableton Live</h2>
+<h3>Formats and install</h3>
+<ul>
+  <li><b>VST3</b> on Windows and macOS, <b>AU</b> on macOS. These are the two formats Live loads natively. CLAP would be nice for other hosts but isn't needed for Live.</li>
+  <li>Install paths: <code>C:\Program Files\Common Files\VST3</code> on Windows; <code>/Library/Audio/Plug-Ins/VST3</code> and <code>/Library/Audio/Plug-Ins/Components</code> on macOS. In Live: <i>Settings → Plug-Ins → Use VST3 Plug-In System Folders</i>, then rescan.</li>
+  <li>Universal binary (arm64 + x86_64) on macOS, signed and notarized, or Live on Apple Silicon won't load it cleanly.</li>
+</ul>
+<h3>Latency and delay compensation</h3>
+<p>UMBRA reports its latency to the host (<code>setLatencySamples(N)</code>). Live's delay compensation (on by default, in the Options menu) delays everything else so playback stays in sync. The cost shows up only when you play <em>through</em> it live:</p>
+<div class="tablewrap"><table>
+  <thead><tr><th>Quality</th><th class="num">N at 44.1 / 48 kHz</th><th class="num">Latency at 44.1 kHz</th><th class="num">Latency at 48 kHz</th><th class="num">Latency at 96 kHz*</th><th class="num">Bin spacing (48 kHz)</th></tr></thead>
+  <tbody>
+    <tr><td>Low-latency</td><td class="num">1,024</td><td class="num">23.2 ms</td><td class="num">21.3 ms</td><td class="num">21.3 ms</td><td class="num">46.9 Hz</td></tr>
+    <tr><td><b>Standard</b></td><td class="num">2,048</td><td class="num">46.4 ms</td><td class="num">42.7 ms</td><td class="num">42.7 ms</td><td class="num">23.4 Hz</td></tr>
+    <tr><td>High</td><td class="num">4,096</td><td class="num">92.9 ms</td><td class="num">85.3 ms</td><td class="num">85.3 ms</td><td class="num">11.7 Hz</td></tr>
+  </tbody>
+</table></div>
+<p class="footnote">* N doubles at 96 kHz, so the latency in milliseconds stays the same.</p>
+<ul>
+  <li><b>Tracking:</b> on a record-armed, monitored track, use Low-latency, or bypass while recording. Live's <i>Reduced Latency When Monitoring</i> option skips compensation on monitored tracks, so UMBRA's delay will be audible there.</li>
+  <li><b>Changing Quality changes latency.</b> The plugin tells the host, but some hosts only re-align on transport stop. Quality is not automatable for that reason and the UI shows "applies on stop".</li>
+  <li><b>Racks:</b> Live compensates parallel chains, and Mix is already compensated internally, so UMBRA in one chain of an Audio Effect Rack won't comb-filter against the others.</li>
+</ul>
+<h3>Host behaviour we have to survive</h3>
+<ul>
+  <li><b>Variable block sizes.</b> Live may call <code>processBlock</code> with any size, including odd ones around automation and loop points. The STFT FIFO decouples the hop from the host block, so this costs nothing.</li>
+  <li><b>Freeze, Flatten, Export.</b> Offline renders must match real-time renders bit for bit. No randomness, no wall-clock timing, all state cleared in <code>reset()</code>.</li>
+  <li><b>Mono and stereo tracks.</b> Support 1→1 and 2→2 layouts plus the optional stereo sidechain.</li>
+  <li><b>Sample-rate and buffer changes</b> reallocate in <code>prepareToPlay</code>, never on the audio thread.</li>
+</ul>
+
+<h2 id="s7">7. Implementation plan</h2>
+<h3>Architecture</h3>
+<pre>umbra/
+├─ core/                    # pure C++17, no JUCE: testable on its own
+│  ├─ Stft.h                # FIFO, √Hann windows, overlap-add, latency = N
+│  ├─ Detector.h            # integration, robust envelope, excess, gain curve, focus
+│  ├─ MaskShaper.h          # log-freq min-filter + box, per-bin attack/release
+│  ├─ Engine.h/.cpp         # channels, link, M/S, sidechain, mix/delta, param smoothing
+│  └─ Fft.h                 # thin wrapper (PFFFT: BSD, SIMD real FFT)
+├─ plugin/
+│  ├─ PluginProcessor.*     # JUCE AudioProcessor, APVTS params, bus layouts
+│  ├─ PluginEditor.*        # spectrum + GR display, knobs, focus handles
+│  └─ AnalysisTap.h         # lock-free triple buffer: audio thread → UI
+├─ tests/                   # null test, sweep tests, determinism, block-size fuzz
+└─ tools/umbra-render       # offline CLI: wav in → wav out + CSV of internals</pre>
+<h3>Real-time rules</h3>
+<ul>
+  <li>No allocation, locks, logging or system calls on the audio thread. Every buffer is sized in <code>prepareToPlay</code>.</li>
+  <li>Parameters are read from atomics once per block. Mapped values (envelope width, θ, time constants) are recomputed once per hop and interpolated.</li>
+  <li>The UI gets 256 log-spaced points (input spectrum, applied gain) through a triple buffer at the hop rate. The editor repaints at 60 Hz from whatever is newest. Dropped frames are fine; blocking is not.</li>
+  <li>Flush denormals (<code>juce::ScopedNoDenormals</code>). The per-bin smoothers decay toward 0 dB forever on silence.</li>
+</ul>
+<h3>CPU budget</h3>
+<p>Per channel per hop: one real FFT and one inverse (≈ 2 × 5·(N/2)·log₂N ≈ 110k flops at N = 2048), plus about 10 linear passes over 1,025 bins for detection and shaping, and the min-filter (≈ 60k ops at the widest setting). Call it ~200k operations per hop. At 48 kHz that's 94 hops per second, so ~19 M ops/s per channel and ~40 M per stereo instance. That's around 1% of one modern core before SIMD. The JavaScript reference that drew these charts runs at the speed in the last tile above, single-threaded with no SIMD, which leaves a wide margin.</p>
+
+<figure>
+  <div class="panel" style="padding:16px"><div class="fig-title">Figure 8. Proposed UI (live mock-up)</div>
+  <div class="fig-sub">Drawn from the same snapshot frame and controls as the figures above.</div>
+  <div id="fig8" class="mock"></div></div>
+  <figcaption>One big display: input spectrum in grey, live gain reduction hanging from the top in orange, and the focus band as two draggable handles. Hover any frequency on the real display to read its current cut. The core controls sit below the display, routing and quality on the right.</figcaption>
+</figure>
+
+<h2 id="s8">8. Artifacts and how we fight them</h2>
+<div class="tablewrap"><table>
+  <thead><tr><th>Artifact</th><th>Cause</th><th>Mitigation</th></tr></thead>
+  <tbody>
+    <tr><td><b>Musical noise</b> (chirpy warbling on noisy material)</td><td>Random per-bin fluctuations trip the detector.</td><td>15 ms detection integration, threshold θ, mask widening and smoothing, a Depth ceiling.</td></tr>
+    <tr><td><b>Harmonics mistaken for resonances</b></td><td>A loud harmonic on a formant is locally a peak (Figure 2, ~516 Hz).</td><td>Power-domain envelope, 500 Hz width floor, Selectivity, Focus. Roadmap: pitch-aware detection, and a stability test, since real resonances stay at a fixed frequency while the notes change and harmonics move with pitch.</td></tr>
+    <tr><td><b>Transient smearing / pre-echo</b></td><td>A gain change spreads over the 2,048-sample window.</td><td>Most transients are broadband and never get cut (Figure 7, 0.2 s). Roadmap: a transient guard that holds gains on spectral-flux spikes, plus Low-latency mode.</td></tr>
+    <tr><td><b>Poor low-end resolution</b></td><td>23 Hz bins are a quarter-octave wide at 100 Hz.</td><td>High mode (11.7 Hz). Roadmap: a multi-resolution split with N = 8,192 below ~300 Hz.</td></tr>
+    <tr><td><b>Time-aliasing</b> from the mask</td><td>Multiplying by a mask is circular convolution.</td><td>The mask is smooth across frequency, so its impulse response is short. The √Hann synthesis window fades what's left.</td></tr>
+    <tr><td><b>Over-processing</b> ("lifeless" mixes)</td><td>Too much Depth, too low Selectivity.</td><td>Conservative defaults, Delta monitoring, Mix, and a GR readout that makes overuse visible.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="s9">9. Test plan</h2>
+<ul>
+  <li><b>Null test:</b> Depth 0 must reproduce the delayed input with error below −120 dB (the reference model reaches the figure in the first tile). Run it at every sample rate and Quality setting.</li>
+  <li><b>Latency truth:</b> in Live, duplicate a track, put UMBRA at Depth 0 on one copy and a phase-inverted Utility on the other. With compensation on, the sum must be silent.</li>
+  <li><b>Targeted cuts:</b> a static peaking boost on pink noise has to be cut at the right frequency and within ±1 dB of the predicted depth. A swept narrow boost must be followed with a delay set by Attack.</li>
+  <li><b>Leave-alone cases:</b> on pink noise, white noise, a clean drum loop and a dry vocal, the average cut must stay under a fixed budget at default settings (catches over-eager detection).</li>
+  <li><b>Determinism:</b> real-time render, offline render, and renders at block sizes 1…4,096 (fuzzed) must match bit for bit.</li>
+  <li><b>Automation:</b> sweep every parameter through its range at audio rate. No clicks, no NaNs, no denormal CPU spikes.</li>
+  <li><b>Load:</b> 32 stereo instances in a Live set, Live CPU meter recorded on a reference Windows and Apple Silicon machine.</li>
+  <li><b>Listening panel:</b> blind A/B against a static EQ tuned for the same peaks, on vocals, acoustic guitar, overheads and full mixes.</li>
+</ul>
+
+<h2 id="s10">10. Milestones</h2>
+<div class="tablewrap"><table>
+  <thead><tr><th>#</th><th>Deliverable</th><th>Done when</th></tr></thead>
+  <tbody>
+    <tr><td>M0</td><td>C++ core plus the offline <code>umbra-render</code> CLI, matching this JS reference</td><td>Null and targeted-cut tests pass; C++ and JS outputs agree to −90 dB on the test clip.</td></tr>
+    <tr><td>M1</td><td>JUCE VST3 shell: parameters, latency reporting, a basic generic UI</td><td>Loads in Live 12 on Windows; latency-truth test passes; CPU measured.</td></tr>
+    <tr><td>M2</td><td>The real editor: spectrum and GR display, focus handles, Delta</td><td>60 fps display with no audio-thread contention under load.</td></tr>
+    <tr><td>M3</td><td>Link, M/S, external sidechain, Quality modes</td><td>Sidechain routing verified in Live 11 and 12; image stays stable at Link 100%.</td></tr>
+    <tr><td>M4</td><td>Tuning pass on real material, presets</td><td>Listening-panel results; defaults locked.</td></tr>
+    <tr><td>M5</td><td>macOS AU and universal binary, signing and notarization, installers</td><td>Clean install and scan on fresh Windows and macOS machines.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="s11">11. Open questions</h2>
+<ul>
+  <li><b>Multi-resolution analysis:</b> is the low-end gain from a second, longer FFT worth the extra latency and complexity, or does High mode cover it?</li>
+  <li><b>Harmonic-aware detection:</b> pitch tracking for monophonic sources versus a cheaper "frequency stability" heuristic that works on full mixes.</li>
+  <li><b>Detection EQ:</b> should users be able to draw a sensitivity curve (more than a focus band), or is that one control too many?</li>
+  <li><b>Oversampled display:</b> drawing the GR curve at higher resolution than the bins so narrow cuts don't look blocky.</li>
+</ul>
+
+<h2 id="appA">Appendix A: the test clip</h2>
+<p>Synthesized deterministically in the page (seeded PRNG), 1.6 s at 48 kHz, mono:</p>
+<ul>
+  <li>Harmonic tone, f0 = 170 Hz with 5.2 Hz vibrato (±1.2%), harmonics up to 12 kHz falling at h<sup>−0.9</sup>, shaped by three broad formants (550, 1,500 and 2,600 Hz, 0.3-octave Gaussians). Should be left mostly alone.</li>
+  <li>Static resonance: a peaking boost, +16 dB, Q 18 at 3.2 kHz, over the whole mix. Should be tamed continuously.</li>
+  <li>Whistle: a sine at 6 kHz (±0.3% wobble), 0.45–1.05 s. Should be caught on entry and released on exit.</li>
+  <li>Snare-like noise burst at 0.20 s (45 ms decay) and a sibilant noise burst at 1.20 s (shaped around 7 kHz). Broadband, so they should pass.</li>
+  <li>A noise floor at about −56 dBFS.</li>
+</ul>
+<h2 id="appB">Appendix B: about this document</h2>
+<p>The figures come from <code>docs/figures/umbra-ref.js</code>, a direct transcription of §3 into JavaScript (about 250 lines, its own FFT, no dependencies). It's the spec the C++ core has to match in M0. Nothing here is the plugin itself; that gets built after this write-up is signed off.</p>
+<p class="footnote">UMBRA is made by Chained Up Audio. It is an independent design for the dynamic-resonance-suppression category that oeksound's soothe popularized. It uses none of their code, assets or naming, and soothe is a trademark of oeksound.</p>
+
+</article>
+
+<script>
+// UMBRA reference model (JavaScript).
+// This is NOT the plugin. It is a direct, offline transcription of the algorithm in the
+// write-up, used to generate every figure from real computation instead of hand-drawn curves.
+// Runs in the browser (inlined into the write-up) and in Node (for sanity checks).
+
+(function (root) {
+  "use strict";
+
+  // ---------- small utilities ----------
+  function mulberry32(seed) {
+    return function () {
+      seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const dB = (p) => 10 * Math.log10(p + 1e-20);
+
+  // In-place iterative radix-2 complex FFT. inverse=true computes the unscaled inverse.
+  function makeFFT(N) {
+    const levels = Math.log2(N) | 0;
+    const rev = new Uint32Array(N);
+    for (let i = 0; i < N; i++) {
+      let r = 0;
+      for (let b = 0; b < levels; b++) r |= ((i >>> b) & 1) << (levels - 1 - b);
+      rev[i] = r;
+    }
+    const cos = new Float64Array(N / 2), sin = new Float64Array(N / 2);
+    for (let i = 0; i < N / 2; i++) { cos[i] = Math.cos((2 * Math.PI * i) / N); sin[i] = Math.sin((2 * Math.PI * i) / N); }
+    return function fft(re, im, inverse) {
+      for (let i = 0; i < N; i++) {
+        const j = rev[i];
+        if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+      }
+      const sgn = inverse ? 1 : -1;
+      for (let size = 2; size <= N; size <<= 1) {
+        const half = size >>> 1, step = N / size;
+        for (let i = 0; i < N; i += size) {
+          for (let j = 0, k = 0; j < half; j++, k += step) {
+            const wr = cos[k], wi = sgn * sin[k];
+            const a = i + j, b = a + half;
+            const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+            re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+          }
+        }
+      }
+    };
+  }
+
+  // RBJ peaking EQ, applied in place.
+  function peaking(x, fs, f0, gainDb, Q) {
+    const A = Math.pow(10, gainDb / 40), w = (2 * Math.PI * f0) / fs, al = Math.sin(w) / (2 * Q);
+    const a0 = 1 + al / A;
+    const b0 = (1 + al * A) / a0, b1 = (-2 * Math.cos(w)) / a0, b2 = (1 - al * A) / a0;
+    const a1 = (-2 * Math.cos(w)) / a0, a2 = (1 - al / A) / a0;
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < x.length; i++) {
+      const y = b0 * x[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x[i]; y2 = y1; y1 = y; x[i] = y;
+    }
+  }
+
+  // ---------- the test clip ----------
+  // 1.6 s, 48 kHz. A vocal-like harmonic tone with broad formants (should be left alone),
+  // a fixed narrow resonance at 3.2 kHz (should be tamed), a whistle at ~6 kHz from
+  // 0.45–1.05 s (should be caught and released), a snare-ish noise burst at 0.20 s and a
+  // sibilant burst at 1.20 s (broadband: should mostly pass).
+  function makeTestClip(fs = 48000, dur = 1.6) {
+    const n = Math.round(fs * dur), x = new Float64Array(n), rnd = mulberry32(7);
+    const f0b = 170, formants = [[550, 2.2], [1500, 1.6], [2600, 1.2]];
+    const fg = (f) => 1 + formants.reduce((s, [fc, g]) => s + g * Math.exp(-0.5 * Math.pow(Math.log2(f / fc) / 0.3, 2)), 0);
+    const H = Math.floor(12000 / f0b), amp = new Float64Array(H + 1), ph = new Float64Array(H + 1);
+    for (let h = 1; h <= H; h++) amp[h] = 0.05 * Math.pow(h, -0.9) * fg(h * f0b);
+    for (let i = 0; i < n; i++) {
+      const t = i / fs, f0 = f0b * (1 + 0.012 * Math.sin(2 * Math.PI * 5.2 * t));
+      const env = Math.min(1, t / 0.02, (dur - t) / 0.02);
+      let s = 0;
+      for (let h = 1; h <= H; h++) { ph[h] += (2 * Math.PI * h * f0) / fs; s += amp[h] * Math.sin(ph[h]); }
+      s *= env;
+      s += 0.0015 * (rnd() * 2 - 1); // noise floor
+      if (t >= 0.2 && t < 0.5) s += 0.35 * (rnd() * 2 - 1) * Math.exp(-(t - 0.2) / 0.045); // snare-ish
+      x[i] = s;
+    }
+    peaking(x, fs, 3200, 16, 18); // the fixed resonance (think: a ringy room mode / mic peak)
+    // sibilant burst, band-limited ~5–10 kHz
+    const sib = new Float64Array(n);
+    for (let i = Math.round(1.2 * fs); i < Math.round(1.36 * fs); i++) {
+      const t = i / fs; sib[i] = 0.05 * (rnd() * 2 - 1) * Math.min(1, (t - 1.2) / 0.01, (1.36 - t) / 0.02);
+    }
+    peaking(sib, fs, 7000, 12, 0.8);
+    let wph = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / fs;
+      x[i] += sib[i];
+      if (t >= 0.45 && t < 1.05) {
+        wph += (2 * Math.PI * 6000 * (1 + 0.003 * Math.sin(2 * Math.PI * 6 * t))) / fs;
+        x[i] += 0.012 * Math.sin(wph) * Math.min(1, (t - 0.45) / 0.015, (1.05 - t) / 0.015);
+      }
+    }
+    return { x, fs, dur };
+  }
+
+  // ---------- parameter mapping (identical to the write-up's table) ----------
+  function mapParams(p) {
+    return {
+      depth: p.depth,                                   // dB, ceiling of reduction
+      envOct: Math.pow(2, -p.sharpness / 3.3),          // envelope width in octaves (1.0 → ~0.12)
+      maskOct: Math.pow(2, -p.sharpness / 3.3) / 3,     // gain-mask smoothing width in octaves
+      theta: 2 + 0.8 * p.selectivity,                    // dB above envelope before anything happens
+      knee: p.mode === "hard" ? 3 : 8,                  // dB, transfer-curve knee
+      attack: p.attack / 1000, release: p.release / 1000,
+      fLo: p.focusLo, fHi: p.focusHi,
+      envMinHz: 500,                                    // envelope never narrower than this (full width)
+      detTau: 0.015,                                    // detection integration time, s
+      clipMargin: 6,                                    // dB, robust-envelope clip margin
+    };
+  }
+
+  // Window [lo, hi] for bin k: widthOct octaves wide (geometric), but never narrower than
+  // ±minHalf bins. The floor matters at low frequencies, where an octave-proportional window
+  // gets narrower than the spacing between harmonics and would mistake every harmonic for a
+  // resonance.
+  function win(k, K, r, minHalf) {
+    let lo = Math.floor(k / r), hi = Math.ceil(k * r);
+    if (k - lo < minHalf) lo = k - minHalf;
+    if (hi - k < minHalf) hi = k + minHalf;
+    return [Math.max(1, lo), Math.min(K, hi)];
+  }
+
+  // Log-frequency boxcar over bins 1..K using prefix sums. widthOct = full width in octaves.
+  function logBox(src, out, K, widthOct, prefix, minHalf = 1) {
+    prefix[0] = 0;
+    for (let k = 0; k <= K; k++) prefix[k + 1] = prefix[k] + src[k];
+    const r = Math.pow(2, widthOct / 2);
+    for (let k = 1; k <= K; k++) {
+      const [lo, hi] = win(k, K, r, minHalf);
+      out[k] = (prefix[hi + 1] - prefix[lo]) / (hi - lo + 1);
+    }
+    out[0] = out[1];
+  }
+
+  // Log-frequency min filter (erosion). Widens each cut so the following boxcar turns it
+  // into a smooth bell without diluting its depth.
+  function logMin(src, out, K, widthOct, minHalf = 1) {
+    const r = Math.pow(2, widthOct / 2);
+    for (let k = 1; k <= K; k++) {
+      const [lo, hi] = win(k, K, r, minHalf);
+      let m = 0;
+      for (let j = lo; j <= hi; j++) if (src[j] < m) m = src[j];
+      out[k] = m;
+    }
+    out[0] = out[1];
+  }
+
+  // Focus weighting: 1 inside [fLo, fHi], raised-cosine skirts half an octave wide outside.
+  function focusWeight(f, fLo, fHi) {
+    const sk = 0.5;
+    if (f <= 0) return 0;
+    const below = Math.log2(fLo / f), above = Math.log2(f / fHi);
+    const d = Math.max(below, above);
+    if (d <= 0) return 1;
+    if (d >= sk) return 0;
+    return 0.5 + 0.5 * Math.cos((Math.PI * d) / sk);
+  }
+
+  // ---------- the processor ----------
+  // Offline STFT processor. Returns output plus per-frame internals for the figures.
+  function processClip(x, fs, params, opts = {}) {
+    const N = opts.N || 2048, Hop = N / 4, K = N / 2, P = mapParams(params);
+    const fft = makeFFT(N);
+    const w = new Float64Array(N);
+    for (let i = 0; i < N; i++) w[i] = Math.sqrt(0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N)); // sqrt-Hann (periodic)
+    const olaNorm = 1 / 2; // sum of Hann at 75% overlap = 2
+    const total = x.length + 2 * N, xin = new Float64Array(total), y = new Float64Array(total);
+    xin.set(x, N);
+    const frames = Math.floor((total - N) / Hop) + 1;
+    const re = new Float64Array(N), im = new Float64Array(N);
+    const Ps = new Float64Array(K + 1), Pc = new Float64Array(K + 1), E1 = new Float64Array(K + 1), E = new Float64Array(K + 1);
+    const Gt = new Float64Array(K + 1), Gm = new Float64Array(K + 1), Gs = new Float64Array(K + 1), G = new Float64Array(K + 1);
+    const envHalf = Math.max(1, Math.round((P.envMinHz / 2) * N / fs));
+    const pre = new Float64Array(K + 2), W = new Float64Array(K + 1);
+    for (let k = 0; k <= K; k++) W[k] = focusWeight((k * fs) / N, P.fLo, P.fHi);
+    const aDet = Math.exp(-Hop / (fs * P.detTau));
+    const aAtt = Math.exp(-Hop / (fs * P.attack)), aRel = Math.exp(-Hop / (fs * P.release));
+    const keep = opts.keep || {};
+    const rec = { frames, Hop, N, fs, times: [], G: [], snap: null, trace: [] };
+    const snapFrame = keep.snapTime != null ? Math.round((keep.snapTime * fs + N) / Hop) - 2 : -1;
+    const traceBin = keep.traceHz ? Math.round((keep.traceHz * N) / fs) : -1;
+
+    for (let f = 0; f < frames; f++) {
+      const s0 = f * Hop;
+      for (let i = 0; i < N; i++) { re[i] = xin[s0 + i] * w[i]; im[i] = 0; }
+      fft(re, im, false);
+      // 1. detection spectrum: power, integrated over ~15 ms
+      for (let k = 0; k <= K; k++) {
+        const p = re[k] * re[k] + im[k] * im[k];
+        Ps[k] = f === 0 ? p : aDet * Ps[k] + (1 - aDet) * p;
+      }
+      // 2. robust log-frequency envelope (power domain), two passes with clipping
+      logBox(Ps, E1, K, P.envOct, pre, envHalf);
+      const cm = Math.pow(10, P.clipMargin / 10);
+      for (let k = 0; k <= K; k++) Pc[k] = Math.min(Ps[k], E1[k] * cm);
+      logBox(Pc, E, K, P.envOct, pre, envHalf);
+      // 3. excess over envelope+threshold → target gain (dB, ≤ 0), weighted by focus
+      for (let k = 0; k <= K; k++) {
+        const ex = dB(Ps[k]) - dB(E[k]) - P.theta;
+        Gt[k] = ex > 0 ? -P.depth * (1 - Math.exp(-ex / P.knee)) * W[k] : 0;
+      }
+      // 4. shape the mask across frequency: widen (min filter) then smooth (boxcar), so each
+      //    cut is a bell rather than a one-bin notch, and keeps its depth
+      logMin(Gt, Gm, K, P.maskOct, 2);
+      logBox(Gm, Gs, K, P.maskOct, pre, 2);
+      // 5. per-bin attack/release in time
+      for (let k = 0; k <= K; k++) {
+        const a = Gs[k] < G[k] ? aAtt : aRel;
+        G[k] = f === 0 ? Gs[k] : a * G[k] + (1 - a) * Gs[k];
+      }
+      // 6. apply real, zero-phase gains (mirror for negative frequencies), resynthesize
+      for (let k = 0; k <= K; k++) {
+        const g = Math.pow(10, G[k] / 20);
+        re[k] *= g; im[k] *= g;
+        if (k > 0 && k < K) { re[N - k] *= g; im[N - k] *= g; }
+      }
+      fft(re, im, true);
+      for (let i = 0; i < N; i++) y[s0 + i] += (re[i] / N) * w[i] * olaNorm;
+
+      const tc = (s0 + N / 2 - N) / fs; // frame centre, in clip time
+      if (keep.G) { rec.times.push(tc); rec.G.push(Float32Array.from(G)); }
+      if (f === snapFrame) {
+        rec.snap = { t: tc, L: Array.from(Ps, dB), E: Array.from(E, dB), theta: P.theta, Gt: Array.from(Gt), G: Array.from(G), frame: f };
+      }
+      if (traceBin >= 0) rec.trace.push({ t: tc, target: Gs[traceBin], gain: G[traceBin] });
+    }
+    const out = y.subarray(N, N + x.length);
+    return { y: Float64Array.from(out), rec };
+  }
+
+  // Analysis-only pass (same STFT + detection integration) to measure a signal's spectrum
+  // at one frame — used to show the true output spectrum, not an estimate.
+  function analyzeFrame(x, fs, t, N = 2048) {
+    const Hop = N / 4, K = N / 2, fft = makeFFT(N), w = new Float64Array(N);
+    for (let i = 0; i < N; i++) w[i] = Math.sqrt(0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+    const total = x.length + 2 * N, xin = new Float64Array(total); xin.set(x, N);
+    const target = Math.round((t * fs + N) / Hop) - 2, Ps = new Float64Array(K + 1);
+    const re = new Float64Array(N), im = new Float64Array(N), aDet = Math.exp(-Hop / (fs * 0.015));
+    for (let f = Math.max(0, target - 12); f <= target; f++) {
+      for (let i = 0; i < N; i++) { re[i] = xin[f * Hop + i] * w[i]; im[i] = 0; }
+      fft(re, im, false);
+      for (let k = 0; k <= K; k++) { const p = re[k] * re[k] + im[k] * im[k]; Ps[k] = aDet * Ps[k] + (1 - aDet) * p; }
+    }
+    return Array.from(Ps, dB);
+  }
+
+  function transferCurve(depth, knee, theta, maxEx = 24) {
+    const pts = [];
+    for (let e = 0; e <= maxEx; e += 0.25) { const ex = e - theta; pts.push([e, ex > 0 ? -depth * (1 - Math.exp(-ex / knee)) : 0]); }
+    return pts;
+  }
+
+  const api = { makeTestClip, processClip, analyzeFrame, mapParams, transferCurve, focusWeight, dB };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.UmbraRef = api;
+})(typeof self !== "undefined" ? self : this);
+
+</script>
+<script>
+(function () {
+  "use strict";
+  const Q = window.UmbraRef;
+  const NS = "http://www.w3.org/2000/svg";
+  const root = document.documentElement;
+
+  // ---------- theme: follow the host page (T3 vars) or the OS ----------
+  function detectTheme() {
+    const bg = getComputedStyle(root).getPropertyValue("--background").trim();
+    let dark;
+    if (bg) {
+      const c = document.createElement("canvas"); c.width = c.height = 1;
+      const x = c.getContext("2d"); x.fillStyle = "#808080"; x.fillStyle = bg; x.fillRect(0, 0, 1, 1);
+      const [r, g, b] = x.getImageData(0, 0, 1, 1).data;
+      dark = (0.2126 * r + 0.7152 * g + 0.0722 * b) < 128;
+    } else dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    const want = dark ? "dark" : "light";
+    if (root.getAttribute("data-theme") !== want) { root.setAttribute("data-theme", want); return true; }
+    return false;
+  }
+  detectTheme();
+  if (!getComputedStyle(root).getPropertyValue("--background").trim()) root.classList.add("standalone"); // opened as a plain file: add side padding
+
+  // ---------- helpers ----------
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function scale(d0, d1, r0, r1, log) {
+    let f;
+    if (log) { const a = Math.log(d0), b = Math.log(d1); f = (v) => r0 + ((Math.log(v) - a) / (b - a)) * (r1 - r0); f.inv = (p) => Math.exp(a + ((p - r0) / (r1 - r0)) * (b - a)); }
+    else { f = (v) => r0 + ((v - d0) / (d1 - d0)) * (r1 - r0); f.inv = (p) => d0 + ((p - r0) / (r1 - r0)) * (d1 - d0); }
+    return f;
+  }
+  const fmtHz = (f) => (f >= 1000 ? (f / 1000).toFixed(2).replace(/\.?0+$/, "") + " kHz" : Math.round(f) + " Hz");
+  const fmtHzTick = (f) => (f >= 1000 ? f / 1000 + "k" : String(f));
+  const fmtDb = (v) => (v > -0.05 && v < 0.05 ? "0.0" : v.toFixed(1).replace("-", "−")) + " dB";
+  const tickDb = (v) => String(v).replace("-", "−");
+  function nearest(pts, xv) {
+    let lo = 0, hi = pts.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m][0] < xv) lo = m; else hi = m; }
+    return Math.abs(pts[lo][0] - xv) < Math.abs(pts[hi][0] - xv) ? lo : hi;
+  }
+  const FREQ_TICKS = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+
+  // ---------- line chart (SVG, crosshair + tooltip) ----------
+  const registry = [];
+  function lineChart(host, cfg) { host._cfg = cfg; if (!registry.includes(host)) registry.push(host); drawLine(host); }
+  function drawLine(host) {
+    const cfg = host._cfg; host.innerHTML = "";
+    if (cfg.series.length > 1) {
+      const lg = document.createElement("div"); lg.className = "legend";
+      cfg.series.forEach((s) => { const it = document.createElement("span"); it.className = "lg-item"; it.innerHTML = `<i style="background:var(${s.color})"></i>${s.name}`; lg.appendChild(it); });
+      if (cfg.fill && cfg.fill.name) { const it = document.createElement("span"); it.className = "lg-item"; it.innerHTML = `<i class="sw" style="background:var(${cfg.fill.color});opacity:.35"></i>${cfg.fill.name}`; lg.appendChild(it); }
+      host.appendChild(lg);
+    }
+    const wrap = document.createElement("div"); wrap.className = "plot"; host.appendChild(wrap);
+    const W = Math.max(260, wrap.clientWidth || 600), H = cfg.height || 240, m = { l: 44, r: 12, t: 20, b: 26 };
+    const x = scale(cfg.x.domain[0], cfg.x.domain[1], m.l, W - m.r, cfg.x.log);
+    const y = scale(cfg.y.domain[0], cfg.y.domain[1], H - m.b, m.t, false);
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": cfg.aria || "" }, wrap);
+    const g = el("g", {}, svg);
+    cfg.y.ticks.forEach((t) => { el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), class: "grid" }, g); el("text", { x: m.l - 6, y: y(t) + 4, class: "tick", "text-anchor": "end" }, g).textContent = (cfg.y.tick || tickDb)(t); });
+    cfg.x.ticks.forEach((t) => { el("line", { x1: x(t), x2: x(t), y1: m.t, y2: H - m.b, class: "grid" }, g); el("text", { x: x(t), y: H - m.b + 16, class: "tick", "text-anchor": "middle" }, g).textContent = cfg.x.tick(t); });
+    el("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: "axis" }, g);
+    if (cfg.y.base != null) el("line", { x1: m.l, x2: W - m.r, y1: y(cfg.y.base), y2: y(cfg.y.base), class: "axis" }, g);
+    el("text", { x: 2, y: 11, class: "unit" }, g).textContent = cfg.y.label || "";
+    const cid = "c" + Math.random().toString(36).slice(2);
+    el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b }, el("clipPath", { id: cid }, el("defs", {}, svg)));
+    const data = el("g", { "clip-path": `url(#${cid})` }, svg);
+    const yc = (v) => y(Math.max(cfg.y.domain[0] - 5, Math.min(cfg.y.domain[1] + 5, v)));
+    const path = (pts) => pts.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + yc(p[1]).toFixed(1)).join("");
+    if (cfg.fill) {
+      const U = cfg.series[cfg.fill.upper].pts, L = cfg.series[cfg.fill.lower].pts;
+      let d = U.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + yc(Math.max(p[1], L[i][1])).toFixed(1)).join("");
+      for (let i = L.length - 1; i >= 0; i--) d += "L" + x(L[i][0]).toFixed(1) + " " + yc(L[i][1]).toFixed(1);
+      el("path", { d: d + "Z", fill: `var(${cfg.fill.color})`, "fill-opacity": 0.45, stroke: `var(${cfg.fill.color})`, "stroke-width": 1 }, data);
+    }
+    cfg.series.forEach((s) => {
+      if (s.area != null) {
+        const pts = s.pts; const d = path(pts) + `L${x(pts[pts.length - 1][0]).toFixed(1)} ${y(s.area)}L${x(pts[0][0]).toFixed(1)} ${y(s.area)}Z`;
+        el("path", { d, fill: `var(${s.color})`, "fill-opacity": 0.12, stroke: "none" }, data);
+      }
+      el("path", { d: path(s.pts), fill: "none", stroke: `var(${s.color})`, "stroke-width": s.width || 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, data);
+    });
+    (cfg.marks || []).forEach((mk) => {
+      if (mk.x < cfg.x.domain[0] || mk.x > cfg.x.domain[1]) return;
+      el("line", { x1: x(mk.x), x2: x(mk.x), y1: m.t, y2: H - m.b, stroke: "var(--ink-muted)", "stroke-width": 1, "stroke-opacity": 0.7 }, data);
+      const nearRight = x(mk.x) > W - m.r - 70;
+      el("text", { x: x(mk.x) + (nearRight ? -4 : 4), y: m.t + 11, class: "tick", "text-anchor": nearRight ? "end" : "start" }, data).textContent = mk.label;
+    });
+    (cfg.points || []).forEach((pt) => {
+      const px = x(pt.x), py = yc(pt.y);
+      el("circle", { cx: px, cy: py, r: 4.5, fill: `var(${pt.color || "--s2"})`, stroke: "var(--surface)", "stroke-width": 2 }, svg);
+      const t = el("text", { x: px, y: py - 10, class: "tick", "text-anchor": "middle", style: "fill:var(--ink);font-weight:600" }, svg);
+      t.textContent = pt.label;
+    });
+    // hover
+    const hov = el("g", { style: "display:none" }, svg);
+    const vl = el("line", { y1: m.t, y2: H - m.b, stroke: "var(--ink-muted)", "stroke-width": 1 }, hov);
+    const dots = cfg.series.map((s) => el("circle", { r: 4, fill: `var(${s.color})`, stroke: "var(--surface)", "stroke-width": 2 }, hov));
+    const tip = document.createElement("div"); tip.className = "tip"; wrap.appendChild(tip);
+    svg.addEventListener("pointermove", (e) => {
+      const r = svg.getBoundingClientRect(), px = ((e.clientX - r.left) * W) / r.width;
+      if (px < m.l || px > W - m.r) { hov.style.display = "none"; tip.style.display = "none"; return; }
+      const xv = x.inv(px), i0 = nearest(cfg.series[0].pts, xv), xs = cfg.series[0].pts[i0][0];
+      hov.style.display = ""; vl.setAttribute("x1", x(xs)); vl.setAttribute("x2", x(xs));
+      let html = `<b>${cfg.x.tip(xs)}</b>`;
+      cfg.series.forEach((s, j) => {
+        const p = s.pts[nearest(s.pts, xs)];
+        dots[j].setAttribute("cx", x(p[0])); dots[j].setAttribute("cy", yc(p[1]));
+        html += `<div class="row"><i style="background:var(${s.color})"></i>${s.name}: <b>${(cfg.y.tipFmt || fmtDb)(p[1])}</b></div>`;
+      });
+      tip.innerHTML = html; tip.style.display = "block";
+      const tw = tip.offsetWidth, sx = (x(xs) * r.width) / W;
+      tip.style.left = (sx + 14 + tw > r.width ? sx - tw - 14 : sx + 14) + "px"; tip.style.top = "18px";
+    });
+    svg.addEventListener("pointerleave", () => { hov.style.display = "none"; tip.style.display = "none"; });
+  }
+
+  // ---------- heatmap (canvas image inside SVG, hover per cell) ----------
+  const HEAT_MAX = 12;
+  function heatStops() {
+    return root.getAttribute("data-theme") === "dark"
+      ? ["#1a1a19", "#104281", "#256abf", "#3987e5", "#6da7ec", "#cde2fb"]
+      : ["#fcfcfb", "#cde2fb", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b"];
+  }
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  function ramp(t, stops) {
+    t = Math.max(0, Math.min(1, t)); const s = t * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(s)), f = s - i;
+    const a = hex(stops[i]), b = hex(stops[i + 1]);
+    return [0, 1, 2].map((j) => Math.round(a[j] + (b[j] - a[j]) * f));
+  }
+  function heatmap(host, hd) { host._hd = hd; if (!registry.includes(host)) registry.push(host); drawHeat(host); }
+  function drawHeat(host) {
+    const hd = host._hd; host.innerHTML = "";
+    const wrap = document.createElement("div"); wrap.className = "plot"; host.appendChild(wrap);
+    const W = Math.max(260, wrap.clientWidth || 600), H = 280, m = { l: 44, r: 12, t: 20, b: 26 };
+    const { times, G, fs, N } = hd, nF = times.length, rows = 150, f0 = 40, f1 = 20000;
+    const stops = heatStops();
+    const cv = document.createElement("canvas"); cv.width = nF; cv.height = rows;
+    const ctx = cv.getContext("2d"), img = ctx.createImageData(nF, rows);
+    const vals = new Float32Array(nF * rows);
+    for (let r = 0; r < rows; r++) {
+      const fa = f0 * Math.pow(f1 / f0, r / rows), fb = f0 * Math.pow(f1 / f0, (r + 1) / rows);
+      const ka = Math.max(1, Math.floor((fa * N) / fs)), kb = Math.max(ka, Math.min(N / 2, Math.round((fb * N) / fs)));
+      for (let c = 0; c < nF; c++) {
+        let mn = 0; const g = G[c];
+        for (let k = ka; k <= kb; k++) if (g[k] < mn) mn = g[k];
+        const yy = rows - 1 - r; vals[yy * nF + c] = mn;
+        const [R, Gg, B] = ramp(-mn / HEAT_MAX, stops), o = (yy * nF + c) * 4;
+        img.data[o] = R; img.data[o + 1] = Gg; img.data[o + 2] = B; img.data[o + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    const x = scale(times[0], times[nF - 1], m.l, W - m.r, false), y = scale(f0, f1, H - m.b, m.t, true);
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": "Gain reduction over time and frequency" }, wrap);
+    el("image", { href: cv.toDataURL(), x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, preserveAspectRatio: "none" }, svg);
+    const g = el("g", {}, svg);
+    [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].forEach((t) => { el("text", { x: m.l - 6, y: y(t) + 4, class: "tick", "text-anchor": "end" }, g).textContent = fmtHzTick(t); });
+    [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4].forEach((t) => { if (t < times[0] || t > times[nF - 1]) return; el("text", { x: x(t), y: H - m.b + 16, class: "tick", "text-anchor": "middle" }, g).textContent = t.toFixed(1) + " s"; });
+    el("text", { x: 2, y: 11, class: "unit" }, g).textContent = "Hz";
+    const snapX = x(hd.snapT);
+    el("line", { x1: snapX, x2: snapX, y1: m.t, y2: H - m.b, stroke: "var(--s2)", "stroke-width": 2, "stroke-opacity": 0.9 }, g);
+    el("text", { x: snapX + 4, y: m.t - 6, class: "tick" }, g).textContent = "snapshot";
+    const box = el("rect", { width: 6, height: 6, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, style: "display:none" }, svg);
+    const tip = document.createElement("div"); tip.className = "tip"; wrap.appendChild(tip);
+    svg.addEventListener("pointermove", (e) => {
+      const r = svg.getBoundingClientRect(), px = ((e.clientX - r.left) * W) / r.width, py = ((e.clientY - r.top) * H) / r.height;
+      if (px < m.l || px > W - m.r || py < m.t || py > H - m.b) { tip.style.display = "none"; box.style.display = "none"; return; }
+      const c = Math.min(nF - 1, Math.floor(((px - m.l) / (W - m.l - m.r)) * nF));
+      const yy = Math.min(rows - 1, Math.floor(((py - m.t) / (H - m.t - m.b)) * rows));
+      const freq = y.inv(py), v = vals[yy * nF + c];
+      tip.innerHTML = `<b>${times[c].toFixed(2)} s · ${fmtHz(freq)}</b><div class="row"><i style="background:rgb(${ramp(-v / HEAT_MAX, stops).join(",")});width:10px;height:10px;border-radius:2px"></i>Gain reduction: <b>${fmtDb(v)}</b></div>`;
+      tip.style.display = "block";
+      const cw = (W - m.l - m.r) / nF, ch = (H - m.t - m.b) / rows;
+      box.style.display = ""; box.setAttribute("x", m.l + c * cw); box.setAttribute("y", m.t + yy * ch); box.setAttribute("width", Math.max(3, cw)); box.setAttribute("height", Math.max(3, ch));
+      const tw = tip.offsetWidth, sx = (px * r.width) / W;
+      tip.style.left = (sx + 14 + tw > r.width ? sx - tw - 14 : sx + 14) + "px"; tip.style.top = Math.max(0, (py * r.height) / H - 50) + "px";
+    });
+    svg.addEventListener("pointerleave", () => { tip.style.display = "none"; box.style.display = "none"; });
+    const sc = document.getElementById("fig7-scale");
+    sc.innerHTML = `<span>0 dB</span><span class="bar" style="background:linear-gradient(90deg,${stops.join(",")})"></span><span>−${HEAT_MAX} dB or more</span>`;
+  }
+
+  // ---------- Figure 1: signal flow ----------
+  function drawFlow() {
+    const host = document.getElementById("fig-flow"); host.innerHTML = "";
+    const W = 700, rowH = 58, bh = 44, bw = 250, lx = 30, rx = W - 8 - bw, top = 8;
+    const left = [
+      [0, "Input", "L/R, or M/S-encoded"],
+      [1, "STFT", "N = 2048 · hop 512 · √Hann"],
+      [7, "× gain mask", "real, zero-phase, per bin"],
+      [8, "Inverse FFT + overlap-add", "√Hann · ½ normalisation"],
+      [9, "Mix · Delta · Output", "dry delayed by N samples"],
+      [10, "Output", "M/S-decoded if needed"],
+    ];
+    const right = [
+      [1, "Detection power", "|X|², 15 ms integration · link"],
+      [2, "Robust envelope", "2-pass log-freq average · Sharpness"],
+      [3, "Excess over envelope", "e = level − envelope − θ · Selectivity"],
+      [4, "Gain curve", "−Depth·(1 − e^(−e/κ)) · Mode"],
+      [5, "× Focus weight", "band + ½-oct skirts"],
+      [6, "Widen + smooth", "min-filter, then box · b/3 oct"],
+      [7, "Attack / Release", "per-bin one-pole"],
+    ];
+    const H = top + 11 * rowH;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Signal flow diagram" }, host);
+    const defs = el("defs", {}, svg);
+    const mk = el("marker", { id: "arw", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
+    el("path", { d: "M0 0L10 5L0 10z", fill: "var(--ink-muted)" }, mk);
+    const yOf = (r) => top + r * rowH;
+    const box = (x, r, t, s, accent) => {
+      el("rect", { x, y: yOf(r), width: bw, height: bh, rx: 8, fill: "var(--page-bg)", stroke: accent ? `var(${accent})` : "var(--axis)", "stroke-width": accent ? 2 : 1 }, svg);
+      el("text", { x: x + 12, y: yOf(r) + 19, "font-size": 13, "font-weight": 600, fill: "var(--ink)" }, svg).textContent = t;
+      el("text", { x: x + 12, y: yOf(r) + 35, "font-size": 11.5, fill: "var(--ink-muted)" }, svg).textContent = s;
+    };
+    const line = (pts, opts = {}) => {
+      const a = { d: pts.map((p, i) => (i ? "L" : "M") + p[0] + " " + p[1]).join(""), fill: "none", stroke: opts.color || "var(--ink-muted)", "stroke-width": opts.w || 1.5 };
+      if (!opts.noArrow) a["marker-end"] = "url(#arw)";
+      if (opts.dash) a["stroke-dasharray"] = opts.dash;
+      el("path", a, svg);
+    };
+    const label = (x, y, t, anchor = "start") => { el("text", { x, y, "font-size": 11, fill: "var(--ink-muted)", "text-anchor": anchor }, svg).textContent = t; };
+    const cx = lx + bw / 2, rcx = rx + bw / 2;
+    // lines first, boxes on top
+    line([[cx, yOf(0) + bh], [cx, yOf(1) - 2]]);
+    line([[cx, yOf(1) + bh], [cx, yOf(7) - 2]]);
+    label(cx + 8, (yOf(1) + bh + yOf(7)) / 2, "X(k): complex spectrum");
+    line([[cx, yOf(7) + bh], [cx, yOf(8) - 2]]);
+    line([[cx, yOf(8) + bh], [cx, yOf(9) - 2]]);
+    line([[cx, yOf(9) + bh], [cx, yOf(10) - 2]]);
+    line([[lx + bw, yOf(1) + bh / 2], [rx - 2, yOf(1) + bh / 2]]);
+    for (let r = 1; r < 7; r++) line([[rcx, yOf(r) + bh], [rcx, yOf(r + 1) - 2]]);
+    line([[rx, yOf(7) + bh / 2], [lx + bw + 2, yOf(7) + bh / 2]], { color: "var(--s2)", w: 2 });
+    label((lx + bw + rx) / 2, yOf(7) + bh / 2 - 7, "G(k): dB → linear", "middle");
+    line([[lx, yOf(0) + bh / 2], [10, yOf(0) + bh / 2], [10, yOf(9) + bh / 2], [lx - 2, yOf(9) + bh / 2]], { dash: "4 3" });
+    el("text", { x: 0, y: 0, "font-size": 11, fill: "var(--ink-muted)", "text-anchor": "middle", transform: `translate(22 ${yOf(4) + 20}) rotate(-90)` }, svg).textContent = "dry path, delayed N samples";
+    line([[W - 2, yOf(0) + 22], [rcx + 60, yOf(0) + 22], [rcx + 60, yOf(1) - 2]], { dash: "4 3" });
+    label(rcx + 54, yOf(0) + 26, "sidechain in (optional)", "end");
+    left.forEach(([r, t, s]) => box(lx, r, t, s, t === "× gain mask" ? "--s2" : null));
+    right.forEach(([r, t, s]) => box(rx, r, t, s, t === "Attack / Release" ? "--s2" : null));
+  }
+
+  // ---------- Figure 8: UI mock-up ----------
+  function drawMock(st) {
+    const host = document.getElementById("fig8"); host.innerHTML = "";
+    const W = 900, H = 470, face = "#141413", panel = "#0c0c0b", ink = "#e9e8e3", dim = "#8d8b84", blue = "#3987e5", orange = "#d95926", line = "#2a2a28";
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Proposed plug-in interface" }, host);
+    el("rect", { x: 0, y: 0, width: W, height: H, rx: 12, fill: face }, svg);
+    const T = (x, y, t, o = {}) => { const e = el("text", { x, y, fill: o.fill || ink, "font-size": o.size || 12, "font-weight": o.weight || 400, "text-anchor": o.anchor || "start", "letter-spacing": o.ls || 0 }, svg); e.textContent = t; return e; };
+    T(22, 34, "UMBRA", { size: 17, weight: 700, ls: 3 });
+    T(102, 34, "resonance suppressor", { size: 12, fill: dim });
+    el("rect", { x: 330, y: 16, width: 240, height: 26, rx: 6, fill: panel, stroke: line }, svg);
+    T(450, 34, "Vocal · de-harsh", { anchor: "middle" });
+    [["A/B", 594, 44], ["UNDO", 644, 50], ["BYPASS", 700, 70]].forEach(([t, x, w]) => { el("rect", { x, y: 16, width: w, height: 26, rx: 6, fill: "none", stroke: line }, svg); T(x + w / 2, 33, t, { size: 11, anchor: "middle", fill: dim }); });
+    T(W - 22, 34, `latency ${st.latMs} ms`, { size: 11, fill: dim, anchor: "end" });
+    const dx = 18, dy = 56, dw = W - 36, dh = 250;
+    el("rect", { x: dx, y: dy, width: dw, height: dh, rx: 8, fill: panel, stroke: line }, svg);
+    const fx = scale(20, 20000, dx + 30, dx + dw - 10, true);
+    const ly = scale(-70, 5, dy + dh - 22, dy + 34, false);
+    const gy = scale(0, -20, dy + 20, dy + 140, false);
+    [50, 100, 200, 500, 1000, 2000, 5000, 10000].forEach((f) => { el("line", { x1: fx(f), x2: fx(f), y1: dy + 12, y2: dy + dh - 20, stroke: "#1f1f1d" }, svg); T(fx(f), dy + dh - 6, fmtHzTick(f), { size: 10, fill: dim, anchor: "middle" }); });
+    el("rect", { x: dx + 1, y: dy + 1, width: Math.max(0, fx(st.fLo) - dx - 1), height: dh - 2, fill: "#000", "fill-opacity": 0.35 }, svg);
+    el("rect", { x: fx(st.fHi), y: dy + 1, width: Math.max(0, dx + dw - fx(st.fHi) - 1), height: dh - 2, fill: "#000", "fill-opacity": 0.35 }, svg);
+    let d = "";
+    st.L.forEach((p, i) => { d += (i ? "L" : "M") + fx(p[0]).toFixed(1) + " " + ly(Math.max(-70, p[1])).toFixed(1); });
+    el("path", { d: d + `L${fx(st.L[st.L.length - 1][0])} ${dy + dh - 22}L${fx(st.L[0][0])} ${dy + dh - 22}Z`, fill: "#6b6a64", "fill-opacity": 0.22, stroke: "#8d8b84", "stroke-width": 1, "stroke-opacity": 0.6 }, svg);
+    el("line", { x1: dx + 30, x2: dx + dw - 10, y1: gy(0), y2: gy(0), stroke: "#3a3a37" }, svg);
+    let g = "";
+    st.G.forEach((p, i) => { g += (i ? "L" : "M") + fx(p[0]).toFixed(1) + " " + gy(Math.max(-20, p[1])).toFixed(1); });
+    el("path", { d: g + `L${fx(st.G[st.G.length - 1][0])} ${gy(0)}L${fx(st.G[0][0])} ${gy(0)}Z`, fill: orange, "fill-opacity": 0.28, stroke: "none" }, svg);
+    el("path", { d: g, fill: "none", stroke: orange, "stroke-width": 2 }, svg);
+    T(dx + 34, gy(0) - 6, "0 dB", { size: 10, fill: dim });
+    [-6, -12].forEach((v) => { el("line", { x1: dx + 30, x2: dx + 40, y1: gy(v), y2: gy(v), stroke: "#3a3a37" }, svg); T(dx + 44, gy(v) + 3, String(v).replace("-", "−"), { size: 10, fill: dim }); });
+    [st.fLo, st.fHi].forEach((f) => { el("line", { x1: fx(f), x2: fx(f), y1: dy + 10, y2: dy + dh - 20, stroke: blue, "stroke-width": 1.5 }, svg); el("circle", { cx: fx(f), cy: dy + dh - 36, r: 7, fill: face, stroke: blue, "stroke-width": 2 }, svg); });
+    if (st.peak) {
+      const px = fx(st.peak.f), py = gy(Math.max(-20, st.peak.g));
+      el("circle", { cx: px, cy: py, r: 4, fill: orange, stroke: panel, "stroke-width": 2 }, svg);
+      const bx = Math.min(px + 10, dx + dw - 120);
+      el("rect", { x: bx, y: py + 8, width: 110, height: 36, rx: 6, fill: "#1d1d1b", stroke: line }, svg);
+      T(bx + 10, py + 23, fmtHz(st.peak.f), { size: 11, weight: 600 });
+      T(bx + 10, py + 37, fmtDb(st.peak.g), { size: 11, fill: "#ec835a" });
+    }
+    const knobs = [["DEPTH", st.p.depth / 20, st.p.depth.toFixed(1) + " dB"], ["SHARPNESS", st.p.sharpness / 10, st.p.sharpness.toFixed(1)], ["SELECTIVITY", st.p.selectivity / 10, st.p.selectivity.toFixed(1)], ["ATTACK", (st.p.attack - 1) / 49, st.p.attack + " ms"], ["RELEASE", (st.p.release - 10) / 490, st.p.release + " ms"], ["MIX", 1, "100%"]];
+    const ky = 386, r = 26;
+    knobs.forEach(([name, v, txt], i) => {
+      const cx = 60 + i * 96;
+      const a0 = Math.PI * 0.75, a1 = a0 + Math.PI * 1.5 * v, aE = a0 + Math.PI * 1.5;
+      const arc = (a, b) => `M${cx + r * Math.cos(a)} ${ky + r * Math.sin(a)} A${r} ${r} 0 ${b - a > Math.PI ? 1 : 0} 1 ${cx + r * Math.cos(b)} ${ky + r * Math.sin(b)}`;
+      el("path", { d: arc(a0, aE), fill: "none", stroke: "#2c2c2a", "stroke-width": 5, "stroke-linecap": "round" }, svg);
+      if (v > 0.001) el("path", { d: arc(a0, a1), fill: "none", stroke: blue, "stroke-width": 5, "stroke-linecap": "round" }, svg);
+      el("circle", { cx, cy: ky, r: r - 8, fill: "#1d1d1b" }, svg);
+      el("line", { x1: cx + (r - 18) * Math.cos(a1), y1: ky + (r - 18) * Math.sin(a1), x2: cx + (r - 9) * Math.cos(a1), y2: ky + (r - 9) * Math.sin(a1), stroke: ink, "stroke-width": 2, "stroke-linecap": "round" }, svg);
+      T(cx, ky - r - 10, name, { size: 10, fill: dim, anchor: "middle", ls: 1 });
+      T(cx, ky + r + 18, txt, { size: 12, anchor: "middle", weight: 600 });
+    });
+    const tx = 646;
+    const seg = (y, labelT, opts, on) => {
+      T(tx, y - 6, labelT, { size: 10, fill: dim, ls: 1 });
+      const w = 236 / opts.length;
+      opts.forEach((o, i) => { el("rect", { x: tx + i * w, y, width: w - 3, height: 24, rx: 5, fill: i === on ? blue : "none", stroke: i === on ? blue : line }, svg); T(tx + i * w + (w - 3) / 2, y + 16, o, { size: 10.5, anchor: "middle", fill: i === on ? "#fff" : dim }); });
+    };
+    seg(340, "MODE", ["SOFT", "HARD"], st.p.mode === "hard" ? 1 : 0);
+    seg(386, "STEREO", ["L/R", "M/S", "MID", "SIDE"], 0);
+    seg(432, "QUALITY", ["LOW-LAT", "STANDARD", "HIGH"], 1);
+    [["SC", 386], ["DELTA", 432]].forEach(([t, y]) => { el("rect", { x: tx - 70, y, width: 58, height: 24, rx: 5, fill: "none", stroke: line }, svg); T(tx - 41, y + 16, t, { size: 10.5, anchor: "middle", fill: dim }); });
+  }
+
+  // ---------- controls ----------
+  const DEF = { depth: 8, sharpness: 5, selectivity: 6, attack: 5, release: 100, mode: "soft", focusLo: 200, focusHi: 18000, snap: 0.8 };
+  const fToPos = (f) => Math.log(f / 20) / Math.log(1000), posToF = (p) => 20 * Math.pow(1000, p);
+  let state = Object.assign({}, DEF);
+  const ids = ["depth", "sharpness", "selectivity", "attack", "release", "focusLo", "focusHi", "snap"];
+  function labels() {
+    const o = (id, t) => (document.getElementById("o-" + id).textContent = t);
+    o("depth", state.depth.toFixed(1) + " dB"); o("sharpness", state.sharpness.toFixed(1)); o("selectivity", state.selectivity.toFixed(1));
+    o("attack", state.attack + " ms"); o("release", state.release + " ms"); o("focusLo", fmtHz(state.focusLo)); o("focusHi", fmtHz(state.focusHi)); o("snap", state.snap.toFixed(2) + " s");
+  }
+  function syncInputs() {
+    ids.forEach((id) => { document.getElementById(id).value = id.startsWith("focus") ? fToPos(state[id]) : state[id]; });
+    document.getElementById("m-soft").setAttribute("aria-pressed", String(state.mode === "soft"));
+    document.getElementById("m-hard").setAttribute("aria-pressed", String(state.mode === "hard"));
+    labels();
+  }
+  ids.forEach((id) => document.getElementById(id).addEventListener("input", (e) => {
+    let v = parseFloat(e.target.value);
+    if (id.startsWith("focus")) v = Math.round(posToF(v));
+    state[id] = v;
+    if (state.focusLo > state.focusHi / 1.5) {
+      if (id === "focusLo") state.focusHi = Math.min(20000, Math.round(state.focusLo * 1.5)); else state.focusLo = Math.max(20, Math.round(state.focusHi / 1.5));
+      syncInputs();
+    }
+    labels(); schedule();
+  }));
+  document.getElementById("m-soft").onclick = () => { state.mode = "soft"; syncInputs(); schedule(); };
+  document.getElementById("m-hard").onclick = () => { state.mode = "hard"; syncInputs(); schedule(); };
+  document.getElementById("reset").onclick = () => { state = Object.assign({}, DEF); syncInputs(); schedule(); };
+
+  // ---------- compute + render ----------
+  const clip = Q.makeTestClip();
+  const fs = clip.fs, N = 2048, K = N / 2;
+  const binF = (k) => (k * fs) / N;
+  const kMin = Math.ceil((40 * N) / fs);
+  let timer = null, last = null;
+  function schedule() { document.getElementById("busy").textContent = "computing…"; clearTimeout(timer); timer = setTimeout(run, 60); }
+
+  function run() {
+    const p = { depth: state.depth, sharpness: state.sharpness, selectivity: state.selectivity, attack: state.attack, release: state.release, mode: state.mode, focusLo: state.focusLo, focusHi: state.focusHi };
+    const t0 = performance.now();
+    const res = Q.processClip(clip.x, fs, p, { keep: { G: true, snapTime: state.snap, traceHz: 6000 } });
+    const ms = Math.max(1, performance.now() - t0);
+    const outL = Q.analyzeFrame(res.y, fs, state.snap, N);
+    last = { p, res, outL, ms };
+    render();
+    document.getElementById("busy").textContent = `recomputed 1.6 s of audio in ${Math.round(ms)} ms`;
+  }
+
+  function render() {
+    if (!last) return;
+    const { p, res, outL, ms } = last, s = res.rec.snap, mp = Q.mapParams(p);
+    let ref = -1e9; for (let k = kMin; k <= K; k++) ref = Math.max(ref, s.L[k]);
+    const spec = (arr, off = 0) => { const o = []; for (let k = kMin; k <= K; k++) o.push([binF(k), arr[k] - ref + off]); return o; };
+    const L = spec(s.L), T = spec(s.E, s.theta), O = spec(outL);
+    const Gt = [], Ga = []; for (let k = kMin; k <= K; k++) { Gt.push([binF(k), s.Gt[k]]); Ga.push([binF(k), s.G[k]]); }
+    const xF = { log: true, domain: [40, 20000], ticks: FREQ_TICKS.filter((f) => f >= 40), tick: fmtHzTick, tip: fmtHz };
+    const yLev = { domain: [-70, 5], ticks: [-60, -40, -20, 0], label: "dB (rel.)" };
+    const gFloor = -Math.max(6, Math.ceil((p.depth + 2) / 2) * 2);
+    const gStep = gFloor <= -14 ? 4 : 2, gTicks = []; for (let v = 0; v >= gFloor; v -= gStep) gTicks.push(v);
+    const yGain = { domain: [gFloor, 1], ticks: gTicks, label: "gain, dB", base: 0 };
+    const focusMarks = [{ x: p.focusLo, label: "focus low" }, { x: p.focusHi, label: "focus high" }];
+
+    document.getElementById("fig2-sub").textContent = `Snapshot at ${s.t.toFixed(2)} s. The shaded area is where the spectrum rises above envelope + threshold (θ = ${mp.theta.toFixed(1)} dB). Only those regions get cut.`;
+    // label the deepest flagged regions: contiguous runs of bins that actually get a cut
+    const runs = []; let cur = null;
+    for (let k = kMin; k <= K; k++) {
+      if (s.Gt[k] < -0.05) { if (!cur) cur = { k: k, g: 0, peak: -1e9, pk: k }; if (s.Gt[k] < cur.g) cur.g = s.Gt[k]; if (s.L[k] > cur.peak) { cur.peak = s.L[k]; cur.pk = k; } }
+      else if (cur) { runs.push(cur); cur = null; }
+    }
+    if (cur) runs.push(cur);
+    runs.sort((a, b) => a.g - b.g);
+    const pts = []; runs.slice(0, 6).forEach((r) => { if (pts.every((q) => Math.abs(Math.log2(q.x / binF(r.pk))) > 0.35) && pts.length < 3) pts.push({ x: binF(r.pk), y: r.peak - ref, label: fmtHz(binF(r.pk)) }); });
+    lineChart(document.getElementById("fig2"), { height: 260, points: pts, aria: "Detection spectrum versus envelope plus threshold", x: xF, y: yLev, series: [{ name: "Detection spectrum", color: "--s1", pts: L, width: 1.5 }, { name: "Envelope + threshold", color: "--s2", pts: T }], fill: { upper: 0, lower: 1, color: "--s2", name: "Excess (gets cut)" }, marks: focusMarks });
+
+    document.getElementById("fig3-sub").textContent = `Depth ${p.depth.toFixed(1)} dB, θ ${mp.theta.toFixed(1)} dB. Active mode: ${p.mode === "soft" ? "Soft" : "Hard"}.`;
+    lineChart(document.getElementById("fig3"), { height: 210, aria: "Transfer curve", x: { log: false, domain: [0, 24], ticks: [0, 4, 8, 12, 16, 20, 24], tick: (v) => v + " dB", tip: (v) => `${v.toFixed(1)} dB above envelope` }, y: yGain, series: [{ name: "Soft (κ = 8 dB)" + (p.mode === "soft" ? " · active" : ""), color: "--s1", pts: Q.transferCurve(p.depth, 8, mp.theta), width: p.mode === "soft" ? 2.5 : 1.5 }, { name: "Hard (κ = 3 dB)" + (p.mode === "hard" ? " · active" : ""), color: "--s2", pts: Q.transferCurve(p.depth, 3, mp.theta), width: p.mode === "hard" ? 2.5 : 1.5 }], marks: [{ x: mp.theta, label: "θ" }] });
+
+    lineChart(document.getElementById("fig4"), { height: 220, aria: "Gain mask for the snapshot frame", x: xF, y: yGain, series: [{ name: "Raw target per bin", color: "--s1", pts: Gt, width: 1.25 }, { name: "Applied gain", color: "--s2", pts: Ga, area: 0 }], marks: focusMarks });
+
+    const tr = res.rec.trace.filter((r) => r.t >= 0 && r.t <= 1.6);
+    lineChart(document.getElementById("fig5"), { height: 210, aria: "Gain over time at 6 kHz", x: { log: false, domain: [0, 1.6], ticks: [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6], tick: (v) => v.toFixed(1) + " s", tip: (v) => v.toFixed(2) + " s" }, y: yGain, series: [{ name: "Shaped target (6 kHz)", color: "--s1", pts: tr.map((r) => [r.t, r.target]), width: 1.5 }, { name: "Applied gain (after attack/release)", color: "--s2", pts: tr.map((r) => [r.t, r.gain]) }], marks: [{ x: 0.45, label: "whistle on" }, { x: 1.05, label: "off" }] });
+
+    lineChart(document.getElementById("fig6"), { height: 260, aria: "Input versus output spectrum", x: xF, y: yLev, series: [{ name: "Input", color: "--s1", pts: L, width: 1.5 }, { name: "Output", color: "--s2", pts: O, width: 1.5 }] });
+
+    heatmap(document.getElementById("fig7"), { times: res.rec.times, G: res.rec.G, fs, N, snapT: s.t });
+
+    let pk = 0, pkK = 0; for (let k = kMin; k <= K; k++) if (s.G[k] < pk) { pk = s.G[k]; pkK = k; }
+    document.getElementById("t-peak").textContent = fmtDb(pk);
+    document.getElementById("t-peak-sub").textContent = pk < -0.05 ? `at ${fmtHz(binF(pkK))}, t = ${s.t.toFixed(2)} s` : "nothing cut in this frame";
+    const k0 = Math.round((p.focusLo * N) / fs), k1 = Math.min(K, Math.round((p.focusHi * N) / fs));
+    let sum = 0, cnt = 0; res.rec.G.forEach((g, i) => { const t = res.rec.times[i]; if (t < 0 || t > 1.6) return; for (let k = k0; k <= k1; k++) { sum += g[k]; cnt++; } });
+    document.getElementById("t-mean").textContent = fmtDb(cnt ? sum / cnt : 0);
+    document.getElementById("t-speed").textContent = `${Math.round(1600 / ms)}× real time`;
+
+    const dec = (arr) => { const o = []; let lx = 0; arr.forEach((pt) => { if (pt[0] / lx > 1.012) { o.push(pt); lx = pt[0]; } }); return o; };
+    const decMin = (arr) => { const o = []; let acc = null, start = 0; arr.forEach((pt) => { if (!acc) { acc = pt.slice(); start = pt[0]; } else if (pt[1] < acc[1]) acc = [pt[0], pt[1]]; if (pt[0] / start > 1.012) { o.push(acc); acc = null; } }); if (acc) o.push(acc); return o; };
+    drawMock({ p, L: dec(L), G: decMin(Ga), fLo: p.focusLo, fHi: p.focusHi, latMs: ((N / fs) * 1000).toFixed(1), peak: pk < -0.5 ? { f: binF(pkK), g: pk } : null });
+  }
+
+  // ---------- boot ----------
+  syncInputs();
+  drawFlow();
+  {
+    const z = Q.processClip(clip.x, fs, Object.assign({}, DEF, { depth: 0 }));
+    let e = 0, sg = 0; for (let i = 0; i < clip.x.length; i++) { e += (z.y[i] - clip.x[i]) ** 2; sg += clip.x[i] ** 2; }
+    const err = 10 * Math.log10(e / sg + 1e-300);
+    document.getElementById("t-null").textContent = (err < -300 ? "< −300" : err.toFixed(0).replace("-", "−")) + " dB";
+    console.log("null test", err.toFixed(1), "dB");
+  }
+  run();
+  let rz = null, lastW = 0;
+  const rerender = () => { clearTimeout(rz); rz = setTimeout(() => { registry.forEach((h) => (h._cfg ? drawLine(h) : drawHeat(h))); }, 80); };
+  new ResizeObserver((ent) => { const w = Math.round(ent[0].contentRect.width); if (w !== lastW) { lastW = w; rerender(); } }).observe(document.querySelector(".doc"));
+  const onTheme = () => { if (detectTheme()) { render(); drawFlow(); } };
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", onTheme);
+  new MutationObserver(onTheme).observe(root, { attributes: true, attributeFilter: ["class", "style"] });
+})();
+</script>
+</body>
+</html>
