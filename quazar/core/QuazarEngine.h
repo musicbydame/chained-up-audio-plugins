@@ -5,7 +5,8 @@
 //   in ──► pitch tracker (or a MIDI note) ──► pitch, with glide
 //   in ──► lookahead delay ──► ROOT boost (a bell that follows the note)
 //                         ├──► RESONANCE (a resonant band pass tuned above the note)
-//      + SUB (a clean oscillator 0 / 1 / 2 octaves down, following the input's level)
+//      + SUB (a clean oscillator 0 / 1 / 2 octaves down, phase-locked to the bass's own
+//        fundamental, at the input's level measured over exactly one period of the note)
 //      + HARMONICS (2nd-4th harmonics of the note, so the low end reads on small speakers)
 //   ──► saturation ──► compression ──► 3-band EQ ──► low cut ──► mono below ──► mix ──► output ──► auto gain
 //
@@ -106,6 +107,16 @@ private:
     long long counter = 0;
     bool heldOn = false;
     double heldLog = std::log2(55.0);
+
+    // the generated layers' level: mean square of the low band over exactly one period of the
+    // note (no ripple on a held note), from prefix sums in a ring
+    std::vector<double> sqCum;
+    double cum = 0.0;
+    int sqPos = 0, sqMask = 0;
+    float level = 0.0f;
+    // phase lock: a band pass tuned to the note gives the fundamental's phase (band + low pass are
+    // in quadrature at the centre); the sub's fundamental-rate phase is steered onto it
+    double bpA1 = 0, bpA2 = 0, bpA3 = 0, bpIc1 = 0, bpIc2 = 0, lockErr = 0;
 
     // engines
     Biquad root[2], rootTarget;

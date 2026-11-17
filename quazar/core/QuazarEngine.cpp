@@ -37,6 +37,10 @@ void Engine::prepare(double sampleRate, int numChannels) {
     lineLen = (int) std::ceil(kMaxLookaheadMs * 0.001 * fs) + 2;
     for (auto& l : line) l.assign((size_t) lineLen, 0.0f);
     mono.assign(kChunk, 0.0f);
+    int ring = 1;
+    while (ring < (int) (fs / 20.0) + 2) ring <<= 1; // one period of the lowest note (25 Hz) and some
+    sqCum.assign((size_t) ring, 0.0);
+    sqMask = ring - 1;
     setParams(p);
     reset();
 }
@@ -48,6 +52,11 @@ void Engine::reset() {
     logHz = std::log2(55.0);
     phase0 = phaseSub = 0.0;
     gate = env = 0.0f;
+    std::fill(sqCum.begin(), sqCum.end(), 0.0);
+    cum = 0.0;
+    sqPos = 0;
+    level = 0.0f;
+    bpIc1 = bpIc2 = lockErr = 0.0;
     for (auto& b : envLp) b.reset();
     for (auto* arr : { root, eqLow, eqMid, eqHigh, monoHp })
         for (int c = 0; c < 2; ++c) arr[c].reset();
@@ -98,6 +107,10 @@ void Engine::updateFilters(bool force) {
     if (!force && std::abs(hz - lastFilterHz) < lastFilterHz * 0.002f && filterCountdown > 0) return;
     lastFilterHz = hz;
     filterCountdown = 32;
+    {   // phase-lock band pass at the note (k = 1/Q, Q 1.5)
+        const double g = std::tan(3.141592653589793 * std::min((double) hz, fs * 0.45) / fs), k = 1.0 / 1.5;
+        bpA1 = 1.0 / (1.0 + g * (g + k)); bpA2 = g * bpA1; bpA3 = g * bpA2;
+    }
     if (p.rootOn) {
         const double q = 8.0 * std::pow(0.0625, (double) std::clamp(p.rootWidth, 0.0f, 1.0f));
         rootTarget.setPeak(fs, hz, q, p.rootDb * gate);
@@ -140,6 +153,11 @@ void Engine::process(float* const* ch, int nc, int n, float* dryTap, float* addT
     const float agC = coefMs(1500.0, fs), agSmooth = coefMs(200.0, fs);
     const float noteVel = p.midiMode ? midiVel : 1.0f;
     const bool anyLayer = subG > 0.0f || harmG > 0.0f || resG > 0.0f || p.rootOn;
+    const bool oscs = subG > 0.0f || harmG > 0.0f;
+    const double fundPerSub = std::exp2(-(double) p.subOctave); // sub phase -> fundamental-rate phase
+    // phase lock: error smoothed at ~15 Hz, steering with a ~20 ms time constant
+    const double lockA = 1.0 - std::exp(-kTwoPi * 15.0 / fs), lockK = 1.0 / (3.141592653589793 * 0.02 * fs);
+    const float levelC = coefMs(3.0, fs);
 
     for (int done = 0; done < n;) {
         // chunks end at whole multiples of kChunk samples since reset, so the output doesn't
@@ -172,6 +190,16 @@ void Engine::process(float* const* ch, int nc, int n, float* dryTap, float* addT
             const float lowBand = envLp[1].process(envLp[0].process(mono[(size_t) i]));
             const float a = std::abs(lowBand);
             env = a > env ? envAtt * env + (1 - envAtt) * a : envRel * env + (1 - envRel) * a;
+            {   // ripple-free level: RMS over one period of the note (30 ms when there's no note)
+                cum += (double) lowBand * lowBand;
+                sqCum[(size_t) (sqPos & sqMask)] = cum;
+                const double period = std::exp2(-logHz) * fs;
+                const int N = std::clamp((int) std::lround(on ? period : 0.03 * fs), 16, sqMask);
+                const double ms = std::max(0.0, (cum - sqCum[(size_t) ((sqPos - N) & sqMask)]) / N);
+                ++sqPos;
+                const float lv = (float) std::sqrt(2.0 * ms); // a sine's peak
+                level = levelC * level + (1 - levelC) * lv;
+            }
             const float gt = on ? 1.0f : 0.0f;
             gate = gt > gate ? gateAtt * gate + (1 - gateAtt) * gt : gateRel * gate + (1 - gateRel) * gt;
             logHz = glideC * logHz + (1 - glideC) * targetLog;
@@ -190,20 +218,37 @@ void Engine::process(float* const* ch, int nc, int n, float* dryTap, float* addT
 
             // generated layers (mono)
             float add = 0.0f;
-            const float level = env * gate * noteVel;
-            if (subG > 0.0f) {
+            const float lvl = level * gate * noteVel;
+            if (oscs) {
                 phaseSub += hz * subMul / fs;
+                // phase lock to the bass's fundamental (audio mode, while there is one to follow)
+                const double v3 = dryMid - bpIc2;
+                const double v1 = bpA1 * bpIc1 + bpA2 * v3, v2 = bpIc2 + bpA2 * bpIc1 + bpA3 * v3;
+                bpIc1 = 2 * v1 - bpIc1;
+                bpIc2 = 2 * v2 - bpIc2;
+                const double bs = v1 / 1.5, bc = -v2 / 1.5; // ~ sin and cos of the fundamental's phase
+                const double fundAmp = std::sqrt(bs * bs + bc * bc);
+                if (!p.midiMode && gate > 0.5f && fundAmp > 0.1 * level && fundAmp > 1e-5) {
+                    double e = std::atan2(bs, bc) / kTwoPi - phaseSub * fundPerSub;
+                    e -= std::floor(e + 0.5); // wrap to -0.5..0.5 cycles
+                    lockErr += lockA * (e - lockErr);
+                    phaseSub += std::clamp(lockK * lockErr, -0.02 * hz / fs, 0.02 * hz / fs) * subMul;
+                } else {
+                    lockErr *= 1.0 - lockA;
+                }
                 phaseSub -= std::floor(phaseSub);
+            }
+            if (subG > 0.0f) {
                 float sv = (float) std::sin(kTwoPi * phaseSub);
                 if (p.subShape > 0.0f) sv = std::tanh(shapeK * sv) * shapeNorm;
-                add += sv * level * subG;
+                add += sv * lvl * subG;
             }
             if (harmG > 0.0f) {
-                phase0 += hz / fs;
+                phase0 = phaseSub * fundPerSub; // the same locked phase, at the note's own rate
                 phase0 -= std::floor(phase0);
                 const float c1 = (float) std::cos(kTwoPi * phase0), c2 = c1 * c1;
                 const float h = w2 * (2 * c2 - 1) + w3 * (4 * c2 * c1 - 3 * c1) + w4 * (8 * c2 * c2 - 8 * c2 + 1);
-                add += h * wn * level * harmG;
+                add += h * wn * lvl * harmG;
             }
             if (resG > 0.0f) {
                 const double fr = std::clamp(hz * std::exp2(p.resTune / 12.0), 20.0, fs * 0.45);
@@ -287,7 +332,7 @@ void Engine::process(float* const* ch, int nc, int n, float* dryTap, float* addT
     track.hz = (float) std::exp2(logHz);
     track.confidence = pitch.estimate().confidence;
     track.voiced = gate > 0.5f;
-    track.level = env;
+    track.level = level;
     track.autoGainDb = 20.0f * std::log10(std::max(agGain, 1e-6f));
 }
 

@@ -3,6 +3,7 @@
 #include "TestHarness.h"
 
 #include <algorithm>
+#include <functional>
 #include <cmath>
 #include <vector>
 
@@ -300,4 +301,135 @@ TEST(everything_on_is_block_size_independent_and_finite) {
     CHECK(same);
     CHECK(finite);
     CHECK_MSG(peak < 4.0f, "peak %.2f", peak);
+}
+
+// ------------------------------------------------------------------------------------ tracking quality
+// Harder material than clean tones: a growl with a weak fundamental and noise, a decaying pluck and
+// vibrato. Estimates are sampled every 1 ms; "wrong" is more than 50 cents off (octave slips etc).
+namespace {
+struct TrackStats { double wrongPct = 0, voicedPct = 0, jitterCents = 0; int toggles = 0; };
+
+TrackStats trackStats(const std::vector<float>& x, double fs, const std::function<double(double)>& truth, double from, double until) {
+    PitchTracker t;
+    t.prepare(fs);
+    t.setRange(25.0f, 500.0f);
+    t.setThreshold(0.06f + 0.30f * 0.5f);
+    TrackStats s;
+    const int step = (int) (fs / 1000.0);
+    int n = 0, voiced = 0, wrong = 0;
+    double sum = 0, sum2 = 0;
+    bool lastV = false;
+    for (size_t pos = 0; pos + (size_t) step <= x.size(); pos += (size_t) step) {
+        t.push(x.data() + pos, step);
+        const double tm = (double) (pos + (size_t) step) / fs;
+        if (tm < from || tm > until) continue;
+        const auto& e = t.estimate();
+        ++n;
+        if (n > 1 && e.voiced != lastV) ++s.toggles;
+        lastV = e.voiced;
+        if (!e.voiced) continue;
+        ++voiced;
+        const double c = 1200.0 * std::log2(e.hz / truth(tm));
+        if (std::abs(c) > 50.0) { ++wrong; continue; }
+        sum += c; sum2 += c * c;
+    }
+    const int good = voiced - wrong;
+    s.voicedPct = 100.0 * voiced / std::max(1, n);
+    s.wrongPct = 100.0 * wrong / std::max(1, voiced);
+    s.jitterCents = good > 1 ? std::sqrt(std::max(0.0, sum2 / good - (sum / good) * (sum / good))) : 0.0;
+    return s;
+}
+} // namespace
+
+TEST(tracks_hard_bass_material) {
+    const double fs = 48000.0;
+    qt::Rng rng(11);
+    // growl: weak fundamental, strong 2nd/3rd, a little noise, on a low E
+    {
+        const double f0 = 41.2;
+        std::vector<float> x((size_t) (fs * 1.5));
+        const double amps[] = { 0.25, 1.0, 0.6, 0.4, 0.25, 0.15 };
+        for (size_t i = 0; i < x.size(); ++i) {
+            double v = 0;
+            for (int h = 0; h < 6; ++h) v += amps[h] * std::sin(kTwoPi * f0 * (h + 1) * (double) i / fs + 0.7 * h);
+            x[i] = (float) (0.15 * v + 0.01 * rng.bipolar());
+        }
+        const auto s = trackStats(x, fs, [&](double) { return f0; }, 0.15, 1.5);
+        NOTE("growl E1: voiced %.0f %%, wrong %.1f %%, jitter %.1f cents, %d on/off flips", s.voicedPct, s.wrongPct, s.jitterCents, s.toggles);
+        CHECK_MSG(s.wrongPct < 2.0 && s.voicedPct > 95.0 && s.toggles <= 1, "growl tracking too unstable");
+    }
+    // pluck: a saw on A1 decaying 40 dB over the second
+    {
+        const double f0 = 55.0;
+        auto x = saw(fs, 1.2, f0);
+        for (size_t i = 0; i < x.size(); ++i) x[i] *= (float) std::pow(10.0, -2.0 * (double) i / fs);
+        const auto s = trackStats(x, fs, [&](double) { return f0; }, 0.1, 1.0);
+        NOTE("decaying pluck A1: voiced %.0f %%, wrong %.1f %%, jitter %.1f cents, %d on/off flips", s.voicedPct, s.wrongPct, s.jitterCents, s.toggles);
+        CHECK_MSG(s.wrongPct < 2.0 && s.toggles <= 1, "pluck tracking too unstable");
+    }
+    // vibrato: +-50 cents at 5 Hz around A1
+    {
+        std::vector<float> x((size_t) (fs * 1.2));
+        double ph = 0;
+        auto f = [](double t) { return 55.0 * std::exp2(0.5 / 12.0 * std::sin(kTwoPi * 5.0 * t)); };
+        for (size_t i = 0; i < x.size(); ++i) {
+            ph += f((double) i / fs) / fs;
+            double v = 0;
+            for (int h = 1; h <= 8; ++h) v += std::sin(kTwoPi * ph * h) / h;
+            x[i] = (float) (0.2 * v);
+        }
+        // the tracker reads the newest window, so it lags the true pitch a little: compare with the
+        // pitch that much earlier (the delay that fits best), so this measures spread, not lag
+        TrackStats s;
+        double lagMs = 0;
+        for (double d = 0.0; d <= 0.04; d += 0.001) {
+            const auto t = trackStats(x, fs, [&](double tm) { return f(tm - d); }, 0.15, 1.2);
+            if (d == 0.0 || t.jitterCents < s.jitterCents) { s = t; lagMs = d * 1000.0; }
+        }
+        NOTE("vibrato A1 +-50 ct: voiced %.0f %%, wrong %.1f %%, error spread %.1f cents (lag %.0f ms)", s.voicedPct, s.wrongPct, s.jitterCents, lagMs);
+        CHECK_MSG(s.wrongPct < 2.0 && s.jitterCents < 15.0, "vibrato tracking too loose");
+    }
+}
+
+// The sub follows the bass's own fundamental in phase: at octave 0 it reinforces the note
+// (+6 dB at equal level) instead of landing at a random phase that can cancel it.
+TEST(sub_locks_to_the_fundamental_phase) {
+    const double fs = 48000.0;
+    for (double hz : { 41.2, 55.0, 98.0 }) {
+        Engine e;
+        Params p = neutral();
+        p.subOn = true;
+        p.subOctave = 0;
+        p.subDb = 0.0f;
+        p.glideMs = 5.0f;
+        e.setParams(p);
+        e.prepare(fs, 2);
+        const auto x = sine(fs, 1.5, hz);
+        std::vector<float> y;
+        run(e, x, y);
+        const size_t a = (size_t) (1.0 * fs), b = (size_t) (1.5 * fs);
+        const double gain = toneDb(y, a, b, hz, fs) - toneDb(x, a, b, hz, fs);
+        NOTE("%.1f Hz, sub at octave 0 and 0 dB: the note comes out %+.1f dB", hz, gain);
+        CHECK_MSG(gain > 5.0, "%.1f Hz: sub not in phase with the note (%+.1f dB)", hz, gain);
+    }
+}
+
+// The sub's level follows the bass smoothly: little ripple at twice the note (which would
+// amplitude-modulate the sub into a grainy buzz).
+TEST(sub_level_is_smooth) {
+    const double fs = 48000.0, hz = 41.2;
+    Engine e;
+    Params p = neutral();
+    p.subOn = true;
+    p.subOctave = -1;
+    e.setParams(p);
+    e.prepare(fs, 2);
+    const auto x = sine(fs, 1.0, hz);
+    std::vector<float> y, add;
+    run(e, x, y, &add);
+    const size_t a = (size_t) (0.6 * fs), b = (size_t) fs;
+    const double main = toneDb(add, a, b, hz / 2, fs), side = toneDb(add, a, b, hz / 2 + 2 * hz, fs);
+    const double side2 = toneDb(add, a, b, 2 * hz - hz / 2, fs);
+    NOTE("sub %.1f dB, ripple sidebands %.1f / %.1f dB below it", main, main - side, main - side2);
+    CHECK_MSG(main - std::max(side, side2) > 40.0, "sub level ripples (sidebands only %.1f dB down)", main - std::max(side, side2));
 }

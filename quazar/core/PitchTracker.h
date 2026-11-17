@@ -5,7 +5,8 @@
 //   input -> 4th-order low pass -> decimate to ~11-12 kHz -> ring of 1024 samples
 //   every hop (48 decimated samples, ~4 ms): YIN over the newest 320 samples (~27 ms) with lags up to 512
 //   -> first dip of the normalised difference under the threshold, parabolic refinement
-//   -> median of the last three estimates (kills one-off octave slips)
+//   -> median of the last three estimates when they disagree (kills one-off octave slips);
+//      when they agree within a semitone, the newest (no lag on slides and vibrato)
 //
 // No JUCE: the plug-in and the tests share it.
 
