@@ -15,6 +15,7 @@
 #include "RiserRender.h"
 
 #include <array>
+#include <cmath>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -104,10 +105,13 @@ public:
     } ui;
     struct Shown {
         std::vector<float> riserLo, riserHi, hitLo, hitHi;
+        std::vector<float> specDb;         // the riser's average spectrum (kSpecPoints, dBFS)
+        std::vector<uint8_t> spectro;      // its spectrogram: kSpecCols time slices x kSpecPoints, 0..255
         double riserSec = 0.0, hitSec = 0.0;
         int serial = 0;
     };
     Shown shown() const;
+    int shownSerial() const { std::lock_guard<std::mutex> g(shownLock); return shownData.serial; } // cheap "is there a new riser?"
 
 private:
     struct Job {
@@ -163,5 +167,12 @@ private:
 
 // Min/max columns of a signal (for displays).
 void overview(const float* const* x, int numCh, int len, int columns, std::vector<float>& lo, std::vector<float>& hi);
+
+// For displays: a signal's average spectrum (kSpecPoints log-spaced points, 20 Hz-20 kHz, in dBFS)
+// and its spectrogram (kSpecCols time slices from start to end, each kSpecPoints levels 0..255).
+// Runs on the render thread or the message thread, never the audio thread.
+inline constexpr int kSpecPoints = 256, kSpecCols = 128;
+inline float specPointHz(int i) { return 20.0f * std::pow(1000.0f, (float) i / (float) (kSpecPoints - 1)); }
+void spectrum(const float* const* x, int numCh, int len, double fs, std::vector<float>& avgDb, std::vector<uint8_t>& spectro);
 
 } // namespace implozion

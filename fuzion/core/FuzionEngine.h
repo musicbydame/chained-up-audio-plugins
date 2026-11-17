@@ -60,6 +60,14 @@ struct ScopeFrame {
     float subGainDb = 0, topGainDb = 0, glueDb = 0;               // gain changes (<= 0)
 };
 
+// Band audio for the editor's spectrum: copies of the mono sub, top and output, written once per
+// sample after the output is computed. The UI only reads it; writing it does not change the sound.
+struct BandTap {
+    static constexpr int kSize = 32768, kMask = kSize - 1; // ~0.7 s at 48 kHz
+    std::vector<float> sub = std::vector<float>(kSize), top = std::vector<float>(kSize), out = std::vector<float>(kSize);
+    std::atomic<long long> written { 0 };
+};
+
 // Meters for the UI (written by the audio thread).
 struct Meters {
     std::atomic<float> cohesionIn { 0.0f }, cohesionOut { 0.0f }; // 0..1, -1 = not enough signal yet
@@ -83,6 +91,7 @@ public:
     void process(float* const* main, int numCh, const float* const* side, int numSide, int n);
 
     int popScope(ScopeFrame* out, int maxFrames);
+    const BandTap& bandTap() const { return tap; }
     Meters meters;
 
 private:
@@ -150,6 +159,7 @@ private:
     ScopeFrame acc;
     int accN = 0;
     std::vector<ScopeFrame> scope = std::vector<ScopeFrame>(kScopeCapacity);
+    BandTap tap;
     std::atomic<int> scopeWrite { 0 }, scopeRead { 0 };
 };
 

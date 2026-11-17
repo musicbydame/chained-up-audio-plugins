@@ -8,6 +8,7 @@
 #include "../plugin/ImplozionEditor.h"
 #include "../plugin/ImplozionProcessor.h"
 #include "ChainedUpFrameProbe.h"
+#include "ChainedUpNullRender.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -56,6 +57,11 @@ juce::File makeVocal(double fs) {
 
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 2 && juce::String(argv[2]) == "--null") { // null-render check: fixed audio in, raw output to argv[1]
+        ImplozionAudioProcessor np;
+        
+        return cua::nullRender(np, juce::File::getCurrentWorkingDirectory().getChildFile(argv[1]), 1500, 3) ? 0 : 1;
+    }
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "implozion-snapshot.png"));
     bool sampleMode = false, empty = false;
     juce::String samplePath;

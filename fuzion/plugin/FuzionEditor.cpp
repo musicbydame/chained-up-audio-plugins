@@ -222,15 +222,45 @@ void FzScope::tick(double now) {
     }
     const float want = 0.9f / peak;
     scale = scale <= 0.0f ? want : scale + (want - scale) * k(want < scale ? 0.06f : 0.55f);
+    updateSpectrum(dt);
     repaint();
+}
+
+// The crossover spectrum: reads the engine's band tap (copies of the audio, written after the
+// output), so analysing it here never touches the sound.
+void FzScope::updateSpectrum(float dt) {
+    using Tap = fuzion::BandTap;
+    constexpr int fftN = cua::RingSpectrum::kFft, hop = cua::RingSpectrum::kHop;
+    const auto& tap = proc.bandTap();
+    const double fs = proc.sampleRateNow();
+    const long long now = tap.written.load(std::memory_order_acquire);
+    if (now < fftN) return;
+    // spectrogram rows of the output, one per hop; start a screenful back the first time
+    const long long oldest = now - Tap::kSize + fftN + hop;
+    if (specPos < 0 || specPos < oldest || specPos > now) specPos = jmax(oldest, now - (long long) kSpecRows * hop);
+    float row[kSpecPts];
+    for (int added = 0; specPos + hop <= now && added < kSpecRows; ++added) {
+        specPos += hop;
+        analyzer.analyse(tap.out.data(), Tap::kMask, specPos, fs, row);
+        spectro.push(row, kSpecPts);
+    }
+    analyzer.analyse(tap.sub.data(), Tap::kMask, now, fs, tSub);
+    analyzer.analyse(tap.top.data(), Tap::kMask, now, fs, tTop);
+    analyzer.analyse(tap.out.data(), Tap::kMask, now, fs, tOut);
+    const bool jump = !specReady || dt < 0.0f;
+    cua::easeSpectrum(sSub, tSub, kSpecPts, jmax(dt, 0.0f), jump);
+    cua::easeSpectrum(sTop, tTop, kSpecPts, jmax(dt, 0.0f), jump);
+    cua::easeSpectrum(sOut, tOut, kSpecPts, jmax(dt, 0.0f), jump);
+    specReady = true;
 }
 
 void FzScope::paint(Graphics& g) {
     g.setColour(Cua::bg);
     g.fillRoundedRectangle(getLocalBounds().toFloat(), Cua::kR);
     const auto a = plot();
-    auto waves = a.withHeight(a.getHeight() * 0.66f);
-    auto gains = a.withTrimmedTop(waves.getHeight() + 14.0f);
+    auto waves = a.withHeight(a.getHeight() * 0.40f);
+    auto spectrum = a.withTrimmedTop(waves.getHeight() + 10.0f).withHeight(a.getHeight() * 0.36f);
+    auto gains = a.withTrimmedTop(spectrum.getBottom() - a.getY() + 10.0f);
 
     // legend
     auto legend = Rectangle<float>(a.getX(), 10, 360, 14);
@@ -247,6 +277,7 @@ void FzScope::paint(Graphics& g) {
     item("input", FzColours::topPale, 70);
 
     paintWaves(g, waves);
+    paintSpectrum(g, spectrum);
     paintGains(g, gains);
     paintCohesion(g, Rectangle<float>(a.getRight() - 176, a.getY() + 4, 170, 88));
 }
@@ -379,6 +410,138 @@ void FzScope::paintGains(Graphics& g, Rectangle<float> lane) {
     row("sub", m.subGainDb.load(), FzColours::sub);
     row("top", m.topGainDb.load(), FzColours::top);
     row("glue", m.glueDb.load(), Cua::shade);
+}
+
+void FzScope::paintSpectrum(Graphics& g, Rectangle<float> lane) {
+    constexpr float kTop = -6.0f, kBottom = -96.0f;
+    const auto p = lane.withTrimmedTop(16.0f).withTrimmedBottom(14.0f).withTrimmedRight(30.0f);
+    const float lmin = std::log(cua::RingSpectrum::kMinHz), lspan = std::log(cua::RingSpectrum::kMaxHz) - lmin;
+    auto xOf = [&](float hz) { return p.getX() + (std::log(jmax(hz, 1.0f)) - lmin) / lspan * p.getWidth(); };
+    auto yOf = [&](float db) { return p.getY() + (kTop - jlimit(kBottom, kTop, db)) / (kTop - kBottom) * p.getHeight(); };
+    auto xPt = [&](int i) { return p.getX() + (float) i / (float) (kSpecPts - 1) * p.getWidth(); };
+
+    // caption and legend
+    g.setFont(ChainedUpLookAndFeel::caption());
+    g.setColour(Cua::dim);
+    g.drawText("CROSSOVER + HARMONIC BRIDGE SPECTRUM", lane.withHeight(14.0f), Justification::centredLeft);
+    {
+        auto lg = lane.withHeight(14.0f).withTrimmedRight(30.0f);
+        auto item = [&](const String& t, Colour c) {
+            auto r = lg.removeFromRight(52.0f);
+            g.setColour(c);
+            g.fillRoundedRectangle(r.getX(), r.getCentreY() - 2, 12, 4, 2);
+            g.setColour(Cua::dim);
+            g.drawText(t, r.withTrimmedLeft(17), Justification::centredLeft);
+        };
+        item("SUM", Cua::ink.withAlpha(0.7f));
+        item("TOP", FzColours::top);
+        item("SUB", FzColours::sub);
+    }
+
+    // well and the output's spectrogram behind everything
+    g.setGradientFill(ColourGradient(Cua::well.interpolatedWith(Cua::raised, 0.3f), 0, p.getY(), Cua::well, 0, p.getBottom(), false));
+    g.fillRect(p);
+    g.saveState();
+    g.reduceClipRegion(p.toNearestInt());
+    g.setImageResamplingQuality(Graphics::highResamplingQuality);
+    g.setOpacity(0.45f);
+    g.drawImage(spectro.image(), p);
+    g.setOpacity(1.0f);
+
+    // grid
+    for (float d : { 10.0f, 100.0f, 1000.0f, 10000.0f })
+        for (int m = 2; m < 10; ++m) {
+            const float f = d * (float) m;
+            if (f < 20.0f || f > 20000.0f) continue;
+            g.setColour(Cua::ink.withAlpha(0.03f));
+            g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
+        }
+    for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f }) {
+        g.setColour(Cua::ink.withAlpha(0.07f));
+        g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
+    }
+    for (float db : { -24.0f, -48.0f, -72.0f }) {
+        g.setColour(Cua::ink.withAlpha(0.05f));
+        g.fillRect(Rectangle<float>(p.getX(), yOf(db), p.getWidth(), 1.0f));
+    }
+    cua::spec::freqTicks(g, xOf, p.getBottom());
+
+    // the bridge's band (where its harmonics of the sub land) and the crossover
+    const auto& apv = proc.apvts;
+    const float xo = apv.getRawParameterValue(FzIds::xover)->load();
+    const float bridge = apv.getRawParameterValue(FzIds::bridge)->load();
+    const float xx = xOf(xo);
+    if (bridge > 0.5f) {
+        const float b0 = xOf(0.8f * xo), b1 = xOf(jmin(5.0f * xo, 20000.0f));
+        g.setGradientFill(ColourGradient(Cua::purple.withAlpha(0.02f), 0, p.getBottom(), Cua::purple.withAlpha(0.09f), 0, p.getY(), false));
+        g.fillRect(Rectangle<float>(b0, p.getY(), b1 - b0, p.getHeight()));
+        g.setColour(Cua::purpleHi.withAlpha(0.8f));
+        g.setFont(Cua::mono(9.0f).withExtraKerningFactor(0.1f));
+        g.drawText("BRIDGE", Rectangle<float>(b0 + 6, p.getBottom() - 16, b1 - b0 - 12, 12), Justification::centredRight);
+    }
+
+    if (specReady) {
+        auto line = [&](const float* db) {
+            Path path;
+            Point<float> pts[kSpecPts];
+            for (int i = 0; i < kSpecPts; ++i) pts[i] = { xPt(i), yOf(db[i]) };
+            cua::spec::addSmooth(path, pts, kSpecPts);
+            return path;
+        };
+        auto fillOf = [&](const Path& l) {
+            Path f = l;
+            f.lineTo(p.getRight(), p.getBottom());
+            f.lineTo(p.getX(), p.getBottom());
+            f.closeSubPath();
+            return f;
+        };
+        const Path topL = line(sTop), subL = line(sSub), outL = line(sOut);
+        const Path topF = fillOf(topL), subF = fillOf(subL);
+        g.setColour(FzColours::top.withAlpha(0.22f));
+        g.fillPath(topF);
+        cua::spec::fadeDown(g, topF, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.45f);
+        g.setColour(FzColours::sub.withAlpha(0.24f));
+        g.fillPath(subF);
+        cua::spec::fadeDown(g, subF, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.45f);
+        g.setColour(Cua::ink.withAlpha(0.5f));
+        g.strokePath(outL, PathStrokeType(1.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        cua::spec::trace(g, topL, FzColours::top, 1.4f);
+        cua::spec::trace(g, subL, FzColours::sub, 1.4f);
+    }
+
+    // crossover marker over the curves
+    {
+        Path l;
+        l.startNewSubPath(xx, p.getY());
+        l.lineTo(xx, p.getBottom());
+        Path d;
+        const float dashes[] = { 4.0f, 3.0f };
+        PathStrokeType(1.2f).createDashedStroke(d, l, dashes, 2);
+        g.setColour(Cua::ink.withAlpha(0.75f));
+        g.fillPath(d);
+        const String t = "XO " + String(roundToInt(xo)) + " Hz";
+        g.setFont(Cua::mono(9.5f));
+        const float tw = GlyphArrangement::getStringWidth(g.getCurrentFont(), t) + 10.0f;
+        const auto chip = Rectangle<float>(xx + 5, p.getY() + 18, tw, 14);
+        g.setColour(Cua::well.withAlpha(0.9f));
+        g.fillRect(chip);
+        g.setColour(Cua::ink);
+        g.drawText(t, chip, Justification::centred);
+    }
+    if (!specReady) {
+        g.setColour(Cua::faint);
+        g.setFont(ChainedUpLookAndFeel::font(12.0f));
+        g.drawText("the spectrum shows once audio plays", p, Justification::centred);
+    }
+    g.restoreState();
+
+    // axis labels outside the plot
+    g.setFont(Cua::mono(9.5f));
+    g.setColour(Cua::dim);
+    for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
+        g.drawText(f >= 1000.0f ? String((int) (f / 1000.0f)) + "k" : String((int) f), Rectangle<float>(xOf(f) - 20, p.getBottom() + 2, 40, 12), Justification::centred);
+    for (float db : { -24.0f, -48.0f, -72.0f })
+        g.drawText(String((int) db), Rectangle<float>(p.getRight() + 4, yOf(db) - 6, 28, 12), Justification::centredLeft);
 }
 
 void FzScope::paintCohesion(Graphics& g, Rectangle<float> box) {

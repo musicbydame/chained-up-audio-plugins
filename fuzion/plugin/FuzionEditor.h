@@ -4,6 +4,7 @@
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
 #include "FuzionProcessor.h"
+#include "ChainedUpAnalyzer.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -105,6 +106,8 @@ private:
     void paintWaves(juce::Graphics&, juce::Rectangle<float> lane);
     void paintGains(juce::Graphics&, juce::Rectangle<float> lane);
     void paintCohesion(juce::Graphics&, juce::Rectangle<float> box);
+    void paintSpectrum(juce::Graphics&, juce::Rectangle<float> lane);
+    void updateSpectrum(float dt);
     int framesShown() const;
 
     FuzionAudioProcessor& proc;
@@ -113,6 +116,13 @@ private:
     float scale = 0.0f; // eased vertical zoom
     float cohIn = -1.0f, cohOut = -1.0f;
     double lastTick = 0.0;
+    // crossover spectrum: sub, top and the summed output, analysed from the engine's band tap
+    static constexpr int kSpecPts = cua::RingSpectrum::kPoints, kSpecRows = 96;
+    cua::RingSpectrum analyzer;
+    cua::SpectroImage spectro { kSpecPts, kSpecRows };
+    float tSub[kSpecPts] {}, tTop[kSpecPts] {}, tOut[kSpecPts] {}, sSub[kSpecPts] {}, sTop[kSpecPts] {}, sOut[kSpecPts] {};
+    long long specPos = -1;
+    bool specReady = false;
     juce::VBlankAttachment vblank { this, cua::capFps([this](double t) { tick(t); }) };
 };
 

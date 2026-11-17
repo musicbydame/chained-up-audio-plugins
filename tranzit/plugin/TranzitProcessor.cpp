@@ -59,7 +59,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout TranzitAudioProcessor::creat
                                                        juce::StringArray { "Audio", "Sync" }, 0));
     l.add(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { TzIds::curve, 1 }, "Curve",
-        juce::StringArray { "Follow kick", "Pump", "Smooth", "Tight", "Linear", "Short", "Long", "Swell", "Gate", "Custom" }, 0));
+        juce::StringArray { "Follow kick", "Pump", "Smooth", "Tight", "Linear", "Short", "Long", "Swell", "Gate", "Custom" },
+        3)); // default Tight: a fixed punchy duck suits tech house better than following the kick
     l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { TzIds::length, 1 }, "Length",
                                                        juce::StringArray { "1/16", "1/8", "1/4", "1/2", "1/1" }, 2));
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::split, 1 }, "Duck Below", true));
