@@ -120,6 +120,25 @@ if(UMBRA_BUILD_TESTS)
   add_test(NAME quazar_tests COMMAND quazar_tests)
 endif()
 
+# ---------------------------------------------------------------- IMPLOZION core + tests
+add_library(implozion_core STATIC implozion/core/RiserRender.cpp implozion/core/ImplozionEngine.cpp core/Fft.cpp)
+target_include_directories(implozion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/implozion/core ${CMAKE_CURRENT_SOURCE_DIR}/core)
+set_target_properties(implozion_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+find_package(Threads REQUIRED)
+target_link_libraries(implozion_core PUBLIC Threads::Threads)
+if(MSVC)
+  target_compile_definitions(implozion_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(APPLE)
+  target_link_libraries(implozion_core PUBLIC "-framework Accelerate")
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(implozion_tests tests/main.cpp implozion/tests/test_implozion.cpp)
+  target_include_directories(implozion_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(implozion_tests PRIVATE implozion_core)
+  add_test(NAME implozion_tests COMMAND implozion_tests)
+endif()
+
 # ---------------------------------------------------------------- plug-in
 if(UMBRA_BUILD_PLUGIN)
   include(FetchContent)
@@ -350,6 +369,45 @@ if(UMBRA_BUILD_PLUGIN)
   target_compile_definitions(QuazarSnapshot PRIVATE JucePlugin_Name="QUAZAR" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(QuazarSnapshot PRIVATE
     quazar_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+  # ---------------------------------------------------------------- IMPLOZION plug-in
+  juce_add_plugin(Implozion
+    PRODUCT_NAME "IMPLOZION"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.implozion"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Iplz
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx Reverb
+    AU_MAIN_TYPE kAudioUnitType_MusicEffect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  set(IMPLOZION_UI_SOURCES implozion/plugin/ImplozionProcessor.cpp implozion/plugin/ImplozionEditor.cpp shared/ChainedUpTheme.cpp shared/ChainedUpPresets.cpp)
+  # MP3 for dropped samples; no hidden MIDI CC parameters (it only reads notes)
+  set(IMPLOZION_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
+  target_sources(Implozion PRIVATE ${IMPLOZION_UI_SOURCES})
+  target_include_directories(Implozion PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(Implozion PUBLIC ${IMPLOZION_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Implozion
+    PRIVATE
+      implozion_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(ImplozionSnapshot PRODUCT_NAME "implozion-snapshot")
+  target_sources(ImplozionSnapshot PRIVATE implozion/tools/implozion-snapshot.cpp ${IMPLOZION_UI_SOURCES})
+  target_include_directories(ImplozionSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(ImplozionSnapshot PRIVATE ${IMPLOZION_DEFS} JucePlugin_Name="IMPLOZION" JUCE_MODAL_LOOPS_PERMITTED=1)
+  target_link_libraries(ImplozionSnapshot PRIVATE
+    implozion_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 endif()
