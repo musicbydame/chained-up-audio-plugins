@@ -143,6 +143,7 @@ void Ducker::prepare(double sampleRate, int numChannels) {
     for (auto& r : ring_) r.assign((size_t) maxDelay + 1, 0.0f);
     scRing_.assign((size_t) maxDelay + 1, 0.0f);
     aSmooth_ = std::exp(-(double) kControlInterval / (fs_ * 0.02));
+    aDeclick_ = std::exp(-(double) kControlInterval / (fs_ * 0.00035));
     pitchA_ = 1.0 - std::exp(-2.0 * M_PI * 180.0 / fs_); // two one-poles at 180 Hz: fundamentals only
     pitchDecay_ = std::exp(-1.0 / (fs_ * 0.1));
     reset();
@@ -155,9 +156,13 @@ void Ducker::reset() {
     std::memset(shIc1_, 0, sizeof(shIc1_)); std::memset(shIc2_, 0, sizeof(shIc2_));
     shelfDb_ = 0.0;
     designShelf(shelf_, 0.0, fs_);
+    shelfFrom_ = shelf_;
+    ramping_ = false;
     for (int i = 0; i < kBands; ++i) {
         scPeak_[i] = mnPeak_[i] = scEnv_[i] = mnEnv_[i] = amount_[i] = holdLeft_[i] = cutDb_[i] = 0.0;
+        floor_[i] = smooth_[i] = smooth1_[i] = 0.0;
         designBell(cut_[i], bandHz(i), kBellQ, 0.0, fs_);
+        cutFrom_[i] = cut_[i];
         ui_[i].cut.store(0.0f); ui_[i].kick.store(-120.0f); ui_[i].bass.store(-120.0f);
     }
     for (auto& r : ring_) std::fill(r.begin(), r.end(), 0.0f);
@@ -211,6 +216,13 @@ void Ducker::controlTick() {
     const double holdS = std::max(0.0, p.holdMs * 0.001);
     const double depth = std::clamp((double) p.depthDb, 0.0, 24.0);
 
+    // the coefficients reached at the end of the last interval are where this one's glide starts
+    if (ramping_) {
+        for (int i = 0; i < kBands; ++i) cutFrom_[i] = cut_[i];
+        shelfFrom_ = shelf_;
+        ramping_ = false;
+    }
+
     // Sync mode needs no detection, so it runs without lookahead (zero latency), like Kickstart.
     const bool sync = p.trigger == Trigger::Sync;
     delay_ = sync ? 0 : lookaheadSamples(p.lookaheadMs, fs_);
@@ -243,6 +255,9 @@ void Ducker::controlTick() {
                 armed_ = false;
                 curveT_ = 0.0;
                 std::fill(std::begin(latch_), std::end(latch_), 0.0);
+                // a retrigger mid-curve: hold the duck where it is while the new kick is caught,
+                // so the bass never springs back for a moment (that was an audible click)
+                for (int i = 0; i < kBands; ++i) floor_[i] = amount_[i];
             } else if (!armed_ && loudest < p.thresholdDb - 6.0 && curveT_ > 0.03) {
                 armed_ = true;
             }
@@ -267,7 +282,8 @@ void Ducker::controlTick() {
                 if (curveT_ < 0.03) latch_[i] = std::max(latch_[i], want); // catch the kick's shape
                 w = latch_[i];
             }
-            const double target = w * curvePos;
+            double target = w * curvePos;
+            if (!sync && curveT_ < 0.03) target = std::max(target, floor_[i]);
             const double aClick = std::exp(-dt / 0.001);
             a = target + (a - target) * aClick;
             if (target == 0.0 && depth * a < 0.005) a = 0.0;
@@ -281,10 +297,18 @@ void Ducker::controlTick() {
         }
         if (want == 0.0 && depth * a < 0.005) a = 0.0; // under 0.005 dB: snap to an exact bypass
 
-        const double cut = -depth * a;
+        // de-click: two one-poles after the envelope (critically damped, no corner where a duck
+        // starts), so even the fastest attack is a smooth curve rather than a step
+        double& s1 = smooth1_[i];
+        double& sm = smooth_[i];
+        s1 = a + (s1 - a) * aDeclick_;
+        sm = s1 + (sm - s1) * aDeclick_;
+        if (a == 0.0 && depth * s1 < 0.005 && depth * sm < 0.005) s1 = sm = 0.0;
+        const double cut = -depth * sm;
         if (cut != cutDb_[i]) {
             cutDb_[i] = cut;
             designBell(cut_[i], bandHz(i), kBellQ, cut / comp_, fs_);
+            ramping_ = true;
         }
         ui_[i].cut.store((float) cut, std::memory_order_relaxed);
         ui_[i].kick.store((float) kickDb, std::memory_order_relaxed);
@@ -295,9 +319,9 @@ void Ducker::controlTick() {
     {
         double top = 0.0;
         if (!p.split)
-            for (int i = 0; i < kBands; ++i) top = std::max(top, amount_[i]);
+            for (int i = 0; i < kBands; ++i) top = std::max(top, smooth_[i]);
         const double sh = -depth * top;
-        if (sh != shelfDb_) { shelfDb_ = sh; designShelf(shelf_, sh, fs_); }
+        if (sh != shelfDb_) { shelfDb_ = sh; designShelf(shelf_, sh, fs_); ramping_ = true; }
     }
 
     const double mixT = std::clamp((double) p.mix, 0.0, 1.0), outT = dbToGain(p.outputDb);
@@ -370,6 +394,16 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
 
         // ---- lookahead delay, cuts, mix
         const double mix = mix_, out = out_;
+        // coefficient glide for this chunk: sample i sits at (ctrl0 + i + 1) / kControlInterval
+        const bool ramp = ramping_;
+        const int ctrl0 = ctrl_;
+        constexpr double kInv = 1.0 / kControlInterval;
+        double d1[kBands], d2[kBands], d3[kBands], dm[kBands];
+        if (ramp)
+            for (int b = 0; b < kBands; ++b) {
+                d1[b] = cut_[b].a1 - cutFrom_[b].a1; d2[b] = cut_[b].a2 - cutFrom_[b].a2;
+                d3[b] = cut_[b].a3 - cutFrom_[b].a3; dm[b] = cut_[b].m1 - cutFrom_[b].m1;
+            }
         for (int c = 0; c < C; ++c) {
             float* x = io[c] + done;
             float* ring = ring_[c].data();
@@ -382,12 +416,26 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
                 if (++pos == ringSize) pos = 0;
 
                 double v = dry;
-                for (int b = 0; b < kBands; ++b) {
-                    const Svf& s = cut_[b];
-                    v += s.m1 * svfBand(v, s.a1, s.a2, s.a3, ic1_[c][b], ic2_[c][b]);
+                if (ramp) {
+                    const double f = (ctrl0 + i + 1) * kInv;
+                    for (int b = 0; b < kBands; ++b) {
+                        const Svf& s = cutFrom_[b];
+                        v += (s.m1 + f * dm[b]) * svfBand(v, s.a1 + f * d1[b], s.a2 + f * d2[b], s.a3 + f * d3[b], ic1_[c][b], ic2_[c][b]);
+                    }
+                } else {
+                    for (int b = 0; b < kBands; ++b) {
+                        const Svf& s = cut_[b];
+                        v += s.m1 * svfBand(v, s.a1, s.a2, s.a3, ic1_[c][b], ic2_[c][b]);
+                    }
                 }
                 {
-                    const Shelf& s = shelf_;
+                    Shelf s = shelf_;
+                    if (ramp) {
+                        const double f = (ctrl0 + i + 1) * kInv;
+                        const Shelf& a = shelfFrom_;
+                        s.a1 = a.a1 + f * (s.a1 - a.a1); s.a2 = a.a2 + f * (s.a2 - a.a2); s.a3 = a.a3 + f * (s.a3 - a.a3);
+                        s.m0 = a.m0 + f * (s.m0 - a.m0); s.m1 = a.m1 + f * (s.m1 - a.m1); s.m2 = a.m2 + f * (s.m2 - a.m2);
+                    }
                     double& i1 = shIc1_[c];
                     double& i2 = shIc2_[c];
                     const double v3 = v - i2, v1 = s.a1 * i1 + s.a2 * v3, v2 = i2 + s.a2 * i1 + s.a3 * v3;

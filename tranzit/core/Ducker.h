@@ -140,6 +140,9 @@ private:
     std::array<std::atomic<float>, CurveShape::kTableSize> table_ {};
     double tableAt(double t) const;
     double latch_[kBands] {};      // per-band weights caught from the kick at the trigger
+    double floor_[kBands] {};      // the duck held at a retrigger while the new kick is caught
+    double smooth_[kBands] {}, smooth1_[kBands] {}; // de-click: two one-poles (0.35 ms each) on each band's amount
+    double aDeclick_ = 0.0;
     bool armed_ = true;
     // bass pitch estimate for the view
     double pitchLp1_ = 0, pitchLp2_ = 0, pitchPk_ = 0, pitchA_ = 0, pitchDecay_ = 0, pitchHz_ = 0;
@@ -148,10 +151,12 @@ private:
     int scQuiet_ = 0;
 
     // cut filters
-    Svf cut_[kBands];
+    // Coefficients glide from cutFrom_ to cut_ over each control interval, so a cut never steps.
+    Svf cut_[kBands], cutFrom_[kBands];
+    bool ramping_ = false;
     double cutDb_[kBands] {};
     double ic1_[kMaxChannels][kBands] {}, ic2_[kMaxChannels][kBands] {};
-    struct Shelf { double a1 = 0, a2 = 0, a3 = 0, m0 = 1, m1 = 0, m2 = 0; } shelf_;
+    struct Shelf { double a1 = 0, a2 = 0, a3 = 0, m0 = 1, m1 = 0, m2 = 0; } shelf_, shelfFrom_;
     double shelfDb_ = 0.0;
     double shIc1_[kMaxChannels] {}, shIc2_[kMaxChannels] {};
     static void designShelf(Shelf& s, double gainDb, double fs);
