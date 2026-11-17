@@ -9,6 +9,7 @@
 #include "../plugin/EclipzeEditor.h"
 #include "../plugin/EclipzeProcessor.h"
 #include "ChainedUpFrameProbe.h"
+#include "ChainedUpNullRender.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -63,6 +64,29 @@ void synth(double fs, double seconds, bool mastered, std::vector<float>& l, std:
 
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 2 && juce::String(argv[2]) == "--null-ref") { // the same check with a reference playing, de-master on, listening to it
+        EclipzeAudioProcessor np;
+        np.setRateAndBufferSizeDetails(48000.0, 512);
+        np.prepareToPlay(48000.0, 512);
+        eclipze::RefAudio a;
+        a.sampleRate = 44100.0;
+        synth(a.sampleRate, 30.0, true, a.ch[0], a.ch[1]);
+        np.installReference(0, RefTrack::make(std::move(a), "Null reference", {}));
+        np.cueReference(0, 0.0);
+        for (const char* id : { EzIds::ab, EzIds::demaster }) {
+            auto* prm = np.apvts.getParameter(id);
+            prm->setValueNotifyingHost(prm->convertTo0to1(1.0f));
+        }
+        FakePlayHead head;
+        np.setPlayHead(&head);
+        return cua::nullRender(np, juce::File::getCurrentWorkingDirectory().getChildFile(argv[1]), 600, 0,
+                               [&](long long pos) { head.samples = (long) pos; }) ? 0 : 1;
+    }
+    if (argc > 2 && juce::String(argv[2]) == "--null") { // null-render check: fixed audio in, raw output to argv[1]
+        EclipzeAudioProcessor np;
+        
+        return cua::nullRender(np, juce::File::getCurrentWorkingDirectory().getChildFile(argv[1]), 600, 0) ? 0 : 1;
+    }
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "eclipze-snapshot.png"));
     bool listenRef = false, deMaster = false, empty = false;
     int width = 0, height = 0;

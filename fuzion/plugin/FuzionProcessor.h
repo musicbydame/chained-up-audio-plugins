@@ -73,6 +73,7 @@ public:
     // ---- UI (message thread) ----
     int popScope(fuzion::ScopeFrame* out, int maxFrames) { return engine.popScope(out, maxFrames); }
     const fuzion::Meters& meters() const { return engine.meters; }
+    const fuzion::BandTap& bandTap() const { return engine.bandTap(); } // band audio for the spectrum lane
     double sampleRateNow() const { return rateForUi.load(); }
     bool sidechainConnected() const { return scConnected.load(); }
     bool layersMode() const { return apvts.getRawParameterValue(FzIds::mode)->load() > 0.5f; }

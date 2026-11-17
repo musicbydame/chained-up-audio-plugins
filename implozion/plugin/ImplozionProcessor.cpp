@@ -317,6 +317,7 @@ void ImplozionAudioProcessor::install(std::unique_ptr<SampleSource> s) {
     SampleView v;
     const float* r[2] = { s->riser.ch[0].data(), s->riser.ch[1].data() };
     overview(r, 2, s->riser.length(), 400, v.riserLo, v.riserHi);
+    spectrum(r, 2, s->riser.length(), s->fs, v.specDb, v.spectro);
     const int hitLen = (int) s->hit[0].size();
     const float* h[2] = { s->hit[0].data(), s->hit[1].data() };
     const int hitCols = juce::jlimit(12, 220, (int) (400.0 * hitLen / juce::jmax(1, s->riser.length())));

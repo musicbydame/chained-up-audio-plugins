@@ -9,11 +9,17 @@
 #include "../plugin/FuzionEditor.h"
 #include "../plugin/FuzionProcessor.h"
 #include "ChainedUpFrameProbe.h"
+#include "ChainedUpNullRender.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 2 && juce::String(argv[2]) == "--null") { // null-render check: fixed audio in, raw output to argv[1]
+        FuzionAudioProcessor np;
+        np.presetManager().loadFactory(2);
+        return cua::nullRender(np, juce::File::getCurrentWorkingDirectory().getChildFile(argv[1]), 600, 0) ? 0 : 1;
+    }
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "fuzion-snapshot.png"));
     bool layers = false;
     int width = 0, height = 0, preset = 2;

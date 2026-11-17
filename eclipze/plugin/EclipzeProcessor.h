@@ -103,6 +103,17 @@ public:
         std::atomic<bool> playing { false }, matched { false }, matchOn { false };
     } readout;
 
+    // Copies of the mix and the reference as you hear them (mono, after matching), for the
+    // editor's spectrum. Written by the audio thread before the output is mixed; only read by
+    // the UI, so it never changes the sound.
+    struct SpectrumTap {
+        static constexpr int kSize = 32768, kMask = kSize - 1; // ~0.7 s at 48 kHz
+        std::vector<float> mix = std::vector<float>(kSize), ref = std::vector<float>(kSize);
+        std::atomic<long long> written { 0 };
+    };
+    const SpectrumTap& spectrumTap() const { return tap; }
+    double sampleRateNow() const { return hostRate.load(); }
+
 private:
     void run(juce::AudioBuffer<float>&, bool bypassed);
     void timerCallback() override; // frees replaced tracks once the audio thread is done with them
@@ -136,6 +147,7 @@ private:
     double targetMixDb = 0.0, targetRefDb = 0.0;
     int lastSlot = -1;
     const RefTrack* lastTrack = nullptr;
+    SpectrumTap tap;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE(EclipzeAudioProcessor)
 };

@@ -92,8 +92,14 @@ public:
     std::function<void()> onEmptyClick;
 
 private:
-    juce::Rectangle<float> plot() const;
+    juce::Rectangle<float> content() const; // the whole display area
+    juce::Rectangle<float> plot() const;    // the waveform (top half)
+    juce::Rectangle<float> spectrumLane() const; // the riser's spectrum (bottom half)
+    void paintSpectrum(juce::Graphics&, const std::vector<float>& db, const std::vector<uint8_t>& cells, int serial);
     ImplozionAudioProcessor& proc;
+    juce::Image spectroImage;
+    int spectroSerial = -1, spectroGen = -1;
+    bool spectroSample = false;
     int liveSerial = -1, sampleSerial = -1;
     implozion::Engine::Shown shownLive;
     float lastProgress = -2.0f, lastHitProgress = -2.0f, lastInput = -200.0f;

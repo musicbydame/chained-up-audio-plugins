@@ -1,5 +1,7 @@
 #include "ChainedUpTheme.h"
 #include "../plugin/DameLogo.h"
+#include "ChainedUpMarks.h"
+#include "ChainedUpEqIcons.h"
 
 #include <cstdlib>
 #include <fstream>
@@ -23,7 +25,7 @@ const FinishSpec kSpecs[3] = {
       0xffa288e3, 0xff5a189a, 0xff0a0a0a, 0xfff7f7fc, 0xff9b9ca8, 0xff22232b, 0xff141419, 0xfff062a8, 0xffe3c27a },
     // Frost: cryogenic titanium + sapphire
     { 0xff04080e, 0xff09121d, 0xff122234, 0xff0c1826, 0xff03070c, 0xff1b3044, 0xff396082, 0xffeaf4ff, 0xff94b1cc, 0xff57738b,
-      0xffa4daff, 0xff1e6aa5, 0xff04080e, 0xffffffff, 0xff8ec1e6, 0xff16283b, 0xff0b1623, 0xffff8ec4, 0xffffa8a0 },
+      0xffa4daff, 0xff1e6aa5, 0xff04080e, 0xffffffff, 0xff8ec1e6, 0xff16283b, 0xff0b1623, 0xffff8ec4, 0xffff8ec4 },
     // Lime: obsidian gunmetal + anodized lime
     { 0xff050605, 0xff0c0e0a, 0xff161a12, 0xff10130d, 0xff050604, 0xff252b1d, 0xff485434, 0xffeff4e6, 0xff9ba48b, 0xff626b55,
       0xffb6ff00, 0xff4b7300, 0xff050605, 0xfff7faef, 0xff9da68e, 0xff202618, 0xff0d100a, 0xffff5cab, 0xff8f9dff },
@@ -269,62 +271,231 @@ void paintHeading(Graphics& g, const String& text, Rectangle<float> r, Justifica
 
 namespace cua {
 
+namespace {
+// swatch gradients, light to deep, one per finish (Chrome, Frost, Lime)
+const uint32 kSwatch[3][3] = { { 0xffeaeaf4, 0xffa288e3, 0xff5a189a },
+                               { 0xfff2faff, 0xff9fd4ff, 0xff1e6aa5 },
+                               { 0xffb6ff00, 0xff4b7300, 0xff151a11 } };
+
+void paintSwatch(Graphics& g, Rectangle<float> s, int i) {
+    ColourGradient grad(Colour(kSwatch[i][0]), s.getX(), s.getY(), Colour(kSwatch[i][2]), s.getRight(), s.getBottom(), false);
+    grad.addColour(0.48, Colour(kSwatch[i][1]));
+    g.setGradientFill(grad);
+    g.fillRect(s);
+    g.setColour(Colours::black.withAlpha(0.55f));
+    g.drawRect(s, 1.0f);
+}
+
+// The finish's own mark (the chain-star in chrome, frost or lime), decoded once and cached.
+Image finishMark(int i) {
+    switch (i) {
+        case 1: return ImageCache::getFromMemory(cua::marks::frost, (int) cua::marks::frostSize);
+        case 2: return ImageCache::getFromMemory(cua::marks::lime, (int) cua::marks::limeSize);
+        default: return ImageCache::getFromMemory(cua::marks::chrome, (int) cua::marks::chromeSize);
+    }
+}
+
+// The side menu: covers the editor, slides a panel over the sidebar, dims the rest.
+// Click outside the panel, the close mark or press Escape to close; Up/Down switch finishes.
+class FinishMenu : public Component {
+public:
+    FinishMenu(int sideWidth, std::function<void()> close) : sideW(sideWidth), onClose(std::move(close)) {
+        setTitle("Finish menu");
+        setWantsKeyboardFocus(true);
+        opened = Time::getMillisecondCounterHiRes();
+    }
+
+    void paint(Graphics& g) override {
+        const float e = eased();
+        g.setColour(Colours::black.withAlpha(0.34f * e));
+        g.fillRect(getLocalBounds().toFloat().withTrimmedLeft((float) sideW * e));
+
+        Graphics::ScopedSaveState ss(g);
+        g.addTransform(AffineTransform::translation(-(1.0f - e) * (float) sideW, 0.0f));
+        const auto pnl = panel();
+        g.setGradientFill(ColourGradient(Cua::side.brighter(0.04f), 0, 0, Cua::side, 0, pnl.getBottom(), false));
+        g.fillRect(pnl);
+        g.setColour(Cua::lineHi);
+        g.fillRect(pnl.withLeft(pnl.getRight() - 1.0f));
+        g.setColour(Colours::black.withAlpha(0.35f));
+        g.fillRect(Rectangle<float>(pnl.getRight(), 0, 6, pnl.getHeight()).withWidth(1.0f).translated(1, 0));
+
+        // header
+        g.setFont(Cua::mono(10.0f).withExtraKerningFactor(0.12f));
+        g.setColour(Cua::faint);
+        g.drawText("THEME // HARDWARE FINISH", Rectangle<float>(16, 18, pnl.getWidth() - 56, 14), Justification::centredLeft);
+        const auto cr = closeRect();
+        g.setColour(hoverClose ? Cua::ink : Cua::dim);
+        g.drawLine(cr.getX() + 5, cr.getY() + 5, cr.getRight() - 5, cr.getBottom() - 5, 1.4f);
+        g.drawLine(cr.getRight() - 5, cr.getY() + 5, cr.getX() + 5, cr.getBottom() - 5, 1.4f);
+        Cua::paintHeading(g, "Finish", Rectangle<float>(16, 38, pnl.getWidth() - 32, 26), Justification::centredLeft, 26.0f);
+        g.setFont(Cua::mono(10.0f));
+        g.setColour(Cua::dim);
+        g.drawText("Re-skins every Chained Up plug-in", Rectangle<float>(16, 66, pnl.getWidth() - 32, 14), Justification::centredLeft);
+        g.setColour(Cua::line);
+        g.fillRect(Rectangle<float>(16, 90, pnl.getWidth() - 32, 1));
+
+        for (int i = 0; i < 3; ++i) paintRow(g, i);
+
+        g.setFont(Cua::mono(9.5f));
+        g.setColour(Cua::faint);
+        g.drawText("Esc closes  " + String(CharPointer_UTF8("\xc2\xb7")) + "  Up / Down switch", Rectangle<float>(16, pnl.getBottom() - 30, pnl.getWidth() - 32, 14),
+                   Justification::centredLeft);
+    }
+
+    void mouseMove(const MouseEvent& e) override {
+        int h = -1;
+        for (int i = 0; i < 3; ++i) if (row(i).contains(e.position)) h = i;
+        const bool hc = closeRect().expanded(4).contains(e.position);
+        if (h != hover || hc != hoverClose) {
+            hover = h;
+            hoverClose = hc;
+            setMouseCursor(h >= 0 || hc ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+            repaint();
+        }
+    }
+    void mouseExit(const MouseEvent&) override { hover = -1; hoverClose = false; repaint(); }
+    void mouseUp(const MouseEvent& e) override {
+        if (!panel().contains(e.position) || closeRect().expanded(4).contains(e.position)) { onClose(); return; }
+        for (int i = 0; i < 3; ++i)
+            if (row(i).contains(e.position)) Cua::setFinish((Cua::Finish) i, true);
+    }
+    bool keyPressed(const KeyPress& k) override {
+        if (k == KeyPress::escapeKey) { onClose(); return true; }
+        const int cur = (int) Cua::finish();
+        if (k == KeyPress::upKey) { Cua::setFinish((Cua::Finish) ((cur + 2) % 3), true); return true; }
+        if (k == KeyPress::downKey) { Cua::setFinish((Cua::Finish) ((cur + 1) % 3), true); return true; }
+        return false;
+    }
+
+private:
+    float eased() const {
+        const float t = jlimit(0.0f, 1.0f, (float) ((Time::getMillisecondCounterHiRes() - opened) / 170.0));
+        return 1.0f - std::pow(1.0f - t, 3.0f);
+    }
+    Rectangle<float> panel() const { return { 0.0f, 0.0f, (float) sideW, (float) getHeight() }; }
+    Rectangle<float> closeRect() const { return { (float) sideW - 36.0f, 13.0f, 22.0f, 22.0f }; }
+    Rectangle<float> row(int i) const { return { 16.0f, 104.0f + (float) i * 80.0f, (float) sideW - 32.0f, 70.0f }; }
+
+    void paintRow(Graphics& g, int i) {
+        const auto f = (Cua::Finish) i;
+        const bool on = Cua::finish() == f, hot = hover == i;
+        const auto r = row(i);
+        g.setColour(Cua::raised.withAlpha(hot ? 0.95f : 0.6f));
+        g.fillRect(r);
+        g.setColour(on ? Cua::purple : hot ? Cua::lineHi : Cua::line);
+        g.drawRect(r, on ? 1.4f : 1.0f);
+        if (on) { g.setColour(Cua::purple); g.fillRect(r.withWidth(3.0f)); }
+
+        const auto mark = finishMark(i);
+        const auto mr = Rectangle<float>(r.getX() + 8, r.getCentreY() - 22, 44, 44);
+        if (mark.isValid()) {
+            g.setOpacity(on || hot ? 1.0f : 0.8f);
+            g.drawImage(mark, mr, RectanglePlacement::centred);
+            g.setOpacity(1.0f);
+        } else {
+            paintSwatch(g, mr.reduced(6.0f), i);
+        }
+
+        const float tx = r.getX() + 58, tw = r.getWidth() - 58 - 52;
+        g.setColour(Cua::ink);
+        g.setFont(Cua::display(21.0f));
+        g.drawText(Cua::finishName(f).toUpperCase(), Rectangle<float>(tx, r.getY() + 9, tw, 22), Justification::centredLeft);
+        g.setFont(Cua::mono(9.5f));
+        g.setColour(Cua::dim);
+        g.drawText(Cua::finishDetail(f), Rectangle<float>(tx, r.getY() + 33, tw + 40, 13), Justification::centredLeft, true);
+        g.setColour(Cua::faint);
+        g.drawText("#" + Cua::finishSwatch(f).toDisplayString(false), Rectangle<float>(tx, r.getY() + 48, tw, 13), Justification::centredLeft);
+
+        const auto pill = Rectangle<float>(r.getRight() - 46, r.getY() + 10, 34, 18);
+        g.setFont(Cua::mono(9.5f).withExtraKerningFactor(0.1f));
+        if (on) {
+            g.setColour(Cua::purple);
+            g.fillRect(pill);
+            g.setColour(Cua::onAccent);
+            g.drawText("ON", pill, Justification::centred);
+        } else {
+            g.setColour(hot ? Cua::dim : Cua::lineHi);
+            g.drawRect(pill, 1.0f);
+            g.setColour(hot ? Cua::ink : Cua::dim);
+            g.drawText("SET", pill, Justification::centred);
+        }
+    }
+
+    const int sideW;
+    std::function<void()> onClose;
+    double opened = 0.0;
+    int hover = -1;
+    bool hoverClose = false;
+    // repaints only while the panel slides in
+    VBlankAttachment vblank { this, [this](double) { if (Time::getMillisecondCounterHiRes() - opened < 220.0) repaint(); } };
+};
+} // namespace
+
 FinishPicker::FinishPicker() {
     Cua::addListener(this);
+    setTitle("Finish menu");
     lastSeen = File(String(settingsPath())).getLastModificationTime();
     startTimer(1000);
 }
 
-FinishPicker::~FinishPicker() { Cua::removeListener(this); }
-
-Rectangle<float> FinishPicker::swatch(int i) const {
-    const float sz = 10.0f, gap = ((float) getHeight() - 3 * sz) / 2.0f;
-    return { ((float) getWidth() - sz) * 0.5f, (float) i * (sz + gap), sz, sz };
+FinishPicker::~FinishPicker() {
+    Cua::removeListener(this);
+    menu.reset();
 }
 
 void FinishPicker::paint(Graphics& g) {
-    static const uint32 grads[3][3] = { { 0xffeaeaf4, 0xffa288e3, 0xff5a189a },
-                                        { 0xfff2faff, 0xff9fd4ff, 0xff1e6aa5 },
-                                        { 0xffb6ff00, 0xff4b7300, 0xff151a11 } };
-    for (int i = 0; i < 3; ++i) {
-        const auto s = swatch(i);
-        ColourGradient grad(Colour(grads[i][0]), s.getX(), s.getY(), Colour(grads[i][2]), s.getRight(), s.getBottom(), false);
-        grad.addColour(0.48, Colour(grads[i][1]));
-        g.setGradientFill(grad);
-        g.fillRect(s);
-        const bool sel = (int) Cua::finish() == i;
-        g.setColour(sel ? Cua::ink : i == hover ? Cua::dim : Colours::black.withAlpha(0.6f));
-        g.drawRect(sel ? s.expanded(2.0f) : s, 1.0f);
+    const auto b = getLocalBounds().toFloat();
+    // the current finish's swatch on top, a small menu glyph under it
+    const auto s = Rectangle<float>(12.0f, 12.0f).withCentre({ b.getCentreX(), 8.0f });
+    paintSwatch(g, s, (int) Cua::finish());
+    if (hover || isMenuOpen()) {
+        g.setColour(isMenuOpen() ? Cua::purple : Cua::dim);
+        g.drawRect(s.expanded(2.0f), 1.0f);
     }
+    g.setColour(isMenuOpen() ? Cua::purple : hover ? Cua::ink : Cua::dim);
+    for (int i = 0; i < 3; ++i) g.fillRect(Rectangle<float>(b.getCentreX() - 5.0f, 22.0f + (float) i * 5.0f, 10.0f, 1.4f));
 }
 
 String FinishPicker::getTooltip() {
-    const auto f = hover >= 0 ? (Cua::Finish) hover : Cua::finish();
-    return "Finish: " + Cua::finishName(f) + " (" + Cua::finishDetail(f) + "). Click to switch every Chained Up plug-in.";
+    return "Finish: " + Cua::finishName(Cua::finish()) + ". Click for the finish menu (Chrome, Frost, Lime).";
 }
 
-void FinishPicker::mouseMove(const MouseEvent& e) {
-    int h = -1;
-    for (int i = 0; i < 3; ++i)
-        if (swatch(i).expanded(3.0f).contains(e.position)) h = i;
-    if (h != hover) {
-        hover = h;
-        setMouseCursor(h >= 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
-        repaint();
-    }
-}
-
-void FinishPicker::mouseExit(const MouseEvent&) {
-    hover = -1;
+void FinishPicker::mouseEnter(const MouseEvent&) {
+    hover = true;
+    setMouseCursor(MouseCursor::PointingHandCursor);
     repaint();
 }
 
-void FinishPicker::mouseUp(const MouseEvent& e) {
-    for (int i = 0; i < 3; ++i)
-        if (swatch(i).expanded(3.0f).contains(e.position)) {
-            Cua::setFinish((Cua::Finish) i, true);
-            lastSeen = File(String(settingsPath())).getLastModificationTime();
-        }
+void FinishPicker::mouseExit(const MouseEvent&) {
+    hover = false;
+    repaint();
+}
+
+void FinishPicker::mouseUp(const MouseEvent&) {
+    if (isMenuOpen()) closeMenu();
+    else showMenu();
+}
+
+void FinishPicker::showMenu() {
+    auto* parent = getParentComponent();
+    if (parent == nullptr || menu != nullptr) return;
+    const int sideW = getRight() + 14; // boundsFor() puts the picker 30 px in from the sidebar's edge
+    SafePointer<FinishPicker> safe(this);
+    menu = std::make_unique<FinishMenu>(sideW, [safe] {
+        // closing is requested from inside the menu's own callbacks: delete it afterwards
+        MessageManager::callAsync([safe] { if (safe != nullptr) safe->closeMenu(); });
+    });
+    menu->setBounds(parent->getLocalBounds());
+    parent->addAndMakeVisible(*menu);
+    menu->toFront(true);
+    menu->grabKeyboardFocus();
+    repaint();
+}
+
+void FinishPicker::closeMenu() {
+    menu.reset();
+    repaint();
 }
 
 void FinishPicker::timerCallback() {
@@ -336,6 +507,7 @@ void FinishPicker::timerCallback() {
 }
 
 void FinishPicker::finishChanged() {
+    lastSeen = File(String(settingsPath())).getLastModificationTime();
     if (auto* top = getTopLevelComponent()) Cua::refreshTree(*top);
     else repaint();
 }
@@ -558,8 +730,13 @@ void ChainedUpLookAndFeel::drawButtonBackground(Graphics& g, Button& b, const Co
         g.setColour(on ? accent : hi ? Cua::dim : Cua::lineHi);
         g.drawRect(r, 1.0f);
         if (!on && b.getProperties().contains("bandOn")) {
-            g.setColour(bandOn ? accent : Cua::faint.withAlpha(0.5f));
-            g.fillEllipse(Rectangle<float>(0, 0, 5, 5).withCentre({ r.getCentreX(), r.getBottom() - 6.0f }));
+            const auto c = bandOn ? accent : Cua::faint.withAlpha(0.5f);
+            if (b.getProperties().contains("eqType")) // the band's filter shape in place of the dot
+                cua::eq::drawShape(g, (int) b.getProperties()["eqType"], Rectangle<float>(0, 0, 14, 7).withCentre({ r.getCentreX(), r.getBottom() - 7.0f }), c, 1.3f);
+            else {
+                g.setColour(c);
+                g.fillEllipse(Rectangle<float>(0, 0, 5, 5).withCentre({ r.getCentreX(), r.getBottom() - 6.0f }));
+            }
         }
     } else if (on) {
         DropShadow(accent.withAlpha(0.45f), 12, {}).drawForRectangle(g, r.toNearestInt());
@@ -602,11 +779,15 @@ void ChainedUpLookAndFeel::drawComboBox(Graphics& g, int w, int h, bool, int, in
     arrow.addTriangle(ax - 4.5f, ay - 2.5f, ax + 4.5f, ay - 2.5f, ax, ay + 3.0f);
     g.setColour(Cua::dim);
     g.fillPath(arrow);
+    // filter-type boxes show the selected shape before its name
+    if (box.getProperties().contains("eqIcons") && box.getSelectedItemIndex() >= 0)
+        cua::eq::drawShape(g, box.getSelectedItemIndex(), Rectangle<float>(10.0f, (float) h * 0.5f - 7.0f, 22.0f, 14.0f), Cua::purple, 1.6f);
     if (!box.isEnabled()) g.endTransparencyLayer();
 }
 
 void ChainedUpLookAndFeel::positionComboBoxText(ComboBox& box, Label& l) {
-    l.setBounds(10, 0, box.getWidth() - 30, box.getHeight());
+    const int left = box.getProperties().contains("eqIcons") ? 40 : 10;
+    l.setBounds(left, 0, box.getWidth() - left - 20, box.getHeight());
     l.setFont(getComboBoxFont(box));
     l.setJustificationType(Justification::centredLeft);
 }

@@ -1,4 +1,5 @@
 #include "EclipzeEditor.h"
+#include <limits>
 #include "ChainedUpWindow.h"
 #include "DameLogo.h"
 
@@ -119,14 +120,50 @@ EclipzeView::EclipzeView(EclipzeAudioProcessor& p) : proc(p) {}
 Rectangle<float> EclipzeView::overviewArea() const {
     auto r = getLocalBounds().toFloat().reduced(18.0f, 0.0f);
     r.removeFromTop(52.0f);
-    return r.withHeight(jmax(80.0f, (float) getHeight() * 0.36f));
+    return r.withHeight(jmax(70.0f, (float) getHeight() * 0.2f));
+}
+
+Rectangle<float> EclipzeView::spectrumArea() const {
+    auto r = getLocalBounds().toFloat().reduced(18.0f, 0.0f);
+    r.setTop(overviewArea().getBottom() + 30.0f);
+    return r.withHeight(jmax(90.0f, (float) getHeight() * 0.38f)).withTrimmedRight(40.0f);
 }
 
 Rectangle<float> EclipzeView::historyArea() const {
     auto r = getLocalBounds().toFloat().reduced(18.0f, 0.0f);
-    r.setTop(overviewArea().getBottom() + 54.0f);
+    r.setTop(spectrumArea().getBottom() + 54.0f);
     r.removeFromBottom(30.0f);
     return r.withTrimmedRight(40.0f);
+}
+
+bool EclipzeView::tickSpectrum(double now) {
+    using Tap = EclipzeAudioProcessor::SpectrumTap;
+    constexpr int fftN = cua::RingSpectrum::kFft, hop = cua::RingSpectrum::kHop;
+    const auto& tap = proc.spectrumTap();
+    const long long w = tap.written.load(std::memory_order_acquire);
+    const float dt = lastSpecTime > 0.0 && now > 0.0 ? (float) jlimit(0.0, 0.1, now - lastSpecTime) : 0.0f;
+    lastSpecTime = now;
+    if (w < fftN) return false;
+    const bool fresh = w != lastWritten;
+    lastWritten = w;
+    if (!fresh && specReady) return false; // the host is stopped: hold the picture
+    const double fs = proc.sampleRateNow();
+    const bool onRef = proc.apvts.getRawParameterValue(EzIds::ab)->load() > 0.5f;
+    // spectrogram rows of the side you hear, one per hop; a screenful back the first time
+    const long long oldest = w - Tap::kSize + fftN + hop;
+    if (specPos < 0 || specPos < oldest || specPos > w) specPos = jmax(oldest, w - (long long) kSpecRows * hop);
+    float row[kSpecPts];
+    for (int added = 0; specPos + hop <= w && added < kSpecRows; ++added) {
+        specPos += hop;
+        analyzer.analyse(onRef ? tap.ref.data() : tap.mix.data(), Tap::kMask, specPos, fs, row);
+        spectro.push(row, kSpecPts);
+    }
+    analyzer.analyse(tap.mix.data(), Tap::kMask, w, fs, tMix);
+    analyzer.analyse(tap.ref.data(), Tap::kMask, w, fs, tRef);
+    cua::easeSpectrum(sMix, tMix, kSpecPts, dt, !specReady || now <= 0.0);
+    cua::easeSpectrum(sRef, tRef, kSpecPts, dt, !specReady || now <= 0.0);
+    specReady = true;
+    return true;
 }
 
 void EclipzeView::pushHistory() {
@@ -164,7 +201,134 @@ void EclipzeView::paint(Graphics& g) {
     }
 
     paintOverview(g, t);
+    paintSpectrum(g);
     paintHistory(g);
+}
+
+void EclipzeView::paintSpectrum(Graphics& g) {
+    const auto p = spectrumArea().withTrimmedTop(14.0f).withTrimmedBottom(14.0f);
+    if (p.getHeight() < 40.0f) return;
+    constexpr float kTop = 0.0f, kBottom = -96.0f;
+    const float lmin = std::log(cua::RingSpectrum::kMinHz), lspan = std::log(cua::RingSpectrum::kMaxHz) - lmin;
+    auto xOf = [&](float hz) { return p.getX() + (std::log(jmax(hz, 1.0f)) - lmin) / lspan * p.getWidth(); };
+    auto yOf = [&](float db) { return p.getY() + (kTop - jlimit(kBottom, kTop, db)) / (kTop - kBottom) * p.getHeight(); };
+    auto xPt = [&](int i) { return p.getX() + (float) i / (float) (kSpecPts - 1) * p.getWidth(); };
+    const bool haveRef = proc.track(proc.currentSlot()) != nullptr;
+    const bool onRef = proc.apvts.getRawParameterValue(EzIds::ab)->load() > 0.5f;
+
+    // the mix's level against the reference's, per region (where both play)
+    auto region = [&](float lo, float hi) {
+        double d = 0.0;
+        int cnt = 0;
+        for (int i = 0; i < kSpecPts; ++i) {
+            const float f = cua::RingSpectrum::pointHz(i);
+            if (f >= lo && f < hi && sRef[i] > -90.0f && sMix[i] > -90.0f) { d += sMix[i] - sRef[i]; ++cnt; }
+        }
+        return cnt > 0 ? (float) (d / cnt) : std::numeric_limits<float>::quiet_NaN(); // NaN: neither side plays there
+    };
+    // caption, region readout, legend
+    auto cap = Rectangle<float>(p.getX(), p.getY() - 18.0f, p.getWidth() + 40.0f, 14.0f);
+    g.setFont(ChainedUpLookAndFeel::caption());
+    g.setColour(Cua::dim);
+    g.drawText("SPECTRUM  " + String(CharPointer_UTF8("\xc2\xb7")) + "  MIX VS REFERENCE", cap, Justification::centredLeft);
+    if (haveRef && specReady) {
+        auto fmt = [](float v) { return std::isnan(v) ? String("--") : (v >= 0.0f ? "+" : "") + String(v, 1); };
+        const String t = "MIX VS REF   SUB " + fmt(region(20.0f, 90.0f)) + "   MID " + fmt(region(400.0f, 2500.0f)) + "   AIR " + fmt(region(6000.0f, 20000.0f)) + " dB";
+        g.setColour(Cua::ink.withAlpha(0.85f));
+        g.setFont(Cua::mono(10.0f));
+        g.drawText(t, cap.withTrimmedLeft(250.0f).withTrimmedRight(150.0f), Justification::centredLeft);
+    }
+    {
+        auto lg = cap;
+        auto item = [&](const String& t, Colour c) {
+            auto r = lg.removeFromRight(56.0f);
+            g.setColour(c);
+            g.fillRoundedRectangle(r.getX(), r.getCentreY() - 2, 12, 4, 2);
+            g.setFont(ChainedUpLookAndFeel::caption());
+            g.setColour(Cua::dim);
+            g.drawText(t, r.withTrimmedLeft(17), Justification::centredLeft);
+        };
+        item("REF", EzColours::ref);
+        item("MIX", EzColours::mix);
+    }
+
+    // well and the heard side's spectrogram behind
+    g.setGradientFill(ColourGradient(Cua::well.interpolatedWith(Cua::raised, 0.3f), 0, p.getY(), Cua::well, 0, p.getBottom(), false));
+    g.fillRect(p);
+    g.setColour(Cua::line);
+    g.drawRect(p.expanded(1.0f), 1.0f);
+    g.saveState();
+    g.reduceClipRegion(p.toNearestInt());
+    g.setImageResamplingQuality(Graphics::highResamplingQuality);
+    g.setOpacity(0.4f);
+    g.drawImage(spectro.image(), p);
+    g.setOpacity(1.0f);
+
+    // grid
+    for (float d : { 10.0f, 100.0f, 1000.0f, 10000.0f })
+        for (int m = 2; m < 10; ++m) {
+            const float f = d * (float) m;
+            if (f < 20.0f || f > 20000.0f) continue;
+            g.setColour(Cua::ink.withAlpha(0.03f));
+            g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
+        }
+    for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f }) {
+        g.setColour(Cua::ink.withAlpha(0.07f));
+        g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
+    }
+    for (float db : { -24.0f, -48.0f, -72.0f }) {
+        g.setColour(Cua::ink.withAlpha(0.05f));
+        g.fillRect(Rectangle<float>(p.getX(), yOf(db), p.getWidth(), 1.0f));
+    }
+    cua::spec::freqTicks(g, xOf, p.getBottom());
+
+    if (specReady) {
+        Point<float> mp[kSpecPts], rp[kSpecPts];
+        for (int i = 0; i < kSpecPts; ++i) { mp[i] = { xPt(i), yOf(sMix[i]) }; rp[i] = { xPt(i), yOf(sRef[i]) }; }
+        Path mixL, refL;
+        cua::spec::addSmooth(mixL, mp, kSpecPts);
+        cua::spec::addSmooth(refL, rp, kSpecPts);
+        auto fillOf = [&](const Path& l) {
+            Path f = l;
+            f.lineTo(p.getRight(), p.getBottom());
+            f.lineTo(p.getX(), p.getBottom());
+            f.closeSubPath();
+            return f;
+        };
+        if (haveRef) {
+            // the gap between the two: where the mix is short of (or over) the reference
+            Path gap = mixL;
+            for (int i = kSpecPts - 1; i >= 0; --i) gap.lineTo(rp[i]);
+            gap.closeSubPath();
+            g.setColour(Cua::ink.withAlpha(0.07f));
+            g.fillPath(gap);
+            const Path rf = fillOf(refL);
+            g.setColour(EzColours::ref.withAlpha(onRef ? 0.22f : 0.1f));
+            g.fillPath(rf);
+            cua::spec::fadeDown(g, rf, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.45f);
+        }
+        const Path mf = fillOf(mixL);
+        g.setColour(EzColours::mix.withAlpha(onRef ? 0.1f : 0.24f));
+        g.fillPath(mf);
+        cua::spec::fadeDown(g, mf, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.45f);
+        // the side you hear on top, brighter
+        if (haveRef && !onRef) cua::spec::trace(g, refL, EzColours::ref.withAlpha(0.7f), 1.1f, 0.08f);
+        cua::spec::trace(g, mixL, onRef ? EzColours::mix.withAlpha(0.7f) : EzColours::mix, onRef ? 1.1f : 1.5f, onRef ? 0.08f : 0.14f);
+        if (haveRef && onRef) cua::spec::trace(g, refL, EzColours::ref, 1.5f);
+    } else {
+        g.setColour(Cua::faint);
+        g.setFont(ChainedUpLookAndFeel::font(12.0f));
+        g.drawText("press play: your mix and the reference show here, side by side", p, Justification::centred);
+    }
+    g.restoreState();
+
+    // axis labels
+    g.setFont(Cua::mono(9.5f));
+    g.setColour(Cua::dim);
+    for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
+        g.drawText(f >= 1000.0f ? String((int) (f / 1000.0f)) + "k" : String((int) f), Rectangle<float>(xOf(f) - 20, p.getBottom() + 2, 40, 12), Justification::centred);
+    for (float db : { -24.0f, -48.0f, -72.0f })
+        g.drawText(String((int) db), Rectangle<float>(p.getRight() + 6, yOf(db) - 6, 32, 12), Justification::centredLeft);
 }
 
 void EclipzeView::paintOverview(Graphics& g, const RefTrack* t) {
@@ -282,9 +446,10 @@ void EclipzeView::paintHistory(Graphics& g) {
     g.setFont(ChainedUpLookAndFeel::font(10.5f));
     for (float v = -33.0f; v <= -6.0f; v += 3.0f) {
         const bool major = std::fmod(-v, 6.0f) < 0.01f;
+        const bool labelled = std::fmod(-v - 6.0f, a.getHeight() < 120.0f ? 12.0f : 6.0f) < 0.01f; // fewer labels when short
         g.setColour(major ? Cua::gridMaj : Cua::grid);
         g.drawHorizontalLine((int) y(v), a.getX(), a.getRight());
-        if (major) {
+        if (labelled) {
             g.setColour(Cua::faint);
             g.drawText(String((int) v), Rectangle<float>(a.getRight() + 6.0f, y(v) - 7.0f, 34.0f, 14.0f), Justification::centredLeft);
         }
@@ -415,6 +580,7 @@ void EclipzePanel::updateSlots() {
 
 void EclipzePanel::refresh() {
     updateSlots();
+    view.tickSpectrum(0.0); // 0: jump straight to the current spectrum
     repaint();
 }
 
@@ -441,7 +607,8 @@ void EclipzePanel::frame(double now) {
     const auto& o = proc.readout;
     const float sig = o.mixShort.load() + 3.1f * o.refShort.load() + 7.3f * o.mixGainDb.load() + 11.7f * o.refGainDb.load()
                       + 13.1f * o.refOverMixDb.load() + 17.9f * o.refPos.load() + (o.matched.load() ? 19.0f : 0.0f) + (o.matchOn.load() ? 23.0f : 0.0f);
-    const bool changed = o.playing.load() || pushed || std::abs(sig - lastSignature) > 1e-4f;
+    const bool specMoved = view.tickSpectrum(now);
+    const bool changed = o.playing.load() || pushed || specMoved || std::abs(sig - lastSignature) > 1e-4f;
     lastSignature = sig;
     if (!changed) return;
     view.repaint();

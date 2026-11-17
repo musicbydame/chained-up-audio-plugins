@@ -58,6 +58,7 @@ public:
     static float pointHz(int i) { return kMinHz * std::pow(kMaxHz / kMinHz, (float) i / (float) (kPoints - 1)); }
     const juce::Image& spectrogram(); // kPoints x kRows
     float in[kPoints] {}, out[kPoints] {}, kick[kPoints] {}, peak[kPoints] {}, cut[kPoints] {};
+    float peakHold[kPoints] {}; // seconds each peak point still hangs before it falls
     float kickLevel = -120.0f;     // loudest point of the kick spectrum
 
 private:

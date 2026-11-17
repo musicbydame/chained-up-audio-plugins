@@ -1,5 +1,6 @@
 #include "SpectrumDisplay.h"
 #include "LookAndFeel.h"
+#include "ChainedUpEqIcons.h"
 
 using namespace juce;
 using namespace umbra;
@@ -94,6 +95,7 @@ void SpectrumDisplay::tick() {
         const float fall = 48.0f * dt, rel = ease(0.15f);
         for (int i = 0; i < P; ++i) { specIn[i] -= fall; specOut[i] -= fall; gr[i] -= gr[i] * rel; }
     }
+    if (haveFrame) peak.update(resonanceOn() ? specOut : specIn, P, dt);
     // dynamic EQ gain: the audio-side value moves in blocks; glide between them
     const float dynEase = ease(0.045f);
     for (int b = 0; b < DynamicEq::kNumBands; ++b) {
@@ -236,6 +238,7 @@ void SpectrumDisplay::paintStatic(Graphics& g, bool resOn) const {
         const String t = f >= 1000.0 ? String((int) (f / 1000.0)) + "k" : String((int) f);
         g.drawText(t, Rectangle<float>(x - 20, r.getBottom() + 4, 40, 14), Justification::centred);
     }
+    cua::spec::freqTicks(g, [this](float f) { return xForFreq(f); }, r.getBottom());
     for (double db : { -12.0, -6.0, 0.0, 6.0, 12.0 }) {
         const float y = yForEqDb(db);
         g.setColour(db == 0.0 ? Cua::gridMaj.brighter(0.4f) : Cua::grid);
@@ -288,15 +291,19 @@ void SpectrumDisplay::paint(Graphics& g) {
     }
 
     // spectra: input as a grey line, output filled with the colour sweep
+    // smooth curves through the analysis points (they still pass through every measured value)
     auto specPath = [&](const float* db, bool closed) {
+        Point<float> pts[P];
+        for (int i = 0; i < P; ++i) pts[i] = { xForFreq(AnalysisFrame::pointHz(i)), yForSpecDb(db[i]) };
         Path p;
-        for (int i = 0; i < P; ++i) {
-            const float x = xForFreq(AnalysisFrame::pointHz(i)), y = yForSpecDb(db[i]);
-            if (i > 0) p.lineTo(x, y);
-            else if (closed) { p.startNewSubPath(x, r.getBottom()); p.lineTo(x, y); }
-            else p.startNewSubPath(x, y);
+        if (closed) {
+            p.startNewSubPath(pts[0].x, r.getBottom());
+            cua::spec::addSmooth(p, pts, P, false);
+            p.lineTo(r.getRight(), r.getBottom());
+            p.closeSubPath();
+        } else {
+            cua::spec::addSmooth(p, pts, P);
         }
-        if (closed) { p.lineTo(r.getRight(), r.getBottom()); p.closeSubPath(); }
         return p;
     };
     auto sweep = [&](float alpha) {
@@ -305,8 +312,10 @@ void SpectrumDisplay::paint(Graphics& g) {
         return cg;
     };
     const float* main = resOn ? specOut : specIn;
-    g.setGradientFill(sweep(0.24f));
-    g.fillPath(specPath(main, true));
+    const Path mainFill = specPath(main, true), mainLine = specPath(main, false);
+    g.setGradientFill(sweep(0.26f));
+    g.fillPath(mainFill);
+    cua::spec::fadeDown(g, mainFill, r.getY() + r.getHeight() * 0.25f, r.getBottom(), 0.5f);
     if (resOn) {
         g.setColour(Palette::faint);
         g.strokePath(specPath(specIn, false), PathStrokeType(1.1f));
@@ -321,9 +330,23 @@ void SpectrumDisplay::paint(Graphics& g) {
         sg.setGradientFill(sweep(1.0f));
         sg.fillRect(getLocalBounds().withHeight(1));
     }
+    // peak hold, dotted, hanging a moment before it falls
+    if ((int) peak.v.size() == P) {
+        Point<float> pts[P];
+        for (int i = 0; i < P; ++i) pts[i] = { xForFreq(AnalysisFrame::pointHz(i)), yForSpecDb(peak.v[(size_t) i]) };
+        Path pk, dotted;
+        cua::spec::addSmooth(pk, pts, P);
+        const float dashes[] = { 2.0f, 3.0f };
+        PathStrokeType(1.0f).createDashedStroke(dotted, pk, dashes, 2);
+        g.setColour(Palette::ink.withAlpha(0.26f));
+        g.fillPath(dotted);
+    }
+    // soft glow under the output line, then the crisp line in the colour sweep
+    g.setColour(Cua::purple.withAlpha(0.13f));
+    g.strokePath(mainLine, PathStrokeType(4.8f, PathStrokeType::curved, PathStrokeType::rounded));
     {
         Path line;
-        PathStrokeType(1.5f).createStrokedPath(line, specPath(main, false));
+        PathStrokeType(1.4f, PathStrokeType::curved, PathStrokeType::rounded).createStrokedPath(line, mainLine);
         Graphics::ScopedSaveState ss(g);
         g.reduceClipRegion(line);
         g.drawImageTransformed(sweepStrip, AffineTransform::scale(1.0f / staticScale, (float) getHeight()));
@@ -555,7 +578,8 @@ void SpectrumDisplay::mouseWheelMove(const MouseEvent& e, const MouseWheelDetail
 void SpectrumDisplay::showBandMenu(int b) {
     PopupMenu m;
     const char* names[] = { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch" };
-    for (int t = 0; t < 6; ++t) m.addItem(t + 1, names[t], true, (int) bands[b].type == t);
+    for (int t = 0; t < 6; ++t)
+        m.addItem(PopupMenu::Item(names[t]).setID(t + 1).setTicked((int) bands[b].type == t).setImage(cua::eq::makeIcon(t, Colour(0xffd8dde4))));
     m.addSeparator();
     m.addItem(10, "Dynamic", bandHasGain(bands[b].type), bands[b].dynamic);
     m.addItem(11, bands[b].on ? "Disable band" : "Enable band");
