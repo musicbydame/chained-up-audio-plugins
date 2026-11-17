@@ -3,6 +3,7 @@
 #include "ChainedUpFrameRate.h"
 #include "ChainedUpTheme.h"
 #include "EclipzeProcessor.h"
+#include "ChainedUpAnalyzer.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -62,12 +63,16 @@ public:
     void mouseMove(const juce::MouseEvent&) override;
     void mouseExit(const juce::MouseEvent&) override;
     void pushHistory(); // 10 Hz
+    // Analyses the latest mix and reference audio; true when the spectrum moved (repaint).
+    bool tickSpectrum(double now);
     void setDragHover(bool h) { dragHover = h; repaint(); }
     std::function<void()> onBrowse;
 
 private:
     juce::Rectangle<float> overviewArea() const;
     juce::Rectangle<float> historyArea() const;
+    juce::Rectangle<float> spectrumArea() const;
+    void paintSpectrum(juce::Graphics&);
     void cueAt(float x);
     void paintOverview(juce::Graphics&, const RefTrack*);
     void paintHistory(juce::Graphics&);
@@ -88,6 +93,15 @@ private:
     } overview;
     float hoverX = -1.0f;
     bool dragHover = false;
+
+    // mix vs reference spectrum, from the processor's tap (copies of the audio as you hear it)
+    static constexpr int kSpecPts = cua::RingSpectrum::kPoints, kSpecRows = 96;
+    cua::RingSpectrum analyzer;
+    cua::SpectroImage spectro { kSpecPts, kSpecRows };
+    float tMix[kSpecPts] {}, tRef[kSpecPts] {}, sMix[kSpecPts] {}, sRef[kSpecPts] {};
+    long long specPos = -1, lastWritten = -1;
+    double lastSpecTime = 0.0;
+    bool specReady = false;
 };
 
 // The whole UI at its design size; the editor scales it uniformly.

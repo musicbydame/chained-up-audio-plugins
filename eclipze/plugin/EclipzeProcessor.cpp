@@ -136,6 +136,7 @@ void EclipzeAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool bypassed)
     const int numCh = juce::jmin(2, getMainBusNumInputChannels());
     const int n = buffer.getNumSamples();
     for (int c = numCh; c < buffer.getNumChannels(); ++c) buffer.clear(c, 0, n);
+    const long long tapPos = tap.written.load(std::memory_order_relaxed);
 
     // where the host is
     bool playing = true;
@@ -210,6 +211,12 @@ void EclipzeAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool bypassed)
         const float tMix = juce::Decibels::decibelsToGain((float) targetMixDb);
         const float tRef = juce::Decibels::decibelsToGain((float) targetRefDb + trimDb);
 
+        for (int i = 0; i < m; ++i) { // copies for the editor's spectrum (reads only; the output is untouched)
+            const auto k = (size_t) ((tapPos + done + i) & SpectrumTap::kMask);
+            tap.mix[k] = 0.5f * (io[0][i] + io[1][i]) * tMix;
+            tap.ref[k] = refOn ? 0.5f * (ref[0][i] + ref[1][i]) * tRef : 0.0f;
+        }
+
         if (bypassed) continue;
         for (int i = 0; i < m; ++i) {
             gMix += (tMix - gMix) * gCoef;
@@ -242,6 +249,7 @@ void EclipzeAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool bypassed)
     } else {
         readout.refPos.store(-1.0f, std::memory_order_relaxed);
     }
+    tap.written.store(tapPos + n, std::memory_order_release);
     inBlock.store(false);
 }
 

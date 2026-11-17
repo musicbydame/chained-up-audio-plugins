@@ -1,4 +1,5 @@
 #include "ImplozionEditor.h"
+#include "ChainedUpSpectrum.h"
 #include "ChainedUpWindow.h"
 #include "DameLogo.h"
 
@@ -143,7 +144,9 @@ void DragHandle::mouseDrag(const MouseEvent& e) {
 
 RiserView::RiserView(ImplozionAudioProcessor& p) : proc(p) {}
 
-Rectangle<float> RiserView::plot() const { return getLocalBounds().toFloat().reduced(16.0f, 12.0f).withTrimmedTop(34.0f).withTrimmedBottom(24.0f); }
+Rectangle<float> RiserView::content() const { return getLocalBounds().toFloat().reduced(16.0f, 12.0f).withTrimmedTop(34.0f); }
+Rectangle<float> RiserView::plot() const { const auto c = content(); return c.withHeight(c.getHeight() * 0.5f - 24.0f); }
+Rectangle<float> RiserView::spectrumLane() const { const auto c = content(); return c.withTrimmedTop(c.getHeight() * 0.5f + 4.0f); }
 
 void RiserView::mouseDown(const MouseEvent&) {
     if (proc.sampleMode() && !proc.hasSample() && onEmptyClick) onEmptyClick();
@@ -155,8 +158,12 @@ void RiserView::tick() {
     if (proc.sampleMode()) {
         if (proc.sampleView().serial != sampleSerial) { sampleSerial = proc.sampleView().serial; changed = true; }
     } else {
-        auto s = proc.liveShown();
-        if (s.serial != liveSerial) { liveSerial = s.serial; shownLive = std::move(s); changed = true; }
+        if (proc.liveShownSerial() != liveSerial) { // copy the display data only when a new riser arrives
+            auto s = proc.liveShown();
+            liveSerial = s.serial;
+            shownLive = std::move(s);
+            changed = true;
+        }
         const float in = ui.inputDb.load();
         if (std::abs(in - lastInput) > 0.5f) { lastInput = in; changed = true; }
         if (ui.risers.load() != lastRisers) { lastRisers = ui.risers.load(); changed = true; }
@@ -214,10 +221,13 @@ void RiserView::paint(Graphics& g) {
         riserSec = shownLive.riserSec; hitSec = shownLive.hitSec;
     }
     const bool empty = rLo->empty() || (sampleMode && !proc.hasSample());
+    const std::vector<float>& specDb = sampleMode ? proc.sampleView().specDb : shownLive.specDb;
+    const std::vector<uint8_t>& specCells = sampleMode ? proc.sampleView().spectro : shownLive.spectro;
+    const int specSerial = sampleMode ? proc.sampleView().serial : shownLive.serial;
 
     if (empty || hover) {
         // drop zone / how it works
-        auto zone = a.reduced(4.0f);
+        auto zone = content().reduced(4.0f);
         if (sampleMode || hover) {
             g.setColour(hover ? Cua::purple.withAlpha(0.08f) : Cua::side);
             g.fillRoundedRectangle(zone, Cua::kR);
@@ -311,6 +321,104 @@ void RiserView::paint(Graphics& g) {
     const auto spaceName = proc.apvts.getParameter(IzIds::space)->getCurrentValueAsText();
     g.drawText(spaceName + kDot + "decay " + proc.apvts.getParameter(IzIds::decay)->getCurrentValueAsText(),
                Rectangle<float>(a.getRight() - 260.0f, a.getBottom() + 6.0f, 260.0f, 14.0f), Justification::centredRight);
+
+    if (spectroSample != sampleMode) { spectroSample = sampleMode; spectroSerial = -1; } // the two modes number risers separately
+    paintSpectrum(g, specDb, specCells, specSerial);
+}
+
+// The riser's spectrum: its average level per frequency, with its spectrogram behind (the riser's
+// start at the top, the landing at the bottom). Computed when the riser was rendered, off the audio thread.
+void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const std::vector<uint8_t>& cells, int serial) {
+    using implozion::kSpecCols;
+    using implozion::kSpecPoints;
+    const auto lane = spectrumLane();
+    const auto p = lane.withTrimmedTop(16.0f).withTrimmedBottom(14.0f);
+    if (p.getHeight() < 30.0f || (int) db.size() != kSpecPoints) return;
+    const float lmin = std::log(20.0f), lspan = std::log(20000.0f) - lmin;
+    auto xOf = [&](float hz) { return p.getX() + (std::log(jmax(hz, 1.0f)) - lmin) / lspan * p.getWidth(); };
+    float top = -120.0f;
+    for (float v : db) top = jmax(top, v);
+    top = std::ceil((top + 4.0f) / 6.0f) * 6.0f; // the riser's loudest region near the top
+    const float bottom = top - 84.0f;
+    auto yOf = [&](float v) { return p.getY() + (top - jlimit(bottom, top, v)) / (top - bottom) * p.getHeight(); };
+    auto xPt = [&](int i) { return p.getX() + (float) i / (float) (kSpecPoints - 1) * p.getWidth(); };
+
+    // caption: what made this sound
+    const auto spaceName = proc.apvts.getParameter(IzIds::space)->getCurrentValueAsText();
+    const auto fxName = proc.apvts.getParameter(IzIds::fx)->getCurrentValueAsText();
+    const bool fxOn = proc.apvts.getRawParameterValue(IzIds::fx)->load() > 0.5f;
+    g.setFont(ChainedUpLookAndFeel::caption());
+    g.setColour(Cua::dim);
+    g.drawText(String("riser spectrum" + kDot + spaceName + (fxOn ? " + " + fxName : String())).toUpperCase(), lane.withHeight(14.0f), Justification::centredLeft);
+
+    // the spectrogram image, rebuilt when the riser or the finish changes
+    if (serial != spectroSerial || spectroGen != Cua::generation() || spectroImage.isNull()) {
+        spectroSerial = serial;
+        spectroGen = Cua::generation();
+        PixelARGB lut[256];
+        cua::spec::buildHeatLut(lut);
+        spectroImage = Image(Image::ARGB, kSpecPoints, kSpecCols, true);
+        if ((int) cells.size() == kSpecCols * kSpecPoints) {
+            Image::BitmapData bd(spectroImage, Image::BitmapData::writeOnly);
+            for (int r = 0; r < kSpecCols; ++r) {
+                auto* line = reinterpret_cast<PixelARGB*>(bd.getLinePointer(r));
+                for (int i = 0; i < kSpecPoints; ++i) line[i] = lut[cells[(size_t) r * kSpecPoints + (size_t) i]];
+            }
+        }
+    }
+    g.setGradientFill(ColourGradient(Cua::well.interpolatedWith(Cua::raised, 0.3f), 0, p.getY(), Cua::well, 0, p.getBottom(), false));
+    g.fillRect(p);
+    g.saveState();
+    g.reduceClipRegion(p.toNearestInt());
+    g.setImageResamplingQuality(Graphics::highResamplingQuality);
+    g.setOpacity(0.5f);
+    g.drawImage(spectroImage, p);
+    g.setOpacity(1.0f);
+    for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f }) {
+        g.setColour(Cua::ink.withAlpha(0.07f));
+        g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
+    }
+    for (float v = top - 24.0f; v > bottom; v -= 24.0f) {
+        g.setColour(Cua::ink.withAlpha(0.05f));
+        g.fillRect(Rectangle<float>(p.getX(), yOf(v), p.getWidth(), 1.0f));
+    }
+    cua::spec::freqTicks(g, xOf, p.getBottom());
+
+    // the low cut, if it's in play
+    const float lc = proc.apvts.getRawParameterValue(IzIds::lowCut)->load();
+    if (lc > 21.0f) {
+        const float x = xOf(lc);
+        g.setColour(Cua::ink.withAlpha(0.03f));
+        g.fillRect(Rectangle<float>(p.getX(), p.getY(), x - p.getX(), p.getHeight()));
+        Path l, d;
+        l.startNewSubPath(x, p.getY());
+        l.lineTo(x, p.getBottom());
+        const float dashes[] = { 4.0f, 3.0f };
+        PathStrokeType(1.1f).createDashedStroke(d, l, dashes, 2);
+        g.setColour(Cua::dim);
+        g.fillPath(d);
+        g.setFont(Cua::mono(9.5f));
+        g.drawText("LC " + String(roundToInt(lc)) + " Hz", Rectangle<float>(x + 5, p.getBottom() - 16, 80, 12), Justification::centredLeft);
+    }
+
+    Point<float> pts[kSpecPoints];
+    for (int i = 0; i < kSpecPoints; ++i) pts[i] = { xPt(i), yOf(db[(size_t) i]) };
+    Path line;
+    cua::spec::addSmooth(line, pts, kSpecPoints);
+    Path fill = line;
+    fill.lineTo(p.getRight(), p.getBottom());
+    fill.lineTo(p.getX(), p.getBottom());
+    fill.closeSubPath();
+    g.setGradientFill(ColourGradient(Cua::purple.withAlpha(0.3f), 0, p.getY(), Cua::purple.withAlpha(0.04f), 0, p.getBottom(), false));
+    g.fillPath(fill);
+    cua::spec::fadeDown(g, fill, p.getY() + p.getHeight() * 0.35f, p.getBottom(), 0.4f);
+    cua::spec::trace(g, line, Cua::purple, 1.5f);
+    g.restoreState();
+
+    g.setFont(Cua::mono(9.5f));
+    g.setColour(Cua::dim);
+    for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
+        g.drawText(f >= 1000.0f ? String((int) (f / 1000.0f)) + "k" : String((int) f), Rectangle<float>(xOf(f) - 20, p.getBottom() + 2, 40, 12), Justification::centred);
 }
 
 // ------------------------------------------------------------------------------------ panel

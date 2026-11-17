@@ -38,7 +38,7 @@ inline juce::Colour shade;     // cut / reduction curves
 inline juce::Colour bass;      // background spectrum fill
 inline juce::Colour alt;       // second data series (bass, reference, sub, hit): pink, tuned per finish
 inline juce::Colour altPale;   // alt, dimmed for fills
-inline juce::Colour refTone;   // reference / sample material: the finish's complement (gold, coral, periwinkle)
+inline juce::Colour refTone;   // reference / sample material: the finish's complement (gold, rose pink, periwinkle)
 inline juce::Colour refPale;   // refTone, dimmed for fills
 inline juce::Colour knobHi, knobMid, knobLo, knobCap, knobRim;
 inline juce::Colour ok;
@@ -88,27 +88,32 @@ void refreshTree(juce::Component& root);
 } // namespace Cua
 
 namespace cua {
-// Three finish swatches (Chrome, Frost, Lime), stacked at the top-right of the sidebar's brand
-// block. Click one to re-skin every Chained Up plug-in; it also follows changes made in other
-// Chained Up plug-ins (checks the saved choice once a second).
+// The finish menu. A small button sits at the top-right of the sidebar's brand block (the current
+// finish's swatch over a menu glyph); clicking it slides a side menu over the sidebar listing
+// Chrome, Frost and Lime. Picking one re-skins every Chained Up plug-in at once. It also follows
+// changes made in other Chained Up plug-ins (checks the saved choice once a second).
 class FinishPicker : public juce::Component, public juce::TooltipClient, private juce::Timer, private Cua::FinishListener {
 public:
     FinishPicker();
     ~FinishPicker() override;
     void paint(juce::Graphics&) override;
-    void mouseMove(const juce::MouseEvent&) override;
+    void mouseEnter(const juce::MouseEvent&) override;
     void mouseExit(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
     juce::String getTooltip() override;
     // Where it sits: the brand block of a sidebar sideW wide.
     static juce::Rectangle<int> boundsFor(int sideW, int y = 20) { return { sideW - 30, y, 16, 42 }; }
 
+    void showMenu();
+    void closeMenu();
+    bool isMenuOpen() const { return menu != nullptr; }
+
 private:
-    juce::Rectangle<float> swatch(int i) const;
     void timerCallback() override;
     void finishChanged() override;
-    int hover = -1;
+    bool hover = false;
     juce::Time lastSeen;
+    std::unique_ptr<juce::Component> menu;
 };
 } // namespace cua
 

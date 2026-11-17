@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "ChainedUpEqIcons.h"
 #include "DameLogo.h"
 #include "ChainedUpWindow.h"
 
@@ -171,6 +172,7 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(
         btn.setButtonText(String(b + 1));
         btn.getProperties().set("tab", true);
         btn.getProperties().set("bandOn", false);
+        btn.getProperties().set("eqType", 0); // drawn as the band's filter shape
         btn.setColour(TextButton::buttonOnColourId, Palette::band(b));
         btn.setTooltip("Band " + String(b + 1));
         btn.onClick = [this, b] { selectBand(b); };
@@ -184,6 +186,7 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(
     bandType.label.setVisible(false);
     bandSlope.label.setVisible(false);
     bandType.box.setTooltip("Filter type");
+    cua::eq::addIcons(bandType.box, Colour(0xffd8dde4)); // the shapes in the list (a neutral light grey that reads on every finish)
     bandSlope.box.setTooltip("Cut slope");
     for (Component* c : std::initializer_list<Component*> { &bandOn, &bandDyn, &bandAutoRel, &bandType, &bandSlope, &bandFreq, &bandGain,
                                                             &bandQ, &bandThr, &bandRange, &bandAtt, &bandRel })
@@ -244,8 +247,10 @@ void UmbraPanel::tick() {
         auto& btn = bandButtons[b];
         const bool on = proc.readBand(b).on;
         btn.setToggleState(b == selectedBand, dontSendNotification);
-        if ((bool) btn.getProperties()["bandOn"] != on) {
+        const int type = (int) proc.readBand(b).type;
+        if ((bool) btn.getProperties()["bandOn"] != on || (int) btn.getProperties()["eqType"] != type) {
             btn.getProperties().set("bandOn", on);
+            btn.getProperties().set("eqType", type);
             btn.repaint();
         }
     }

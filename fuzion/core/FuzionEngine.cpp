@@ -239,6 +239,7 @@ void Engine::process(float* const* main, int numCh, const float* const* side, in
     const double sideC = coef(fs, 300.0), agC = coef(fs, 2000.0), agSmooth = coef(fs, 200.0);
     const double peakRel = coef(fs, 60.0), glueDetC = coef(fs, 10.0), alignC = coef(fs, 2000.0);
     const bool haveSide = side != nullptr && numSide > 0;
+    const long long tapPos = tap.written.load(std::memory_order_relaxed);
 
     for (int i = 0; i < n; ++i) {
         if (ctrl == 0) controlTick();
@@ -358,6 +359,12 @@ void Engine::process(float* const* main, int numCh, const float* const* side, in
         const double g = sOut * (cur.listen == Listen::Both ? agGain : 1.0);
         main[0][i] = (float) (out[0] * g);
         if (stereo) main[1][i] = (float) (out[1] * g);
+        {   // copies for the editor's spectrum (after the output is written; read-only for the UI)
+            const auto k = (size_t) ((tapPos + i) & BandTap::kMask);
+            tap.sub[k] = (float) subMono;
+            tap.top[k] = (float) topMono;
+            tap.out[k] = 0.5f * (main[0][i] + main[stereo ? 1 : 0][i]);
+        }
 
         // cohesion: the bands' level contours every 5 ms (output = input + the gain applied)
         if (++cohCount >= cohStride) {
@@ -388,6 +395,8 @@ void Engine::process(float* const* main, int numCh, const float* const* side, in
             accN = 0;
         }
     }
+
+    tap.written.store(tapPos + n, std::memory_order_release);
 
     // meters
     meters.autoGainDb.store((float) gainToDb(agGain), std::memory_order_relaxed);

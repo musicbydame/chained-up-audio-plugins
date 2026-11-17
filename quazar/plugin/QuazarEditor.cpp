@@ -1,4 +1,5 @@
 #include "QuazarEditor.h"
+#include "ChainedUpSpectrum.h"
 #include "ChainedUpWindow.h"
 #include "DameLogo.h"
 
@@ -240,6 +241,7 @@ void QzSpectrum::paint(Graphics& g) {
         g.setColour(Cua::faint);
         g.drawText(String((int) db), Rectangle<float>(a.getRight() + 6, yOf(db) - 7, 32, 14), Justification::centredLeft);
     }
+    cua::spec::freqTicks(g, [this](float f) { return xOf(f); }, a.getBottom());
 
     const auto& apv = proc.apvts;
     auto val = [&](const char* id) { return apv.getRawParameterValue(id)->load(); };
@@ -269,14 +271,16 @@ void QzSpectrum::paint(Graphics& g) {
     // the input behind, what QUAZAR adds in front
     g.saveState();
     g.reduceClipRegion(a.toNearestInt());
+    const Path dryFill = curve(dbDry, true), addFill = curve(dbAdd, true);
     g.setColour(QzColours::dry.withAlpha(0.55f));
-    g.fillPath(curve(dbDry, true));
+    g.fillPath(dryFill);
+    cua::spec::fadeDown(g, dryFill, a.getY() + a.getHeight() * 0.3f, a.getBottom(), 0.45f);
     g.setColour(QzColours::dry.darker(0.25f));
-    g.strokePath(curve(dbDry, false), PathStrokeType(1.2f));
-    g.setColour(QzColours::added.withAlpha(0.18f));
-    g.fillPath(curve(dbAdd, true));
-    g.setColour(QzColours::added);
-    g.strokePath(curve(dbAdd, false), PathStrokeType(2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+    g.strokePath(curve(dbDry, false), PathStrokeType(1.1f, PathStrokeType::curved, PathStrokeType::rounded));
+    g.setColour(QzColours::added.withAlpha(0.2f));
+    g.fillPath(addFill);
+    cua::spec::fadeDown(g, addFill, a.getY() + a.getHeight() * 0.25f, a.getBottom(), 0.5f);
+    cua::spec::trace(g, curve(dbAdd, false), QzColours::added, 1.6f);
     g.restoreState();
 
     // markers: where each engine works

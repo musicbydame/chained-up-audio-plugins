@@ -10,6 +10,59 @@ namespace {
 double coefMs(double fs, double ms) { return std::exp(-1.0 / (fs * ms * 0.001)); }
 } // namespace
 
+void spectrum(const float* const* x, int numCh, int len, double fs, std::vector<float>& avgDb, std::vector<uint8_t>& spectro) {
+    constexpr int N = 2048;
+    avgDb.assign(kSpecPoints, -120.0f);
+    spectro.assign((size_t) kSpecCols * kSpecPoints, 0);
+    if (len <= 0 || numCh <= 0 || fs <= 0.0) return;
+    umbra::Fft fft;
+    fft.prepare(N);
+    fft.setSize(N);
+    std::vector<float> win(N), work(N), re(N / 2 + 1), im(N / 2 + 1), mag(N / 2 + 1);
+    double wsum = 0.0;
+    for (int i = 0; i < N; ++i) { win[(size_t) i] = 0.5f - 0.5f * std::cos(6.283185307f * (float) i / (float) N); wsum += win[(size_t) i]; }
+    const float norm = (float) (2.0 / wsum);
+    // each point: the loudest bin halfway to its neighbours, or the two nearest bins interpolated
+    struct Map { int k0, k1; float frac; bool interp; };
+    std::vector<Map> map(kSpecPoints);
+    const double binHz = fs / N, ratio = std::pow(1000.0, 0.5 / (kSpecPoints - 1));
+    for (int i = 0; i < kSpecPoints; ++i) {
+        const double f = specPointHz(i), lo = f / ratio / binHz, hi = f * ratio / binHz;
+        if (hi - lo < 2.0) {
+            const double b = std::min(f / binHz, (double) (N / 2 - 1));
+            map[(size_t) i] = { (int) b, (int) b + 1, (float) (b - std::floor(b)), true };
+        } else {
+            const int k0 = std::clamp((int) std::ceil(lo), 0, N / 2), k1 = std::clamp((int) std::floor(hi), k0, N / 2);
+            map[(size_t) i] = { k0, k1, 0.0f, false };
+        }
+    }
+    std::vector<double> power(kSpecPoints, 0.0);
+    for (int c = 0; c < kSpecCols; ++c) {
+        const long centre = (long) ((c + 0.5) / kSpecCols * len), start = centre - N / 2;
+        for (int i = 0; i < N; ++i) {
+            const long k = start + i;
+            float v = 0.0f;
+            if (k >= 0 && k < len)
+                for (int ch = 0; ch < numCh; ++ch) v += x[ch][k];
+            work[(size_t) i] = v / (float) numCh * win[(size_t) i];
+        }
+        fft.forward(work.data(), re.data(), im.data());
+        for (int b = 0; b <= N / 2; ++b) mag[(size_t) b] = std::sqrt(re[(size_t) b] * re[(size_t) b] + im[(size_t) b] * im[(size_t) b]) * norm;
+        auto* row = spectro.data() + (size_t) c * kSpecPoints;
+        for (int i = 0; i < kSpecPoints; ++i) {
+            const auto& m = map[(size_t) i];
+            float a;
+            if (m.interp) a = mag[(size_t) m.k0] * (1.0f - m.frac) + mag[(size_t) m.k1] * m.frac;
+            else { a = 0.0f; for (int k = m.k0; k <= m.k1; ++k) a = std::max(a, mag[(size_t) k]); }
+            power[(size_t) i] += (double) a * a;
+            const float db = 20.0f * std::log10(a + 1e-7f);
+            const float u = std::clamp((db + 92.0f) / 82.0f, 0.0f, 1.0f);
+            row[i] = (uint8_t) (std::pow(u, 1.55f) * 255.0f);
+        }
+    }
+    for (int i = 0; i < kSpecPoints; ++i) avgDb[(size_t) i] = (float) (10.0 * std::log10(power[(size_t) i] / kSpecCols + 1e-14));
+}
+
 void overview(const float* const* x, int numCh, int len, int columns, std::vector<float>& lo, std::vector<float>& hi) {
     columns = std::max(1, columns);
     lo.assign((size_t) columns, 0.0f);
@@ -268,23 +321,26 @@ void Engine::worker() {
             const float* src[2] = { j.ch[0].data(), j.ch[1].data() };
             renderer.render(src, 2, j.len, j.preroll, wfs, j.riserLen, j.params, *r);
             const Result res { r, j.onset - j.gap - j.riserLen };
+            // what the display shows: this riser and the hit it leads into
+            Shown s;
+            const float* rr[2] = { r->ch[0].data(), r->ch[1].data() };
+            overview(rr, 2, r->length(), 400, s.riserLo, s.riserHi);
+            const float* hh[2] = { j.ch[0].data() + j.preroll, j.ch[1].data() + j.preroll };
+            const int hitLen = j.len - j.preroll;
+            const int hitCols = std::clamp((int) (400.0 * hitLen / std::max(1, r->length())), 12, 200);
+            overview(hh, 2, hitLen, hitCols, s.hitLo, s.hitHi);
+            s.riserSec = r->length() / wfs;
+            s.hitSec = hitLen / wfs;
+            freeJobs.push(idx);
+            // hand the riser over first: the spectrum below is display-only and must never delay it
+            const bool delivered = results.push(res);
+            if (delivered) spectrum(rr, 2, r->length(), wfs, s.specDb, s.spectro); // only this thread deletes risers
             {
-                // what the display shows: this riser and the hit it leads into
-                Shown s;
-                const float* rr[2] = { r->ch[0].data(), r->ch[1].data() };
-                overview(rr, 2, r->length(), 400, s.riserLo, s.riserHi);
-                const float* hh[2] = { j.ch[0].data() + j.preroll, j.ch[1].data() + j.preroll };
-                const int hitLen = j.len - j.preroll;
-                const int hitCols = std::clamp((int) (400.0 * hitLen / std::max(1, r->length())), 12, 200);
-                overview(hh, 2, hitLen, hitCols, s.hitLo, s.hitHi);
-                s.riserSec = r->length() / wfs;
-                s.hitSec = hitLen / wfs;
                 std::lock_guard<std::mutex> g(shownLock);
                 s.serial = shownData.serial + 1;
                 shownData = std::move(s);
             }
-            freeJobs.push(idx);
-            if (!results.push(res)) delete r;
+            if (!delivered) delete r;
             ui.risers.fetch_add(1, std::memory_order_relaxed);
             any = true;
         }

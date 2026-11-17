@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChainedUpFrameRate.h"
+#include "ChainedUpSpectrum.h"
 #include "PluginProcessor.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -65,6 +66,7 @@ private:
     static constexpr int P = umbra::AnalysisFrame::kPoints;
     float specIn[P], specOut[P], gr[P];
     bool haveFrame = false;
+    cua::spec::PeakHold peak; // of the main trace (output with resonance on, else input)
 
     int selected = 0, hover = -1, dragBand = -1, dragFocus = -1;
     juce::Point<float> mousePos { -1, -1 };

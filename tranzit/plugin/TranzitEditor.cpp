@@ -1,4 +1,5 @@
 #include "TranzitEditor.h"
+#include "ChainedUpSpectrum.h"
 #include "ChainedUpWindow.h"
 #include "DameLogo.h"
 
@@ -866,7 +867,7 @@ void TzSpectrum::update() {
         auto* dst = rows.data() + (size_t) rowHead * kPoints;
         for (int i = 0; i < kPoints; ++i) {
             const float v = jlimit(0.0f, 1.0f, (row[i] + 92.0f) / 82.0f);
-            dst[i] = (uint8) (std::pow(v, 1.35f) * 255.0f);
+            dst[i] = (uint8) (std::pow(v, 1.55f) * 255.0f); // a little more contrast for the six-stop map
         }
         ++added;
     }
@@ -877,7 +878,7 @@ void TzSpectrum::update() {
     analyse(tap.in, lastPos - lat, tIn);
     analyse(tap.kick, lastPos - lat, tKick);
 
-    // ballistics by elapsed time: fast attack, slower release; peak hold falls 14 dB/s
+    // ballistics by elapsed time: fast attack, slower release; peak hold hangs 0.7 s, then falls 14 dB/s
     const double t = Time::getMillisecondCounterHiRes() / 1000.0;
     const float dt = lastTime > 0.0 ? (float) jlimit(0.0, 0.1, t - lastTime) : 0.0f;
     lastTime = t;
@@ -889,7 +890,9 @@ void TzSpectrum::update() {
         ease(in[i], tIn[i]);
         ease(out[i], tOut[i]);
         ease(kick[i], tKick[i]);
-        peak[i] = !haveFrame ? in[i] : jmax(peak[i] - 14.0f * dt, in[i]);
+        if (!haveFrame || in[i] >= peak[i]) { peak[i] = in[i]; peakHold[i] = 0.7f; }
+        else if (peakHold[i] > 0.0f) peakHold[i] -= dt;
+        else peak[i] = jmax(peak[i] - 14.0f * dt, in[i]);
         // the cut: how far the out sits under the in, where there is bass to cut (not the noise floor)
         const float c = in[i] > -80.0f ? jlimit(0.0f, maxCut, in[i] - jmax(out[i], -100.0f)) : 0.0f;
         cut[i] = !haveFrame ? c : cut[i] + (c - cut[i]) * (c > cut[i] ? att : rel);
@@ -904,16 +907,7 @@ const Image& TzSpectrum::spectrogram() {
         // well -> deep accent -> accent -> bone, opening up with level (as the 2027 waterfall)
         imageGen = Cua::generation();
         rowsDirty = true;
-        for (int i = 0; i < 256; ++i) {
-            const float u = (float) i / 255.0f;
-            Colour c;
-            float a;
-            if (u < 0.22f) { c = Cua::well.interpolatedWith(Cua::purpleLo, u / 0.22f * 0.65f); a = u / 0.22f * 0.22f; }
-            else if (u < 0.64f) { const float k = (u - 0.22f) / 0.42f; c = Cua::purpleLo.interpolatedWith(Cua::purple, k); a = 0.22f + k * 0.43f; }
-            else { const float k = (u - 0.64f) / 0.36f; c = Cua::purple.interpolatedWith(Cua::ink, k * 0.75f); a = 0.65f + k * 0.3f; }
-            lut[i] = c.withAlpha(a).getPixelARGB();
-            lut[i].premultiply();
-        }
+        cua::spec::buildHeatLut(lut);
     }
     if (rowsDirty) {
         rowsDirty = false;
@@ -966,6 +960,7 @@ void TranzitScope::paintSpectrum(Graphics& g) {
         g.setColour(Cua::ink.withAlpha(0.05f));
         g.fillRect(Rectangle<float>(p.getX(), yOf(db), p.getWidth(), 1.0f));
     }
+    cua::spec::freqTicks(g, xOf, p.getBottom());
     // band zones along the bottom
     g.setFont(Cua::mono(9.0f).withExtraKerningFactor(0.1f));
     struct Zone { float lo, hi; const char* name; } zones[] = { { 20, 60, "SUB" }, { 60, 250, "BASS" }, { 250, 500, "LO-MID" },
@@ -1020,6 +1015,7 @@ void TranzitScope::paintSpectrum(Graphics& g) {
         g.setGradientFill(ColourGradient(Cua::purple.withAlpha(0.42f), 0, p.getY() + p.getHeight() * 0.2f, Cua::purple.withAlpha(0.03f), 0,
                                          p.getBottom(), false));
         g.fillPath(outFill);
+        cua::spec::fadeDown(g, outFill, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.35f);
         g.setColour(Cua::dim.withAlpha(0.6f));
         g.strokePath(inLine, PathStrokeType(1.0f));
         Path dashed;
@@ -1027,8 +1023,7 @@ void TranzitScope::paintSpectrum(Graphics& g) {
         PathStrokeType(1.0f).createDashedStroke(dashed, peakLine, dashes, 2);
         g.setColour(Cua::ink.withAlpha(0.3f));
         g.fillPath(dashed);
-        g.setColour(Cua::purple);
-        g.strokePath(outLine, PathStrokeType(1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        cua::spec::trace(g, outLine, Cua::purple, 1.5f);
         // kick on the sidechain
         if (sp.kickLevel > -90.0f) {
             g.setColour(Cua::alt.withAlpha(0.9f));
