@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ChainedUpFrameRate.h"
 #include "ChainedUpTheme.h"
 #include "EclipzeProcessor.h"
 
@@ -136,7 +137,7 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     double lastHistory = 0.0;
     float lastSignature = 0.0f;
-    juce::VBlankAttachment vblank { this, [this](double t) { frame(t); } };
+    juce::VBlankAttachment vblank { this, cua::capFps([this](double t) { frame(t); }) };
 };
 
 class EclipzeEditor : public juce::AudioProcessorEditor {

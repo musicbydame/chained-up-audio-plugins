@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ChainedUpFrameRate.h"
 #include "ChainedUpTheme.h"
 #include "Fft.h"
 #include "QuazarProcessor.h"
@@ -98,7 +99,7 @@ private:
     int seenSerial = 0, fitShownSerial = -1;
     double lastAnalyse = 0.0;
     double fitShownAt = 0.0;
-    juce::VBlankAttachment vblank { this, [this](double) { pull(); } };
+    juce::VBlankAttachment vblank { this, cua::capFps([this](double) { pull(); }) };
 };
 
 // ◀ preset ▾ ▶  save   undo redo

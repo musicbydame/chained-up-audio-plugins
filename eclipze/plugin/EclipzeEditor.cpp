@@ -195,7 +195,7 @@ void EclipzeView::paintOverview(Graphics& g, const RefTrack* t) {
     const int cols = RefTrack::kOverview;
     const float pos = proc.readout.refPos.load();
     const float playedTo = pos >= 0.0f ? (float) (pos / t->audio.seconds()) : 0.0f;
-    if (overview.track != t || overview.name != t->name || overview.lufs != t->wholeLufs || overview.area != a) {
+    if (overview.track != t || overview.name != t->name || !exactlyEqual(overview.lufs, t->wholeLufs) || overview.area != a) {
         overview.track = t;
         overview.name = t->name;
         overview.lufs = t->wholeLufs;
