@@ -74,6 +74,16 @@ public:
     bool sidechainConnected() const { return scConnected.load(std::memory_order_relaxed); }
     double currentSampleRate() const { return sampleRateForUi.load(); }
 
+    // Raw audio for the spectrum view: mono bass in (before ducking), bass out and the kick
+    // (sidechain), in rings the editor reads from the message thread. The audio thread only
+    // copies samples in and bumps 'written'; the FFTs run in the editor.
+    struct SpectrumTap {
+        static constexpr int kSize = 65536, kMask = kSize - 1; // ~1.4 s at 48 kHz
+        std::vector<float> in = std::vector<float>(kSize), out = std::vector<float>(kSize), kick = std::vector<float>(kSize);
+        std::atomic<long long> written { 0 };
+    };
+    const SpectrumTap& spectrumTap() const { return tap; }
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
 private:
@@ -102,4 +112,5 @@ private:
     int reportedLatency = -1;
     std::atomic<bool> scConnected { false };
     std::atomic<double> sampleRateForUi { 48000.0 };
+    SpectrumTap tap;
 };

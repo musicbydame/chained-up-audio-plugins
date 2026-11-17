@@ -2,35 +2,121 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-// Chained Up Audio's light theme: white surfaces, lavender wells, one purple accent.
+// Chained Up Audio's 2027 theme: dark onyx plates, hairline edges, metal knobs, and one of three
+// hardware finishes (Chrome, Frost, Lime) that the user picks in any plug-in's sidebar footer.
+//
+// The finish is shared by every Chained Up plug-in (saved in ~/Library/Application Support/
+// Chained Up Audio/finish.txt) and switches live: the Cua:: colours below are the current
+// finish's palette, so code that reads them at paint time follows the switch.
 //
 // Widgets can opt into extras through component properties and colours:
-//  - a rotary slider with Slider::rotarySliderFillColourId set draws its arc and pill in that colour
+//  - a rotary slider with Slider::rotarySliderFillColourId set draws its arc in that colour
 //  - a TextButton with the "tab" property is drawn as a small square tab (band selectors); its
-//    "bandOn" property tints it, and TextButton::buttonOnColourId is its colour
+//    "bandOn" property marks it, and TextButton::buttonOnColourId is its colour
 namespace Cua {
-inline const juce::Colour bg       { 0xffffffff }; // main surfaces
-inline const juce::Colour side     { 0xfff7f4ff }; // sidebar
-inline const juce::Colour well     { 0xfff1ecfe }; // value pills, fields
-inline const juce::Colour line     { 0xffe4dcfa }; // borders
-inline const juce::Colour grid     { 0xfff1edfb };
-inline const juce::Colour gridMaj  { 0xffe3dbf8 };
-inline const juce::Colour track    { 0xffebe5fc }; // knob track
-inline const juce::Colour ink      { 0xff1a1530 };
-inline const juce::Colour dim      { 0xff6b6585 };
-inline const juce::Colour faint    { 0xffb4acd0 };
-inline const juce::Colour purple   { 0xff7c3aed }; // brand accent
-inline const juce::Colour purpleHi { 0xffa476ff };
-inline const juce::Colour purpleLo { 0xff5b21b6 };
-inline const juce::Colour shade    { 0xff3b0f86 }; // the cut curve
-inline const juce::Colour bass     { 0xffd9cdfb }; // bass spectrum fill
-inline const juce::Colour ok       { 0xff12a37a };
-inline const juce::Colour warn     { 0xffd97706 };
+
+enum class Finish { Chrome = 0, Frost, Lime };
+
+// ---- the current palette (set by setFinish; never cache these in static copies)
+inline juce::Colour bg;        // plate / card surface
+inline juce::Colour side;      // sidebar
+inline juce::Colour well;      // recessed value wells, displays
+inline juce::Colour raised;    // raised plate (buttons, top of gradients)
+inline juce::Colour line;      // hairline edge
+inline juce::Colour lineHi;    // brighter edge (wells, buttons)
+inline juce::Colour grid;      // display grid
+inline juce::Colour gridMaj;   // display grid, major lines
+inline juce::Colour track;     // knob track
+inline juce::Colour ink;       // text ("bone")
+inline juce::Colour dim;       // secondary text ("steel")
+inline juce::Colour faint;     // disabled text, minor labels
+inline juce::Colour purple;    // the finish's accent (purple in Chrome, ice in Frost, lime in Lime)
+inline juce::Colour purpleHi;  // lighter accent
+inline juce::Colour purpleLo;  // deep accent
+inline juce::Colour onAccent;  // text on an accent fill
+inline juce::Colour shade;     // cut / reduction curves
+inline juce::Colour bass;      // background spectrum fill
+inline juce::Colour alt;       // second data series (bass, reference, sub, hit): pink, tuned per finish
+inline juce::Colour altPale;   // alt, dimmed for fills
+inline juce::Colour refTone;   // reference / sample material: the finish's complement (gold, coral, periwinkle)
+inline juce::Colour refPale;   // refTone, dimmed for fills
+inline juce::Colour knobHi, knobMid, knobLo, knobCap, knobRim;
+inline juce::Colour ok;
+inline juce::Colour warn;
+
+inline constexpr float kR = 2.0f; // corner radius for cards, wells and buttons
+
+Finish finish();
+// Switches the palette. persist: save it as the choice for every Chained Up plug-in.
+void setFinish(Finish, bool persist = true);
+juce::String finishName(Finish);       // "Chrome"
+juce::String finishDetail(Finish);     // "Liquid mercury + UV"
+juce::Colour finishSwatch(Finish);     // accent of that finish (for pickers)
+int generation();                      // bumps on every finish change (for cached images)
+
+// ---- fonts
+juce::Font display(float height);      // condensed headings (DIN Condensed)
+juce::Font mono(float height);         // readouts and captions (Menlo)
+
+// ---- painting helpers, shared by every editor
+// Plate background, sidebar of width sideW, its edge, and corner rivets.
+void paintChassis(juce::Graphics&, juce::Rectangle<int> bounds, int sideW);
+// DAME logo, plug-in name and subtitle at the top of the sidebar.
+void paintBrand(juce::Graphics&, const juce::String& name, const juce::String& subtitle, float y = 20.0f, int sideW = 250);
+// Section card: raised plate, hairline edge and the accent tick on its top-left corner.
+void paintCard(juce::Graphics&, juce::Rectangle<float>, bool tick = true);
+// Recessed well (displays, readouts) with its frame.
+void paintWell(juce::Graphics&, juce::Rectangle<float>);
+// Status chip: well with a coloured dot and text.
+void paintChip(juce::Graphics&, juce::Rectangle<float>, juce::Colour dot, const juce::String& text);
+// Section heading in the display face, uppercase.
+void paintHeading(juce::Graphics&, const juce::String&, juce::Rectangle<float>, juce::Justification = juce::Justification::centredLeft,
+                  float size = 19.0f);
+
+// ---- live switching
+// Lets components hear about finish changes (all editors in this process).
+struct FinishListener {
+    virtual ~FinishListener() = default;
+    virtual void finishChanged() = 0;
+};
+void addListener(FinishListener*);
+void removeListener(FinishListener*);
+// Re-skins a component tree after a finish change: colours set on components that match the
+// old palette are moved to the new one, look-and-feels refresh, everything repaints.
+void refreshTree(juce::Component& root);
+
 } // namespace Cua
 
-class ChainedUpLookAndFeel : public juce::LookAndFeel_V4 {
+namespace cua {
+// Three finish swatches (Chrome, Frost, Lime), stacked at the top-right of the sidebar's brand
+// block. Click one to re-skin every Chained Up plug-in; it also follows changes made in other
+// Chained Up plug-ins (checks the saved choice once a second).
+class FinishPicker : public juce::Component, public juce::TooltipClient, private juce::Timer, private Cua::FinishListener {
+public:
+    FinishPicker();
+    ~FinishPicker() override;
+    void paint(juce::Graphics&) override;
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseExit(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    juce::String getTooltip() override;
+    // Where it sits: the brand block of a sidebar sideW wide.
+    static juce::Rectangle<int> boundsFor(int sideW, int y = 20) { return { sideW - 30, y, 16, 42 }; }
+
+private:
+    juce::Rectangle<float> swatch(int i) const;
+    void timerCallback() override;
+    void finishChanged() override;
+    int hover = -1;
+    juce::Time lastSeen;
+};
+} // namespace cua
+
+class ChainedUpLookAndFeel : public juce::LookAndFeel_V4, private Cua::FinishListener {
 public:
     ChainedUpLookAndFeel();
+    ~ChainedUpLookAndFeel() override;
+    void applyColours();
 
     void drawRotarySlider(juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
     void drawLinearSlider(juce::Graphics&, int x, int y, int w, int h, float pos, float minPos, float maxPos,
@@ -46,7 +132,11 @@ public:
     juce::Slider::SliderLayout getSliderLayout(juce::Slider&) override;
     void drawPopupMenuBackground(juce::Graphics&, int w, int h) override;
     juce::Font getPopupMenuFont() override { return font(13.0f); }
+    void drawTooltip(juce::Graphics&, const juce::String&, int w, int h) override;
 
     static juce::Font font(float height, bool bold = false);
-    static juce::Font caption(); // small lowercase-tracked captions
+    static juce::Font caption(); // small uppercase-tracked mono captions
+
+private:
+    void finishChanged() override { applyColours(); }
 };

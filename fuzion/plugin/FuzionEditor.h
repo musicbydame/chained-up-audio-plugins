@@ -10,10 +10,10 @@
 using FzAPVTS = juce::AudioProcessorValueTreeState;
 
 namespace FzColours {
-inline const juce::Colour sub { 0xffec4899 };    // the sub (pink, as in TRANZIT)
-inline const juce::Colour subPale { 0xfffbcfe8 };
-inline const juce::Colour top = Cua::purple;     // the mid/top
-inline const juce::Colour topPale { 0xffe2d8fc };
+inline const juce::Colour& sub = Cua::alt;    // the sub (pink, as in TRANZIT)
+inline const juce::Colour& subPale = Cua::altPale;
+inline const juce::Colour& top = Cua::purple;     // the mid/top
+inline const juce::Colour& topPale = Cua::bass;
 } // namespace FzColours
 
 // Caption, dial, value pill.
@@ -131,6 +131,7 @@ private:
 
     FuzionAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
+    cua::FinishPicker finishPicker;
     juce::TooltipWindow tooltips { this, 600 };
     cua::PresetBar presets;
     FzTabs mode;

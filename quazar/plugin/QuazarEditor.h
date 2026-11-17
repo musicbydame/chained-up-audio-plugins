@@ -10,9 +10,9 @@
 using QzAPVTS = juce::AudioProcessorValueTreeState;
 
 namespace QzColours {
-inline const juce::Colour added = Cua::purple;          // what QUAZAR adds
-inline const juce::Colour dry { 0xffd9cdfb };           // the input, behind
-inline const juce::Colour res { 0xffec4899 };           // resonance marker (pink, as elsewhere)
+inline const juce::Colour& added = Cua::purple;          // what QUAZAR adds
+inline const juce::Colour& dry = Cua::bass;           // the input, behind
+inline const juce::Colour& res = Cua::alt;           // resonance marker (pink, as elsewhere)
 } // namespace QzColours
 
 // Caption, dial, value pill.
@@ -136,6 +136,7 @@ private:
 
     QuazarAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
+    cua::FinishPicker finishPicker;
     juce::TooltipWindow tooltips { this, 600 };
     PresetBar presets;
     juce::TextButton fitButton;

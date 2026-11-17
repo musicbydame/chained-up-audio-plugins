@@ -1,4 +1,5 @@
 #include "TranzitEditor.h"
+#include "ChainedUpWindow.h"
 #include "DameLogo.h"
 
 using namespace juce;
@@ -80,11 +81,11 @@ TzToggle::TzToggle(const String& text, TzAPVTS& state, const char* id, const Str
 // ------------------------------------------------------------------------------------ waveform view
 
 namespace {
-const Identifier kViewProp { "scopeView2" }; // 0 curve editor, 1 one bar, 2 two bars
+const Identifier kViewProp { "scopeView2" }; // 0 curve editor, 1 one bar, 2 two bars, 3 meter, 4 spectrum
 constexpr double kCutMaxDb = 24.0;
 } // namespace
 
-TranzitScope::TranzitScope(TranzitAudioProcessor& p) : proc(p) { setOpaque(false); }
+TranzitScope::TranzitScope(TranzitAudioProcessor& p) : spectrum(p), proc(p) { setOpaque(false); }
 
 Rectangle<float> TranzitScope::plot() const {
     return getLocalBounds().toFloat().withTrimmedLeft(16).withTrimmedRight(44).withTrimmedTop(34).withTrimmedBottom(28);
@@ -177,6 +178,7 @@ void TranzitScope::tick() {
         meter(mIn, inPk); meter(mOut, outPk); meter(mKick, kickPk); meter(mCut, -cutPk);
     }
     if (grab == Grab::None) shape = proc.shapeForDisplay();
+    if (view == View::Spectrum) spectrum.update();
 
     // lane zoom: the loudest peak in view fills most of its lane; grows at once, shrinks slowly
     float kickPeak = 0.0f, bassPeak = 0.0f;
@@ -203,11 +205,11 @@ namespace {
 // Bass colour by pitch: deep pink for low notes, light pink for higher ones (30..160 Hz, log,
 // where bass fundamentals live).
 Colour bassColour(float hz) {
-    if (hz <= 0.0f) return Colour(0xffe0457b);
+    if (hz <= 0.0f) return Cua::alt;
     const float t = jlimit(0.0f, 1.0f, std::log(hz / 30.0f) / std::log(160.0f / 30.0f));
-    return Colour(0xff831843).interpolatedWith(Colour(0xfff9a8d4), t);
+    return Cua::alt.interpolatedWith(Cua::purpleLo, 0.45f).interpolatedWith(Cua::alt.interpolatedWith(Cua::ink, 0.55f), t);
 }
-const Colour kBassIn { 0xfffbcfe8 };
+const Colour& kBassIn = Cua::altPale;
 } // namespace
 
 // bassColour, quantised: shades 0..kShades-1 by pitch, kShades for "no pitch"
@@ -220,12 +222,13 @@ int TranzitScope::shadeIndex(float hz) {
 Colour TranzitScope::shadeColour(int index) {
     if (index >= kShades) return bassColour(0.0f);
     const float t = ((float) index + 0.5f) / (float) kShades;
-    return Colour(0xff831843).interpolatedWith(Colour(0xfff9a8d4), t);
+    return Cua::alt.interpolatedWith(Cua::purpleLo, 0.45f).interpolatedWith(Cua::alt.interpolatedWith(Cua::ink, 0.55f), t);
 }
 
 void TranzitScope::paint(Graphics& g) {
     if (view == View::Curve) paintCurve(g);
     else if (view == View::Meter) paintMeter(g);
+    else if (view == View::Spectrum) paintSpectrum(g);
     else paintTimeline(g);
 }
 
@@ -320,8 +323,8 @@ void TranzitScope::paintTimeline(Graphics& g) {
     g.setFont(ChainedUpLookAndFeel::font(11.5f, true));
     auto tag = [&](const String& t, float x, float y) {
         const auto r = Rectangle<float>(x, y, GlyphArrangement::getStringWidth(g.getCurrentFont(), t) + 14.0f, 18.0f);
-        g.setColour(Colours::white.withAlpha(0.9f));
-        g.fillRoundedRectangle(r, 9.0f);
+        g.setColour(Cua::well.withAlpha(0.9f));
+        g.fillRoundedRectangle(r, Cua::kR);
         g.setColour(Cua::dim);
         g.drawText(t, r, Justification::centred);
     };
@@ -354,10 +357,10 @@ void TranzitScope::paintTimeline(Graphics& g) {
     if (audioMode && (!proc.sidechainConnected() || !proc.engine().sidechainActive())) {
         const bool connected = proc.sidechainConnected();
         auto box = Rectangle<float>(0, 0, 460, connected ? 46.0f : 64.0f).withCentre(lane.getCentre());
-        g.setColour(Colours::white.withAlpha(0.94f));
-        g.fillRoundedRectangle(box, 12.0f);
+        g.setColour(Cua::raised.withAlpha(0.96f));
+        g.fillRoundedRectangle(box, Cua::kR);
         g.setColour(Cua::line);
-        g.drawRoundedRectangle(box, 12.0f, 1.0f);
+        g.drawRoundedRectangle(box, Cua::kR, 1.0f);
         g.setColour(Cua::ink);
         g.setFont(ChainedUpLookAndFeel::font(14.0f, true));
         g.drawText(connected ? "Waiting for the kick" : "No kick on the sidechain", box.reduced(14, 8).removeFromTop(20),
@@ -408,6 +411,8 @@ std::pair<TranzitScope::Grab, int> TranzitScope::grabAt(Point<float> m) const {
 void TranzitScope::commit() { proc.editCurve(shape); repaint(); }
 
 void TranzitScope::mouseMove(const MouseEvent& e) {
+    hoverPos = e.position;
+    if (view == View::Spectrum) { setMouseCursor(MouseCursor::CrosshairCursor); return; } // repainted every frame
     const auto [g, i] = grabAt(e.position);
     if (g != hover || i != hoverIndex) { hover = g; hoverIndex = i; repaint(); }
     setMouseCursor(g == Grab::Point ? MouseCursor::DraggingHandCursor
@@ -415,7 +420,7 @@ void TranzitScope::mouseMove(const MouseEvent& e) {
                    : (view == View::Curve && editable()) ? MouseCursor::CrosshairCursor : MouseCursor::NormalCursor);
 }
 
-void TranzitScope::mouseExit(const MouseEvent&) { hover = Grab::None; hoverIndex = -1; repaint(); }
+void TranzitScope::mouseExit(const MouseEvent&) { hover = Grab::None; hoverIndex = -1; hoverPos = { -1.0f, -1.0f }; repaint(); }
 
 void TranzitScope::mouseDown(const MouseEvent& e) {
     std::tie(grab, grabIndex) = grabAt(e.position);
@@ -573,7 +578,7 @@ void TranzitScope::paintCurve(Graphics& g) {
             const float tm = 0.5f * (a.t + b.t);
             const bool hot = (hover == Grab::Bend && hoverIndex == i) || (grab == Grab::Bend && grabIndex == i);
             const auto r = Rectangle<float>(0, 0, hot ? 11.0f : 8.0f, hot ? 11.0f : 8.0f).withCentre({ xOfT(tm), yOfV(shape.eval(tm)) });
-            g.setColour(Colours::white);
+            g.setColour(Cua::well);
             g.fillEllipse(r);
             g.setColour(Cua::purple);
             g.drawEllipse(r, 1.8f);
@@ -582,7 +587,7 @@ void TranzitScope::paintCurve(Graphics& g) {
             const auto& pt = shape.pts[(size_t) i];
             const bool hot = (hover == Grab::Point && hoverIndex == i) || (grab == Grab::Point && grabIndex == i);
             const auto r = Rectangle<float>(0, 0, hot ? 15.0f : 12.0f, hot ? 15.0f : 12.0f).withCentre({ xOfT(pt.t), yOfV(pt.v) });
-            g.setColour(hot ? Cua::purple : Colours::white);
+            g.setColour(hot ? Cua::purple : Cua::well);
             g.fillEllipse(r);
             g.setColour(Cua::shade);
             g.drawEllipse(r, 2.0f);
@@ -615,10 +620,10 @@ void TranzitScope::paintCurve(Graphics& g) {
     const bool audioMode = proc.apvts.getRawParameterValue(TzIds::trigger)->load() < 0.5f;
     if (audioMode && !proc.sidechainConnected()) {
         auto box = Rectangle<float>(0, 0, 460, 64).withCentre(p.getCentre().translated(0, p.getHeight() * 0.25f));
-        g.setColour(Colours::white.withAlpha(0.94f));
-        g.fillRoundedRectangle(box, 12.0f);
+        g.setColour(Cua::raised.withAlpha(0.96f));
+        g.fillRoundedRectangle(box, Cua::kR);
         g.setColour(Cua::line);
-        g.drawRoundedRectangle(box, 12.0f, 1.0f);
+        g.drawRoundedRectangle(box, Cua::kR, 1.0f);
         g.setColour(Cua::ink);
         g.setFont(ChainedUpLookAndFeel::font(14.0f, true));
         g.drawText("No kick on the sidechain", box.reduced(14, 8).removeFromTop(20), Justification::centred);
@@ -705,7 +710,7 @@ void TranzitScope::paintMeter(Graphics& g) {
         cutArea.lineTo(xOf(lastK), p.getY()); cutArea.closeSubPath();
         g.setColour(kBassIn);
         g.fillPath(inArea);
-        g.setColour(Colour(0xffec4899).withAlpha(0.85f));
+        g.setColour(Cua::alt.withAlpha(0.85f));
         g.fillPath(outArea);
         if (audio) {
             g.setColour(Cua::purple);
@@ -737,23 +742,23 @@ void TranzitScope::paintMeter(Graphics& g) {
     {
         struct M { const char* name; const Meter* m; Colour c; bool cut; } ms[] = {
             { "in", &mIn, kBassIn.darker(0.2f), false }, { "kick", &mKick, Cua::purple, false },
-            { "out", &mOut, Colour(0xffec4899), false }, { "cut", &mCut, Cua::shade, true } };
+            { "out", &mOut, Cua::alt, false }, { "cut", &mCut, Cua::shade, true } };
         const float x0 = p.getRight() + 44.0f, w = 22.0f, gap = 10.0f;
         for (int i = 0; i < 4; ++i) {
             const auto& it = ms[i];
             if (i == 1 && !audio) continue;
             const auto bar = Rectangle<float>(x0 + (float) i * (w + gap), p.getY(), w, p.getHeight());
             g.setColour(Cua::well);
-            g.fillRoundedRectangle(bar, 6.0f);
+            g.fillRoundedRectangle(bar, Cua::kR);
             g.setColour(it.c);
             if (it.cut) {
                 const float h = bar.getHeight() * jlimit(0.0f, 1.0f, it.m->level / 24.0f);
-                g.fillRoundedRectangle(bar.withHeight(jmax(0.0f, h)), 6.0f);
+                g.fillRoundedRectangle(bar.withHeight(jmax(0.0f, h)), Cua::kR);
                 const float py = bar.getY() + bar.getHeight() * jlimit(0.0f, 1.0f, it.m->peak / 24.0f);
                 g.fillRect(Rectangle<float>(bar.getX(), py - 1.0f, w, 2.0f));
             } else {
                 const float top = yOfDb(it.m->level);
-                if (top < bar.getBottom()) g.fillRoundedRectangle(bar.withTop(top), 6.0f);
+                if (top < bar.getBottom()) g.fillRoundedRectangle(bar.withTop(top), Cua::kR);
                 g.fillRect(Rectangle<float>(bar.getX(), yOfDb(it.m->peak) - 1.0f, w, 2.0f));
             }
             g.setColour(Cua::dim);
@@ -777,9 +782,353 @@ void TranzitScope::paintMeter(Graphics& g) {
             x += wText + 26.0f;
         };
         item("bass in", kBassIn.darker(0.15f), 46);
-        item("bass out", Colour(0xffec4899), 54);
+        item("bass out", Cua::alt, 54);
         if (audio) item("kick (what the threshold sees)", Cua::purple, 176);
         item("cut", Cua::shade, 24);
+    }
+}
+
+
+// ------------------------------------------------------------------------------------ spectrum view
+
+TzSpectrum::TzSpectrum(const TranzitAudioProcessor& p) : proc(p) {
+    double sum = 0.0;
+    for (int i = 0; i < kWin; ++i) {
+        window[(size_t) i] = 0.5f - 0.5f * std::cos(MathConstants<float>::twoPi * (float) i / (float) kWin);
+        sum += window[(size_t) i];
+    }
+    norm = (float) (2.0 / sum); // a full-scale sine reads 0 dB
+    for (int i = 0; i < kPoints; ++i) in[i] = out[i] = kick[i] = peak[i] = tIn[i] = tOut[i] = tKick[i] = -120.0f;
+}
+
+void TzSpectrum::mapPoints(double fs) {
+    mappedFs = fs;
+    const double binHz = fs / kFft;
+    for (int i = 0; i < kPoints; ++i) {
+        // each point covers the band halfway to its neighbours; where that holds less than two
+        // bins, interpolate between the two nearest bins instead (the low end at this FFT size)
+        const double f = pointHz(i), ratio = std::pow((double) kMaxHz / kMinHz, 0.5 / (kPoints - 1));
+        const double lo = f / ratio / binHz, hi = f * ratio / binHz;
+        auto& m = map[(size_t) i];
+        if (hi - lo < 2.0) {
+            const double b = f / binHz;
+            m.interp = true;
+            m.k0 = jlimit(0, kFft / 2 - 1, (int) b);
+            m.k1 = jmin(kFft / 2, m.k0 + 1);
+            m.frac = (float) (b - (double) m.k0);
+        } else {
+            m.interp = false;
+            m.k0 = jlimit(0, kFft / 2, (int) std::ceil(lo));
+            m.k1 = jlimit(m.k0, kFft / 2, (int) std::floor(hi));
+        }
+    }
+}
+
+void TzSpectrum::analyse(const std::vector<float>& ring, long long endPos, float* db) {
+    using Tap = TranzitAudioProcessor::SpectrumTap;
+    std::fill(work.begin(), work.end(), 0.0f);
+    const long long start = endPos - kWin;
+    for (int i = 0; i < kWin; ++i)
+        work[(size_t) i] = ring[(size_t) ((start + i) & Tap::kMask)] * window[(size_t) i];
+    fft.performFrequencyOnlyForwardTransform(work.data(), true);
+    for (int i = 0; i < kPoints; ++i) {
+        const auto& m = map[(size_t) i];
+        float mag;
+        if (m.interp) mag = work[(size_t) m.k0] * (1.0f - m.frac) + work[(size_t) m.k1] * m.frac;
+        else {
+            mag = 0.0f;
+            for (int k = m.k0; k <= m.k1; ++k) mag = jmax(mag, work[(size_t) k]);
+        }
+        db[i] = 20.0f * std::log10(mag * norm + 1e-7f);
+    }
+}
+
+void TzSpectrum::update() {
+    using Tap = TranzitAudioProcessor::SpectrumTap;
+    const auto& tap = proc.spectrumTap();
+    const double fs = proc.currentSampleRate();
+    if (std::abs(fs - mappedFs) > 1e-6) mapPoints(fs);
+    const long long now = tap.written.load(std::memory_order_acquire);
+    const int lat = jmax(0, proc.getLatencySamples());
+    const long long oldest = now - Tap::kSize + kWin + lat + kHop;
+    if (now < kWin + lat) return;
+    // first time, or fell far behind: start a spectrogram's worth back (seeds it from the ring)
+    if (lastPos < 0 || lastPos < oldest || lastPos > now) lastPos = jmax(oldest, now - (long long) kRows * kHop);
+
+    // spectrogram rows: the bass out, once per hop
+    float row[kPoints];
+    int added = 0;
+    while (lastPos + kHop <= now) {
+        lastPos += kHop;
+        if (now - lastPos >= (long long) kRows * kHop) continue; // would scroll off at once
+        analyse(tap.out, lastPos, row);
+        rowHead = (rowHead + 1) % kRows;
+        auto* dst = rows.data() + (size_t) rowHead * kPoints;
+        for (int i = 0; i < kPoints; ++i) {
+            const float v = jlimit(0.0f, 1.0f, (row[i] + 92.0f) / 82.0f);
+            dst[i] = (uint8) (std::pow(v, 1.35f) * 255.0f);
+        }
+        ++added;
+    }
+    if (added > 0) rowsDirty = true;
+
+    // the current spectra: in and kick lined up with the (delayed) out
+    analyse(tap.out, lastPos, tOut);
+    analyse(tap.in, lastPos - lat, tIn);
+    analyse(tap.kick, lastPos - lat, tKick);
+
+    // ballistics by elapsed time: fast attack, slower release; peak hold falls 14 dB/s
+    const double t = Time::getMillisecondCounterHiRes() / 1000.0;
+    const float dt = lastTime > 0.0 ? (float) jlimit(0.0, 0.1, t - lastTime) : 0.0f;
+    lastTime = t;
+    const float att = 1.0f - std::exp(-dt / 0.012f), rel = 1.0f - std::exp(-dt / 0.16f);
+    kickLevel = -120.0f;
+    const float maxCut = proc.apvts.getRawParameterValue(TzIds::depth)->load(); // TRANZIT never cuts deeper
+    for (int i = 0; i < kPoints; ++i) {
+        auto ease = [&](float& v, float target) { v = !haveFrame ? target : v + (target - v) * (target > v ? att : rel); };
+        ease(in[i], tIn[i]);
+        ease(out[i], tOut[i]);
+        ease(kick[i], tKick[i]);
+        peak[i] = !haveFrame ? in[i] : jmax(peak[i] - 14.0f * dt, in[i]);
+        // the cut: how far the out sits under the in, where there is bass to cut (not the noise floor)
+        const float c = in[i] > -80.0f ? jlimit(0.0f, maxCut, in[i] - jmax(out[i], -100.0f)) : 0.0f;
+        cut[i] = !haveFrame ? c : cut[i] + (c - cut[i]) * (c > cut[i] ? att : rel);
+        kickLevel = jmax(kickLevel, kick[i]);
+    }
+    haveFrame = true;
+}
+
+const Image& TzSpectrum::spectrogram() {
+    if (image.isNull()) image = Image(Image::ARGB, kPoints, kRows, true);
+    if (imageGen != Cua::generation()) {
+        // well -> deep accent -> accent -> bone, opening up with level (as the 2027 waterfall)
+        imageGen = Cua::generation();
+        rowsDirty = true;
+        for (int i = 0; i < 256; ++i) {
+            const float u = (float) i / 255.0f;
+            Colour c;
+            float a;
+            if (u < 0.22f) { c = Cua::well.interpolatedWith(Cua::purpleLo, u / 0.22f * 0.65f); a = u / 0.22f * 0.22f; }
+            else if (u < 0.64f) { const float k = (u - 0.22f) / 0.42f; c = Cua::purpleLo.interpolatedWith(Cua::purple, k); a = 0.22f + k * 0.43f; }
+            else { const float k = (u - 0.64f) / 0.36f; c = Cua::purple.interpolatedWith(Cua::ink, k * 0.75f); a = 0.65f + k * 0.3f; }
+            lut[i] = c.withAlpha(a).getPixelARGB();
+            lut[i].premultiply();
+        }
+    }
+    if (rowsDirty) {
+        rowsDirty = false;
+        Image::BitmapData bd(image, Image::BitmapData::writeOnly);
+        for (int r = 0; r < kRows; ++r) { // r = 0 is the newest
+            const auto* src = rows.data() + (size_t) ((rowHead - r + kRows) % kRows) * kPoints;
+            auto* line = reinterpret_cast<PixelARGB*>(bd.getLinePointer(r));
+            for (int i = 0; i < kPoints; ++i) line[i] = lut[src[i]];
+        }
+    }
+    return image;
+}
+
+void TranzitScope::paintSpectrum(Graphics& g) {
+    const auto p = plot();
+    const auto& sp = spectrum;
+    constexpr float kTop = -6.0f, kBottom = -96.0f, kGrMax = 24.0f;
+    const Colour cutCol = Cua::ink.interpolatedWith(Cua::purpleHi, 0.25f); // what's removed: bone, apart from the accent
+    const float lmin = std::log(TzSpectrum::kMinHz), lspan = std::log(TzSpectrum::kMaxHz) - lmin;
+    auto xOf = [&](float hz) { return p.getX() + (std::log(hz) - lmin) / lspan * p.getWidth(); };
+    auto hzAt = [&](float x) { return std::exp(lmin + jlimit(0.0f, 1.0f, (x - p.getX()) / p.getWidth()) * lspan); };
+    auto yOf = [&](float db) { return p.getY() + (kTop - jlimit(kBottom, kTop, db)) / (kTop - kBottom) * p.getHeight(); };
+    const float grH = p.getHeight() * 0.3f;
+    auto yGr = [&](float c) { return p.getY() + jlimit(0.0f, kGrMax, c) / kGrMax * grH; };
+    auto xPt = [&](int i) { return p.getX() + (float) i / (float) (TzSpectrum::kPoints - 1) * p.getWidth(); };
+
+    // ---- well, spectrogram behind everything
+    g.setGradientFill(ColourGradient(Cua::well.interpolatedWith(Cua::raised, 0.3f), 0, p.getY(), Cua::well, 0, p.getBottom(), false));
+    g.fillRect(p);
+    g.saveState();
+    g.reduceClipRegion(p.toNearestInt());
+    g.setImageResamplingQuality(Graphics::highResamplingQuality);
+    g.setOpacity(0.5f);
+    g.drawImage(spectrum.spectrogram(), p);
+    g.setOpacity(1.0f);
+
+    // ---- grid: minor lines per decade step, labelled majors, dB lines
+    for (float d : { 10.0f, 100.0f, 1000.0f, 10000.0f })
+        for (int m = 2; m < 10; ++m) {
+            const float f = d * (float) m;
+            if (f < TzSpectrum::kMinHz || f > TzSpectrum::kMaxHz) continue;
+            g.setColour(Cua::ink.withAlpha(0.035f));
+            g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
+        }
+    for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f }) {
+        g.setColour(Cua::ink.withAlpha(0.075f));
+        g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
+    }
+    for (float db : { -12.0f, -24.0f, -36.0f, -48.0f, -60.0f, -72.0f, -84.0f }) {
+        g.setColour(Cua::ink.withAlpha(0.05f));
+        g.fillRect(Rectangle<float>(p.getX(), yOf(db), p.getWidth(), 1.0f));
+    }
+    // band zones along the bottom
+    g.setFont(Cua::mono(9.0f).withExtraKerningFactor(0.1f));
+    struct Zone { float lo, hi; const char* name; } zones[] = { { 20, 60, "SUB" }, { 60, 250, "BASS" }, { 250, 500, "LO-MID" },
+                                                              { 500, 2000, "MID" }, { 2000, 6000, "PRES" }, { 6000, 20000, "AIR" } };
+    for (const auto& z : zones) {
+        g.setColour(Cua::faint.withAlpha(0.8f));
+        g.drawText(z.name, Rectangle<float>(xOf(z.lo), p.getBottom() - 16, xOf(z.hi) - xOf(z.lo), 12), Justification::centred);
+    }
+
+    // ---- the duck-below split: what TRANZIT may cut lies to its left
+    const bool splitOn = proc.apvts.getRawParameterValue(TzIds::split)->load() > 0.5f;
+    const float splitHz = proc.apvts.getRawParameterValue(TzIds::splitFreq)->load();
+    const float sx = splitOn ? xOf(jlimit(TzSpectrum::kMinHz, TzSpectrum::kMaxHz, splitHz)) : p.getRight();
+    g.setGradientFill(ColourGradient(Cua::purple.withAlpha(0.0f), p.getX(), 0, Cua::purple.withAlpha(0.07f), sx, 0, false));
+    g.fillRect(p.withRight(sx));
+
+    if (sp.ready()) {
+        Path inLine, inFill, outLine, outFill, kickLine, peakLine, cutFill, cutLine, removed;
+        for (int i = 0; i < TzSpectrum::kPoints; ++i) {
+            const float x = xPt(i);
+            auto add = [&](Path& path, float y) { if (i == 0) path.startNewSubPath(x, y); else path.lineTo(x, y); };
+            add(inLine, yOf(sp.in[i]));
+            add(outLine, yOf(sp.out[i]));
+            add(kickLine, yOf(sp.kick[i]));
+            add(peakLine, yOf(sp.peak[i]));
+            add(cutLine, yGr(sp.cut[i]));
+        }
+        auto closeDown = [&](const Path& line, Path& fill) {
+            fill = line;
+            fill.lineTo(p.getRight(), p.getBottom());
+            fill.lineTo(p.getX(), p.getBottom());
+            fill.closeSubPath();
+        };
+        closeDown(inLine, inFill);
+        closeDown(outLine, outFill);
+        // the removed area: between bass in (above) and bass out (below)
+        removed = inLine;
+        for (int i = TzSpectrum::kPoints - 1; i >= 0; --i) removed.lineTo(xPt(i), yOf(jmin(sp.out[i], sp.in[i])));
+        removed.closeSubPath();
+        cutFill = cutLine;
+        cutFill.lineTo(p.getRight(), p.getY());
+        cutFill.lineTo(p.getX(), p.getY());
+        cutFill.closeSubPath();
+
+        // bass in: a pale ghost behind
+        g.setGradientFill(ColourGradient(Cua::dim.withAlpha(0.16f), 0, p.getY(), Cua::dim.withAlpha(0.02f), 0, p.getBottom(), false));
+        g.fillPath(inFill);
+        // what the ducking takes away
+        g.setColour(cutCol.withAlpha(0.16f));
+        g.fillPath(removed);
+        // bass out: the accent, filled
+        g.setGradientFill(ColourGradient(Cua::purple.withAlpha(0.42f), 0, p.getY() + p.getHeight() * 0.2f, Cua::purple.withAlpha(0.03f), 0,
+                                         p.getBottom(), false));
+        g.fillPath(outFill);
+        g.setColour(Cua::dim.withAlpha(0.6f));
+        g.strokePath(inLine, PathStrokeType(1.0f));
+        Path dashed;
+        const float dashes[] = { 2.0f, 3.0f };
+        PathStrokeType(1.0f).createDashedStroke(dashed, peakLine, dashes, 2);
+        g.setColour(Cua::ink.withAlpha(0.3f));
+        g.fillPath(dashed);
+        g.setColour(Cua::purple);
+        g.strokePath(outLine, PathStrokeType(1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        // kick on the sidechain
+        if (sp.kickLevel > -90.0f) {
+            g.setColour(Cua::alt.withAlpha(0.9f));
+            g.strokePath(kickLine, PathStrokeType(1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+        // cut per frequency, hanging from the top as UMBRA's resonance cut does
+        g.setGradientFill(ColourGradient(cutCol.withAlpha(0.32f), 0, p.getY(), cutCol.withAlpha(0.08f), 0, p.getY() + grH, false));
+        g.fillPath(cutFill);
+        g.setColour(cutCol);
+        g.strokePath(cutLine, PathStrokeType(1.4f));
+    }
+
+    // split marker over the curves
+    if (splitOn) {
+        Path l;
+        l.startNewSubPath(sx, p.getY());
+        l.lineTo(sx, p.getBottom());
+        Path d;
+        const float dashes[] = { 4.0f, 3.0f };
+        PathStrokeType(1.2f).createDashedStroke(d, l, dashes, 2);
+        g.setColour(Cua::purple.withAlpha(0.8f));
+        g.fillPath(d);
+    }
+    g.restoreState();
+
+    // ---- labels outside the plot
+    g.setFont(Cua::mono(10.0f));
+    g.setColour(Cua::dim);
+    for (float f : { 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f }) {
+        const String t = f >= 1000.0f ? String((int) (f / 1000.0f)) + "k" : String((int) f);
+        g.drawText(t, f <= 20.0f ? Rectangle<float>(xOf(f), p.getBottom() + 6, 40, 14) : Rectangle<float>(xOf(f) - 20, p.getBottom() + 6, 40, 14),
+                   f <= 20.0f ? Justification::centredLeft : Justification::centred);
+    }
+    for (float db : { -12.0f, -24.0f, -36.0f, -48.0f, -60.0f, -72.0f, -84.0f })
+        g.drawText(String((int) db), Rectangle<float>(p.getRight() + 6, yOf(db) - 7, 36, 14), Justification::centredLeft);
+    g.setColour(cutCol);
+    g.drawText("CUT", Rectangle<float>(p.getX() + 4, p.getY() + 3, 40, 12), Justification::centredLeft);
+    for (float c : { 6.0f, 12.0f, 18.0f })
+        g.drawText("-" + String((int) c), Rectangle<float>(p.getX() + 4, yGr(c) - 6, 30, 12), Justification::centredLeft);
+    if (splitOn) {
+        g.setColour(Cua::purple);
+        g.setFont(Cua::mono(10.0f).withExtraKerningFactor(0.06f));
+        const String t = "DUCK < " + String(roundToInt(splitHz)) + " HZ";
+        g.drawText(t, Rectangle<float>(jmin(sx + 6, p.getRight() - 110), p.getY() + grH + 6, 110, 12), Justification::centredLeft);
+    }
+
+    // ---- header: what this is, the deepest cut right now, the legend
+    {
+        auto head = Rectangle<float>(p.getX(), p.getY() - 28, p.getWidth(), 18);
+        float worst = 0.0f, worstHz = 0.0f;
+        for (int i = 0; i < TzSpectrum::kPoints; ++i)
+            if (sp.cut[i] > worst) { worst = sp.cut[i]; worstHz = TzSpectrum::pointHz(i); }
+        g.setFont(Cua::mono(10.5f));
+        g.setColour(Cua::ink);
+        const String hz = worstHz >= 1000.0f ? String(worstHz / 1000.0f, 1) + " kHz" : String(roundToInt(worstHz)) + " Hz";
+        g.drawText(worst > 0.5f ? "SPECTRUM  " + String(CharPointer_UTF8("\xc2\xb7")) + "  CUT -" + String(worst, 1) + " dB @ " + hz
+                                : String("SPECTRUM  ") + String(CharPointer_UTF8("\xc2\xb7")) + "  no cut right now",
+                   head, Justification::centredLeft);
+        float x = head.getRight();
+        auto item = [&](const String& name, Colour c) {
+            const float w = GlyphArrangement::getStringWidth(g.getCurrentFont(), name) + 22.0f;
+            x -= w + 12.0f;
+            g.setColour(c);
+            g.fillRect(Rectangle<float>(x, head.getCentreY() - 1.5f, 14, 3));
+            g.setColour(Cua::dim);
+            g.drawText(name, Rectangle<float>(x + 19, head.getY(), w, head.getHeight()), Justification::centredLeft);
+        };
+        item("CUT", cutCol);
+        if (proc.sidechainConnected()) item("KICK", Cua::alt);
+        item("BASS OUT", Cua::purple);
+        item("BASS IN", Cua::dim);
+    }
+
+    // ---- hover: frequency, note and the three levels there
+    if (sp.ready() && p.contains(hoverPos)) {
+        const float hz = hzAt(hoverPos.x);
+        const int i = jlimit(0, TzSpectrum::kPoints - 1, roundToInt((hoverPos.x - p.getX()) / p.getWidth() * (TzSpectrum::kPoints - 1)));
+        Path cross;
+        cross.startNewSubPath(hoverPos.x, p.getY());
+        cross.lineTo(hoverPos.x, p.getBottom());
+        Path d;
+        const float dashes[] = { 2.0f, 3.0f };
+        PathStrokeType(1.0f).createDashedStroke(d, cross, dashes, 2);
+        g.setColour(Cua::ink.withAlpha(0.35f));
+        g.fillPath(d);
+        static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const float midi = 69.0f + 12.0f * std::log2(hz / 440.0f);
+        const int note = roundToInt(midi), cents = roundToInt((midi - (float) note) * 100.0f);
+        const String t = (hz >= 1000.0f ? String(hz / 1000.0f, 2) + " kHz" : String(roundToInt(hz)) + " Hz") + "  " + names[((note % 12) + 12) % 12]
+                         + String(note / 12 - 1) + (cents >= 0 ? " +" : " ") + String(cents) + "ct" + "   in " + String(sp.in[i], 1) + "  out "
+                         + String(sp.out[i], 1) + (sp.kickLevel > -90.0f ? "  kick " + String(sp.kick[i], 1) : String()) + " dB";
+        g.setFont(Cua::mono(10.5f));
+        const float tw = GlyphArrangement::getStringWidth(g.getCurrentFont(), t) + 16.0f;
+        const auto box = Rectangle<float>(jlimit(p.getX() + 4, p.getRight() - tw - 4, hoverPos.x + 10), jmax(p.getY() + grH + 4, hoverPos.y - 26), tw, 20);
+        g.setColour(Cua::raised.withAlpha(0.95f));
+        g.fillRect(box);
+        g.setColour(Cua::lineHi);
+        g.drawRect(box, 1.0f);
+        g.setColour(Cua::ink);
+        g.drawText(t, box, Justification::centred);
     }
 }
 
@@ -805,6 +1154,7 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
       listen("listen to kick", p.apvts, TzIds::listen, "Hear the sidechain, to check the routing"),
       mix("mix", p.apvts, TzIds::mix, "Blend of ducked and dry"),
       output("out", p.apvts, TzIds::output, "Output gain") {
+    addAndMakeVisible(finishPicker);
     setLookAndFeel(&lnf);
     for (auto* c : std::initializer_list<Component*> { &depth, &threshold, &range, &precision, &attack, &hold, &release, &trigger, &curve, &length, &split, &splitFreq, &scope,
                                                        &bypass, &delta, &listen, &mix, &output })
@@ -821,18 +1171,20 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
     addAndMakeVisible(lookaheadLabel);
 
     // view length (a UI setting, saved with the plug-in state)
-    view.addItemList({ "curve", "1 bar", "2 bars", "meter" }, 1);
+    view.addItemList({ "curve", "1 bar", "2 bars", "meter", "spectrum" }, 1);
     view.setTooltip("curve: the curve you can drag over the kick and bass. 1 bar / 2 bars: a timeline locked to the beat. "
-                    "meter: levels, the threshold and the cut over the last 3 seconds");
-    const int saved = jlimit(0, 3, (int) p.apvts.state.getProperty(kViewProp, 0));
+                    "meter: levels, the threshold and the cut over the last 3 seconds. "
+                    "spectrum: the bass in and out and the kick by frequency, with the cut and a spectrogram");
+    const int saved = jlimit(0, 4, (int) p.apvts.state.getProperty(kViewProp, 0));
     view.setSelectedItemIndex(saved, dontSendNotification);
     auto applyView = [this](int i) {
-        scope.setView(i == 0 ? TranzitScope::View::Curve : i == 3 ? TranzitScope::View::Meter : TranzitScope::View::Timeline);
+        scope.setView(i == 0 ? TranzitScope::View::Curve : i == 3 ? TranzitScope::View::Meter : i == 4 ? TranzitScope::View::Spectrum
+                                                                                          : TranzitScope::View::Timeline);
         scope.setBeats(i == 2 ? 8.0 : 4.0);
     };
     applyView(saved);
     view.onChange = [this, applyView] {
-        const int i = jlimit(0, 3, view.getSelectedItemIndex());
+        const int i = jlimit(0, 4, view.getSelectedItemIndex());
         proc.apvts.state.setProperty(kViewProp, i, nullptr);
         applyView(i);
     };
@@ -861,31 +1213,15 @@ void TranzitPanel::timerCallback() {
 }
 
 void TranzitPanel::paint(Graphics& g) {
-    g.fillAll(Cua::bg);
-    // sidebar
-    g.setColour(Cua::side);
-    g.fillRect(0, 0, 250, getHeight());
-    g.setColour(Cua::line);
-    g.drawVerticalLine(250, 0.0f, (float) getHeight());
-
-    // logo and name
-    static const Path logo = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
-    const float lh = 38.0f, lw = lh * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
-    const auto lr = Rectangle<float>(22, 22, lw, lh);
-    g.setColour(Cua::ink);
-    g.fillPath(logo, logo.getTransformToScaleToFit(lr, true));
-    g.setFont(ChainedUpLookAndFeel::font(23.0f, true).withExtraKerningFactor(0.06f));
-    g.drawText("TRANZIT", Rectangle<float>(lr.getRight() + 12, 20, 160, 26), Justification::centredLeft);
-    g.setFont(ChainedUpLookAndFeel::font(12.0f));
-    g.setColour(Cua::dim);
-    g.drawText("kick / bass spectral ducker", Rectangle<float>(lr.getRight() + 12, 44, 170, 16), Justification::centredLeft);
+    Cua::paintChassis(g, getLocalBounds(), 250);
+    Cua::paintBrand(g, "TRANZIT", "kick / bass spectral ducker", 20.0f, 250);
 
     // sidechain status pill
     const bool connected = proc.sidechainConnected(), active = connected && proc.engine().sidechainActive();
     const bool syncMode = proc.apvts.getRawParameterValue(TzIds::trigger)->load() > 0.5f;
     const auto pill = Rectangle<float>(268, 16, 168, 28);
     g.setColour(Cua::well);
-    g.fillRoundedRectangle(pill, 14.0f);
+    g.fillRoundedRectangle(pill, Cua::kR);
     g.setColour(syncMode || active ? Cua::ok : connected ? Cua::faint : Cua::warn);
     g.fillEllipse(Rectangle<float>(0, 0, 8, 8).withCentre({ pill.getX() + 16, pill.getCentreY() }));
     g.setColour(Cua::ink);
@@ -895,10 +1231,11 @@ void TranzitPanel::paint(Graphics& g) {
 
     // waveform card
     g.setColour(Cua::line);
-    g.drawRoundedRectangle(scope.getBounds().toFloat().expanded(1.0f), 12.0f, 1.0f);
+    g.drawRoundedRectangle(scope.getBounds().toFloat().expanded(1.0f), Cua::kR, 1.0f);
 }
 
 void TranzitPanel::resized() {
+    finishPicker.setBounds(cua::FinishPicker::boundsFor(250));
     // The sidebar keeps its design size; the main column and the view take the spare room.
     const int W = getWidth(), H = getHeight();
     depth.setBounds(55, 76, 140, 166);
@@ -934,7 +1271,7 @@ void TranzitPanel::resized() {
 
 namespace {
 const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
-constexpr int kMinW = 800, kMinH = 512;
+constexpr int kMinW = 800; // the height follows the design proportions
 } // namespace
 
 // Same rules as UMBRA: the window takes any shape; the panel scales uniformly by the tighter
@@ -945,9 +1282,8 @@ TranzitEditor::TranzitEditor(TranzitAudioProcessor& p) : AudioProcessorEditor(p)
     // Read the saved size before setResizeLimits: that call resizes the empty editor, which would overwrite it.
     int w = TranzitPanel::kWidth, h = TranzitPanel::kHeight;
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
-    if (savedW >= kMinW && savedH >= kMinH) { w = savedW; h = savedH; }
-    setResizable(true, true);
-    setResizeLimits(kMinW, kMinH, 5120, 3200);
+    if (savedW >= kMinW && savedH > 0) { w = savedW; h = cua::heightFor(savedW, TranzitPanel::kWidth, TranzitPanel::kHeight); }
+    cua::lockAspect(*this, TranzitPanel::kWidth, TranzitPanel::kHeight, kMinW);
     setSize(w, h);
     constructed = true;
 }
