@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ChainedUpFrameRate.h"
 #include "ChainedUpTheme.h"
 #include "TranzitProcessor.h"
 
@@ -115,7 +116,7 @@ private:
     tranzit::CurveShape shape;
     Grab grab = Grab::None, hover = Grab::None;
     int grabIndex = -1, hoverIndex = -1;
-    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
+    juce::VBlankAttachment vblank { this, cua::capFps([this](double) { tick(); }) };
 };
 
 // The whole UI at its design size; the editor scales it uniformly.

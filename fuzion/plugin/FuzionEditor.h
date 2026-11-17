@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ChainedUpFrameRate.h"
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
 #include "FuzionProcessor.h"
@@ -87,7 +88,7 @@ private:
     double lastRefresh = 0.0;
     juce::String message;
     double messageAt = 0.0;
-    juce::VBlankAttachment vblank { this, [this](double t) { refresh(t); } };
+    juce::VBlankAttachment vblank { this, cua::capFps([this](double t) { refresh(t); }) };
 };
 
 // The display: the sub (pink) and the top (purple) as waveforms, newest on the right, with the
@@ -112,7 +113,7 @@ private:
     float scale = 0.0f; // eased vertical zoom
     float cohIn = -1.0f, cohOut = -1.0f;
     double lastTick = 0.0;
-    juce::VBlankAttachment vblank { this, [this](double t) { tick(t); } };
+    juce::VBlankAttachment vblank { this, cua::capFps([this](double t) { tick(t); }) };
 };
 
 // The whole UI at its design size; the editor scales it uniformly.

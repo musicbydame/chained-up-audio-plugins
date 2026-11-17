@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ChainedUpFrameRate.h"
 #include "PluginProcessor.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -80,6 +81,6 @@ private:
     juce::Image staticLayer, sweepStrip; // sweepStrip: 1 px tall, stretched
     float staticScale = 0.0f;
     bool staticResOn = false;
-    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
+    juce::VBlankAttachment vblank { this, cua::capFps([this](double) { tick(); }) };
     std::vector<juce::RangedAudioParameter*> gestureParams;
 };
