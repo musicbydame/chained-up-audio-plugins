@@ -377,3 +377,59 @@ TEST(ducker_split_ducks_below_it_and_passes_above) {
     CHECK_MSG(on2k > -0.5, "above the split should pass (%.1f dB)", on2k);
     CHECK_MSG(off60 < -9.0 && off2k < -9.0, "with the split off everything ducks (%.1f, %.1f dB)", off60, off2k);
 }
+
+// Clicks: ducking must change the gain smoothly. A 50 Hz bass ducked smoothly has next to nothing
+// above 2 kHz; gain steps (and a duck that lets go and grabs again when a kick retriggers the curve)
+// spray energy up there. Kicks come every half beat with a one-beat curve, so curves retrigger.
+namespace {
+// Peak level above ~2 kHz (two cascaded 2nd-order Butterworth high-passes), in dB re 1.0.
+double hfPeakDb(const std::vector<float>& v, size_t a, size_t b) {
+    const double w = 2 * M_PI * 2000.0 / kFs, cw = std::cos(w), al = std::sin(w) / (2 * 0.7071);
+    const double b0 = (1 + cw) / 2 / (1 + al), b1 = -(1 + cw) / (1 + al), a1 = -2 * cw / (1 + al), a2 = (1 - al) / (1 + al);
+    double x1[2] {}, x2[2] {}, y1[2] {}, y2[2] {}, m = 0.0;
+    for (size_t i = 0; i < b; ++i) {
+        double x = v[i];
+        for (int s = 0; s < 2; ++s) {
+            const double y = b0 * x + b1 * x1[s] + b0 * x2[s] - a1 * y1[s] - a2 * y2[s];
+            x2[s] = x1[s]; x1[s] = x; y2[s] = y1[s]; y1[s] = y; x = y;
+        }
+        if (i >= a) m = std::max(m, std::fabs(x));
+    }
+    return 20.0 * std::log10(std::max(m, 1e-12));
+}
+std::vector<float> kickTrain(size_t n, double every) {
+    std::vector<float> k(n, 0.0f);
+    double ph = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        const double t = std::fmod((double) i / kFs, every);
+        const double f = 48.0 + 112.0 * std::exp(-t * 40.0);
+        ph += 2 * M_PI * f / kFs;
+        k[i] = (float) (0.9 * std::sin(ph) * std::exp(-t * 9.0));
+    }
+    return k;
+}
+} // namespace
+
+TEST(ducker_ducks_without_clicks) {
+    const size_t n = (size_t) (2.0 * kFs);
+    const auto bass = sine(50.0, 0.5, n);
+    const auto kick = kickTrain(n, 0.25); // a kick every 1/8 at 120 BPM
+    // limit: -60 dB re full scale (54 dB under the bass). The 0.1 ms attack asks for a 24 dB duck
+    // in well under a millisecond, which has some energy up there by nature (it was -26 dB, a
+    // loud click, before the cuts were ramped); it gets its own bar so it can't regress.
+    struct Case { const char* name; Curve c; float attack; double limit; } cases[] = {
+        { "follow, 0.1 ms attack", Curve::Follow, 0.1f, -50.0 }, { "follow, 1 ms attack", Curve::Follow, 1.0f, -60.0 },
+        { "pump retriggered", Curve::Pump, 1.0f, -60.0 }, { "gate retriggered", Curve::Gate, 1.0f, -60.0 } };
+    for (const auto& c : cases) {
+        DuckerParams p;
+        p.curve = c.c;
+        p.attackMs = c.attack;
+        p.depthDb = 24.0f;
+        p.lengthBeats = 1.0f; // a beat long, kicks every half beat: always retriggers mid-curve
+        p.lookaheadMs = 5.0f;
+        const auto y = runWithTransport(p, bass, &kick, 120.0);
+        const double hf = hfPeakDb(y, (size_t) (0.1 * kFs), n);
+        NOTE("%s: peak above 2 kHz %.1f dB (bass at -6 dB)", c.name, hf);
+        CHECK_MSG(hf < c.limit, "%s clicks (%.1f dB above 2 kHz)", c.name, hf);
+    }
+}
