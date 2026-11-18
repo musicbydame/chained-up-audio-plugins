@@ -7,6 +7,8 @@
 //   --height N  window height (with --width; otherwise the default size)
 //   --no-split  duck the whole signal (turn "duck below" off)
 
+#include "ChainedUpLayoutAudit.h"
+#include <cstdlib>
 #include "../plugin/TranzitEditor.h"
 #include "../plugin/TranzitProcessor.h"
 #include "ChainedUpFrameProbe.h"
@@ -108,6 +110,7 @@ int main(int argc, char** argv) {
     auto* tz = dynamic_cast<TranzitEditor*>(ed.get());
     if (width > 0) ed->setSize(width, height > 0 ? height : width * 640 / 1000);
     tz->refresh();
+    if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "TRANZIT");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();
     juce::FileOutputStream os(out);

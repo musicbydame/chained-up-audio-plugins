@@ -1,4 +1,6 @@
 #include "ChainedUpTheme.h"
+#include "ChainedUpBrandImages.h"
+#include "ChainedUpFonts.h"
 #include "../plugin/DameLogo.h"
 #include "ChainedUpMarks.h"
 #include "ChainedUpEqIcons.h"
@@ -164,8 +166,47 @@ void refreshTree(Component& root) {
 
 // ==================================================================================== fonts
 
-Font display(float h) { return Font(FontOptions(kDisplay, h, Font::bold)).withExtraKerningFactor(0.02f); }
-Font mono(float h) { return Font(FontOptions(kMono, h, Font::plain)); }
+// The musicbydame.com faces, loaded once from the embedded font data: Bolden Display for headings,
+// Apfel Grotezk (Regular, Mittel for bold) for text. Their caps match DIN Condensed's, and Apfel is
+// scaled up 6 % to sit at the system font's optical size, so every layout keeps its proportions.
+static Typeface::Ptr brandFace(const unsigned char* data, std::size_t size) {
+    return Typeface::createSystemTypefaceFor(data, size);
+}
+static const Typeface::Ptr& bolden() {
+    static const Typeface::Ptr t = brandFace(cua::fonts::bolden, cua::fonts::boldenSize);
+    return t;
+}
+static const Typeface::Ptr& apfel(bool mittel) {
+    static const Typeface::Ptr r = brandFace(cua::fonts::apfelRegular, cua::fonts::apfelRegularSize);
+    static const Typeface::Ptr m = brandFace(cua::fonts::apfelMittel, cua::fonts::apfelMittelSize);
+    return mittel ? m : r;
+}
+constexpr float kApfelScale = 1.06f;
+
+Font display(float h) {
+    if (auto& t = bolden()) return Font(FontOptions(t).withHeight(h)).withExtraKerningFactor(0.01f);
+    return Font(FontOptions(kDisplay, h, Font::bold)).withExtraKerningFactor(0.02f);
+}
+// Readouts and captions: Apfel with every digit one width (see tools/make-brand-fonts.py), so
+// changing values don't jitter. 1.03x keeps the digits as wide as Menlo's were.
+static const Typeface::Ptr& apfelTab(bool mittel) {
+    static const Typeface::Ptr r = brandFace(cua::fonts::apfelRegularTab, cua::fonts::apfelRegularTabSize);
+    static const Typeface::Ptr m = brandFace(cua::fonts::apfelMittelTab, cua::fonts::apfelMittelTabSize);
+    return mittel ? m : r;
+}
+constexpr float kTabScale = 1.03f;
+Font mono(float h) {
+    if (auto& t = apfelTab(false)) return Font(FontOptions(t).withHeight(h * kTabScale));
+    return Font(FontOptions(kMono, h, Font::plain));
+}
+Font captionFace(float h) {
+    if (auto& t = apfelTab(true)) return Font(FontOptions(t).withHeight(h * kTabScale));
+    return Font(FontOptions(kMono, h, Font::plain));
+}
+bool isMonoFace(const Font& f) {
+    const auto n = f.getTypefaceName();
+    return n == kMono || n.endsWith(" Tab");
+}
 
 // ==================================================================================== painting
 
@@ -211,18 +252,76 @@ void paintChassis(Graphics& g, Rectangle<int> bounds, int sideW) {
     rivet(r.getRight() - 10, r.getBottom() - 10);
 }
 
+Image pluginIcon(const String& name) {
+    using namespace cua::brand;
+    const auto n = name.toUpperCase();
+    if (n == "UMBRA") return ImageCache::getFromMemory(umbra, (int) umbraSize);
+    if (n == "TRANZIT") return ImageCache::getFromMemory(tranzit, (int) tranzitSize);
+    if (n == "ECLIPZE") return ImageCache::getFromMemory(eclipze, (int) eclipzeSize);
+    if (n == "QUAZAR") return ImageCache::getFromMemory(quazar, (int) quazarSize);
+    if (n == "FUZION") return ImageCache::getFromMemory(fuzion, (int) fuzionSize);
+    if (n == "IMPLOZION") return ImageCache::getFromMemory(implozion, (int) implozionSize);
+    return ImageCache::getFromMemory(cuMonogram, (int) cuMonogramSize);
+}
+
 void paintBrand(Graphics& g, const String& name, const String& subtitle, float y, int sideW) {
-    static const Path logo = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
-    const float lh = 36.0f, lw = lh * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
-    const auto lr = Rectangle<float>(22, y + 2, lw, lh);
+    const auto ir = Rectangle<float>(22, y - 1, 44, 44);
+    const auto icon = pluginIcon(name);
+    if (icon.isValid()) {
+        // a soft drop shadow so the tile sits on the plate like the finish marks
+        g.setColour(Colours::black.withAlpha(0.45f));
+        g.fillRoundedRectangle(ir.translated(0, 2).reduced(1), 10.0f);
+        g.setOpacity(1.0f); // drawImage takes the current colour's alpha
+        g.setImageResamplingQuality(Graphics::highResamplingQuality);
+        g.drawImage(icon, ir, RectanglePlacement::centred);
+    }
+    const float tx = ir.getRight() + 12;
     g.setColour(ink);
-    g.fillPath(logo, logo.getTransformToScaleToFit(lr, true));
     g.setFont(display(31.0f));
-    g.drawText(name, Rectangle<float>(lr.getRight() + 12, y - 2, 190, 30), Justification::centredLeft);
+    g.drawText(name, Rectangle<float>(tx, y - 2, 190, 30), Justification::centredLeft);
     g.setFont(ChainedUpLookAndFeel::font(11.5f));
     g.setColour(dim);
-    const float tw = (float) sideW - 34.0f - (lr.getRight() + 12); // leave room for the finish swatches
-    g.drawFittedText(subtitle, Rectangle<float>(lr.getRight() + 12, y + 27, tw, 15).toNearestInt(), Justification::centredLeft, 1, 0.8f);
+    const float tw = (float) sideW - 34.0f - tx; // leave room for the finish menu button
+    g.drawFittedText(subtitle, Rectangle<float>(tx, y + 27, tw, 15).toNearestInt(), Justification::centredLeft, 1, 0.8f);
+}
+
+// DAME x [seal] CHAINED UP AUDIO; the words, then DAME, are dropped as the stretch narrows.
+void paintMakerMark(Graphics& g, Rectangle<float> gap) {
+    static const Image seal = ImageCache::getFromMemory(cua::brand::seal, (int) cua::brand::sealSize);
+    static const Path dame = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
+    if (!seal.isValid()) return;
+    const float sw = jmin(28.0f, gap.getHeight());
+    // The logo's box includes the star above the wordmark; the wordmark (lower 48 % of the box, its
+    // middle at 75.7 %) is what sits on the line with the seal and the words.
+    const float dh = 24.0f, dw = dh * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
+    constexpr float kWordmarkMid = 0.757f;
+    const float xw = 20.0f; // the "x" between DAME and the seal, with its spacing
+    const String words = "CHAINED UP AUDIO";
+    const auto font = mono(10.5f).withExtraKerningFactor(0.18f);
+    const float ww = GlyphArrangement::getStringWidth(font, words) + 2.0f;
+    const float collab = dw + xw + sw, full = collab + 10.0f + ww;
+    const float avail = gap.getWidth() - 8.0f;
+    if (avail < sw) return;
+    const bool withDame = avail >= collab, withWords = avail >= full;
+    auto r = Rectangle<float>(withWords ? full : withDame ? collab : sw, sw).withCentre(gap.getCentre());
+    if (withDame) {
+        const auto col = r.removeFromLeft(dw);
+        const auto dr = Rectangle<float>(col.getX(), col.getCentreY() - kWordmarkMid * dh, dw, dh);
+        g.setColour(ink.withAlpha(0.9f));
+        g.fillPath(dame, dame.getTransformToScaleToFit(dr, true));
+        const auto xr = r.removeFromLeft(xw).withSizeKeepingCentre(7.0f, 7.0f);
+        g.setColour(dim);
+        g.drawLine(Line<float>(xr.getTopLeft(), xr.getBottomRight()), 1.3f);
+        g.drawLine(Line<float>(xr.getBottomLeft(), xr.getTopRight()), 1.3f);
+    }
+    g.setOpacity(1.0f);
+    g.setImageResamplingQuality(Graphics::highResamplingQuality);
+    g.drawImage(seal, r.removeFromLeft(sw), RectanglePlacement::centred);
+    if (withWords) {
+        g.setColour(dim);
+        g.setFont(font);
+        g.drawText(words, r.withTrimmedLeft(10.0f), Justification::centredLeft, false);
+    }
 }
 
 void paintCard(Graphics& g, Rectangle<float> r, bool tick) {
@@ -518,7 +617,7 @@ void FinishPicker::finishChanged() {
 
 namespace {
 constexpr int kPillH = 22;
-bool isCaption(const Label& l) { return l.getFont().getTypefaceName() == kMono && l.getFont().getHeight() < 11.5f; }
+bool isCaption(const Label& l) { return Cua::isMonoFace(l.getFont()) && l.getFont().getHeight() < 11.5f * Cua::kTabScale; }
 } // namespace
 
 ChainedUpLookAndFeel::ChainedUpLookAndFeel() {
@@ -566,8 +665,18 @@ void ChainedUpLookAndFeel::applyColours() {
     setColour(AlertWindow::outlineColourId, Cua::lineHi);
 }
 
-Font ChainedUpLookAndFeel::font(float height, bool bold) { return Font(FontOptions(height, bold ? Font::bold : Font::plain)); }
-Font ChainedUpLookAndFeel::caption() { return Cua::mono(10.0f).withExtraKerningFactor(0.14f); }
+Font ChainedUpLookAndFeel::font(float height, bool bold) {
+    if (auto& t = Cua::apfel(bold)) return Font(FontOptions(t).withHeight(height * Cua::kApfelScale));
+    return Font(FontOptions(height, bold ? Font::bold : Font::plain));
+}
+
+// Anything that asks for the default sans (JUCE's own widgets, alert windows) gets Apfel too.
+Typeface::Ptr ChainedUpLookAndFeel::getTypefaceForFont(const Font& f) {
+    if (f.getTypefaceName() == Font::getDefaultSansSerifFontName())
+        if (auto& t = Cua::apfel(f.isBold())) return t;
+    return LookAndFeel_V4::getTypefaceForFont(f);
+}
+Font ChainedUpLookAndFeel::caption() { return Cua::captionFace(10.0f).withExtraKerningFactor(0.14f); }
 
 // ------------------------------------------------------------------------------------ knobs
 
@@ -582,7 +691,10 @@ Slider::SliderLayout ChainedUpLookAndFeel::getSliderLayout(Slider& s) {
     auto pill = r.removeFromBottom(kPillH);
     r.removeFromBottom(6);
     l.sliderBounds = r;
-    l.textBoxBounds = pill.withSizeKeepingCentre(jmin(pill.getWidth() - 8, 78), kPillH);
+    // the value box follows the dial: a little wider than it, never a slab under a small knob, and
+    // always 7 px clear of its column so neighbouring boxes and section edges get breathing room
+    const int dial = jmin(r.getWidth(), r.getHeight()) / 2 * 2;
+    l.textBoxBounds = pill.withSizeKeepingCentre(jmin(pill.getWidth() - 14, jlimit(56, 70, dial + 6)) / 2 * 2, kPillH);
     return l;
 }
 
@@ -590,6 +702,7 @@ Label* ChainedUpLookAndFeel::createSliderTextBox(Slider& s) {
     auto* l = LookAndFeel_V4::createSliderTextBox(s);
     l->setJustificationType(Justification::centred);
     l->setFont(Cua::mono(12.0f));
+    l->setBorderSize({ 1, 3, 1, 3 }); // values like "-24.0 dB" fit a 60px box
     l->setColour(Label::textColourId, Cua::ink);
     l->setColour(Label::backgroundColourId, Colours::transparentBlack);
     l->setColour(Label::outlineColourId, Colours::transparentBlack);
@@ -602,8 +715,9 @@ Label* ChainedUpLookAndFeel::createSliderTextBox(Slider& s) {
 // The 2027 knob: tick ring, track and glowing value arc, a machined metal body, a dark cap and a
 // bone pointer with an accent tip. Drawn in an 84-unit design box, scaled to the slider.
 void ChainedUpLookAndFeel::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float start, float end, Slider& s) {
-    const float size = (float) jmin(w, h);
-    const auto c = Rectangle<float>((float) x, (float) y, (float) w, (float) h).getCentre();
+    // even size on a whole-pixel centre, so rings, ticks and the cap land on the pixel grid
+    const float size = (float) (jmin(w, h) / 2 * 2);
+    const auto c = Point<float>((float) (x + w / 2), (float) (y + h / 2));
     const float k = size / 84.0f;
     const float angle = start + pos * (end - start);
     const bool enabled = s.isEnabled();
@@ -688,7 +802,7 @@ void ChainedUpLookAndFeel::drawLabel(Graphics& g, Label& l) {
         if (!l.isBeingEdited()) {
             g.setColour(Cua::ink.withMultipliedAlpha(a));
             g.setFont(Cua::mono(12.0f));
-            g.drawFittedText(l.getText(), l.getLocalBounds().reduced(5, 0), Justification::centred, 1, 0.8f);
+            g.drawFittedText(l.getText(), l.getLocalBounds().reduced(3, 0), Justification::centred, 1, 0.8f);
         }
         return;
     }

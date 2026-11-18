@@ -156,6 +156,7 @@ if(UMBRA_BUILD_PLUGIN)
   juce_add_plugin(Umbra
     PRODUCT_NAME "UMBRA"
     COMPANY_NAME "Chained Up Audio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/umbra.png"
     BUNDLE_ID "com.chainedupaudio.umbra"
     PLUGIN_MANUFACTURER_CODE Chup
     PLUGIN_CODE Umbr
@@ -215,6 +216,7 @@ if(UMBRA_BUILD_PLUGIN)
   juce_add_plugin(Tranzit
     PRODUCT_NAME "TRANZIT"
     COMPANY_NAME "Chained Up Audio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/tranzit.png"
     BUNDLE_ID "com.chainedupaudio.tranzit"
     PLUGIN_MANUFACTURER_CODE Chup
     PLUGIN_CODE Tzit
@@ -261,6 +263,7 @@ if(UMBRA_BUILD_PLUGIN)
   juce_add_plugin(Fuzion
     PRODUCT_NAME "FUZION"
     COMPANY_NAME "Chained Up Audio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/fuzion.png"
     BUNDLE_ID "com.chainedupaudio.fuzion"
     PLUGIN_MANUFACTURER_CODE Chup
     PLUGIN_CODE Fzon
@@ -300,6 +303,7 @@ if(UMBRA_BUILD_PLUGIN)
   juce_add_plugin(Eclipze
     PRODUCT_NAME "ECLIPZE"
     COMPANY_NAME "Chained Up Audio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/eclipze.png"
     BUNDLE_ID "com.chainedupaudio.eclipze"
     PLUGIN_MANUFACTURER_CODE Chup
     PLUGIN_CODE Eclz
@@ -340,6 +344,7 @@ if(UMBRA_BUILD_PLUGIN)
   juce_add_plugin(Quazar
     PRODUCT_NAME "QUAZAR"
     COMPANY_NAME "Chained Up Audio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/quazar.png"
     BUNDLE_ID "com.chainedupaudio.quazar"
     PLUGIN_MANUFACTURER_CODE Chup
     PLUGIN_CODE Qzar
@@ -379,6 +384,7 @@ if(UMBRA_BUILD_PLUGIN)
   juce_add_plugin(Implozion
     PRODUCT_NAME "IMPLOZION"
     COMPANY_NAME "Chained Up Audio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/implozion.png"
     BUNDLE_ID "com.chainedupaudio.implozion"
     PLUGIN_MANUFACTURER_CODE Chup
     PLUGIN_CODE Iplz

@@ -5,6 +5,8 @@
 //   --empty          as it opens: sample mode, nothing loaded yet
 //   --fps S          then open the editor live on the fastest display (see ChainedUpFrameProbe.h)
 
+#include "ChainedUpLayoutAudit.h"
+#include <cstdlib>
 #include "../plugin/ImplozionEditor.h"
 #include "../plugin/ImplozionProcessor.h"
 #include "ChainedUpFrameProbe.h"
@@ -136,6 +138,7 @@ int main(int argc, char** argv) {
     auto* iz = dynamic_cast<ImplozionEditor*>(ed.get());
     if (width > 0) ed->setSize(width, height > 0 ? height : width * 640 / 1000);
     iz->refresh();
+    if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "IMPLOZION");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();
     juce::FileOutputStream os(out);

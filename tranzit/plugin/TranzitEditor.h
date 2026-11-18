@@ -118,7 +118,7 @@ private:
     void store(std::vector<Bin>& into, int& last, int bin, const tranzit::ScopeFrame& f);
     void paintTimeline(juce::Graphics&);
     void paintCurve(juce::Graphics&);
-    void paintWaves(juce::Graphics&, const std::vector<Bin>& from, int last, juce::Rectangle<float> lane, float alpha);
+    void paintWaves(juce::Graphics&, const std::vector<Bin>& from, int last, juce::Rectangle<float> lane, float alpha, float msPerBin);
     void paintMeter(juce::Graphics&);
     void paintSpectrum(juce::Graphics&);
     TzSpectrum spectrum;
