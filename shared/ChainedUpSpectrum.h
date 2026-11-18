@@ -4,6 +4,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 
 // Display-only helpers for the spectrum views (UMBRA, QUAZAR, TRANZIT), so every analyzer is
@@ -25,9 +27,56 @@ inline void addSmooth(juce::Path& p, const juce::Point<float>* pts, int n, bool 
     }
 }
 
-// A trace: a wide, faint glow underneath and the crisp line on top.
+// PROTOTYPE "acoustic atmosphere" look (from the brand board): fine square grid, neon traces with
+// a layered bloom and a hot core, and fills pulled right back so the lines carry the picture.
+// On by default; CUA_SPECTRUM=classic shows the previous look for comparison.
+inline bool atmosphere() {
+    static const bool on = [] {
+        const char* v = std::getenv("CUA_SPECTRUM");
+        return v == nullptr || std::strcmp(v, "classic") != 0;
+    }();
+    return on;
+}
+
+// Neon line: three widening bloom passes, the line, then a pale hot core.
+inline void neon(juce::Graphics& g, const juce::Path& line, juce::Colour c, float width) {
+    using juce::PathStrokeType;
+    const float a = c.getFloatAlpha();
+    const struct { float w, alpha; } bloom[] = { { 9.0f, 0.045f }, { 5.0f, 0.09f }, { 2.6f, 0.2f } };
+    for (const auto& b : bloom) {
+        g.setColour(c.withAlpha(a * b.alpha));
+        g.strokePath(line, PathStrokeType(width * b.w, PathStrokeType::curved, PathStrokeType::rounded));
+    }
+    g.setColour(c);
+    g.strokePath(line, PathStrokeType(width, PathStrokeType::curved, PathStrokeType::rounded));
+    g.setColour(c.interpolatedWith(juce::Colours::white, 0.55f).withAlpha(a * 0.75f));
+    g.strokePath(line, PathStrokeType(juce::jmax(0.6f, width * 0.42f), PathStrokeType::curved, PathStrokeType::rounded));
+}
+
+// Fine square grid over a plot (atmosphere look only), every fourth line a touch brighter.
+inline void atmosGrid(juce::Graphics& g, juce::Rectangle<float> r) {
+    if (!atmosphere()) return;
+    const float cell = juce::jlimit(14.0f, 28.0f, r.getHeight() / 10.0f);
+    juce::RectangleList<float> minor, major;
+    int k = 0;
+    for (float x = r.getX() + cell; x < r.getRight() - 0.5f; x += cell, ++k)
+        (k % 4 == 3 ? major : minor).addWithoutMerging({ x, r.getY(), 1.0f, r.getHeight() });
+    k = 0;
+    for (float y = r.getBottom() - cell; y > r.getY() + 0.5f; y -= cell, ++k)
+        (k % 4 == 3 ? major : minor).addWithoutMerging({ r.getX(), y, r.getWidth(), 1.0f });
+    g.setColour(Cua::ink.withAlpha(0.035f));
+    g.fillRectList(minor);
+    g.setColour(Cua::ink.withAlpha(0.07f));
+    g.fillRectList(major);
+}
+
+// How much of a fill's colour to keep: the atmosphere look keeps about a third.
+inline float fillAlpha(float a) { return atmosphere() ? a * 0.35f : a; }
+
+// A trace: a wide, faint glow underneath and the crisp line on top (neon in the atmosphere look).
 inline void trace(juce::Graphics& g, const juce::Path& line, juce::Colour c, float width, float glow = 0.14f) {
     using juce::PathStrokeType;
+    if (atmosphere()) { neon(g, line, c, width); return; }
     g.setColour(c.withMultipliedAlpha(glow));
     g.strokePath(line, PathStrokeType(width * 3.2f, PathStrokeType::curved, PathStrokeType::rounded));
     g.setColour(c);
@@ -37,6 +86,7 @@ inline void trace(juce::Graphics& g, const juce::Path& line, juce::Colour c, flo
 // Darkens a filled area towards its base, so a fill fades down from its curve instead of sitting
 // flat. Draw it right after the fill, with the same path.
 inline void fadeDown(juce::Graphics& g, const juce::Path& area, float top, float bottom, float amount = 0.55f) {
+    if (atmosphere()) amount = juce::jmax(amount, 0.8f);
     g.setGradientFill(juce::ColourGradient(Cua::well.withAlpha(0.0f), 0.0f, top, Cua::well.withAlpha(amount), 0.0f, bottom, false));
     g.fillPath(area);
 }

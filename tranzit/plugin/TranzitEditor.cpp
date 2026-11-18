@@ -1,7 +1,6 @@
 #include "TranzitEditor.h"
 #include "ChainedUpSpectrum.h"
 #include "ChainedUpWindow.h"
-#include "DameLogo.h"
 
 using namespace juce;
 using tranzit::Ducker;
@@ -240,7 +239,6 @@ void TranzitScope::paintTimeline(Graphics& g) {
     const float gap = 10.0f;
     const auto cutLane = p.withHeight(p.getHeight() * 0.2f);
     const auto lane = Rectangle<float>(p.getX(), cutLane.getBottom() + gap, p.getWidth(), p.getBottom() - cutLane.getBottom() - gap);
-    const float binW = p.getWidth() / (float) kBins;
     auto xOf = [&](int i) { return p.getX() + p.getWidth() * ((float) i + 0.5f) / (float) kBins; };
 
     // ---- beat grid: a line per beat, faint 16ths, numbers underneath
@@ -273,33 +271,9 @@ void TranzitScope::paintTimeline(Graphics& g) {
             if (i > start) fn(start, i);
         }
     };
-    const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
-    auto yv = [&](float v, float scale) { return mid - half * jlimit(-1.0f, 1.0f, v * scale); };
-    // each bin's min..max joined into one filled shape
-    auto wave = [&](int a, int b, float scale, auto lo, auto hi) {
-        Path path;
-        path.startNewSubPath(xOf(a), yv(hi(bins[(size_t) a]), scale));
-        for (int i = a + 1; i < b; ++i) path.lineTo(xOf(i), yv(hi(bins[(size_t) i]), scale));
-        for (int i = b - 1; i >= a; --i) path.lineTo(xOf(i), yv(lo(bins[(size_t) i]), scale) + 0.6f);
-        path.closeSubPath();
-        return path;
-    };
-
+    // kick and bass: the same painter as the curve view
+    paintWaves(g, bins, lastBin, lane, 1.0f, (float) (beats * 60000.0 / jmax(20.0f, bpm)) / (float) kBins);
     forRuns([&](int a, int b) {
-        // bass before ducking: a pale pink ghost, so the dip under each kick shows as the gap
-        g.setColour(kBassIn);
-        g.fillPath(wave(a, b, bassScale, [](const Bin& x) { return x.inMin; }, [](const Bin& x) { return x.inMax; }));
-        // bass after ducking, coloured by pitch, column by column
-        for (int i = a; i < b; ++i) {
-            const auto& x = bins[(size_t) i];
-            const float y0 = yv(x.outMax, bassScale), y1 = yv(x.outMin, bassScale) + 0.6f;
-            g.setColour(bassColour(x.hz));
-            g.fillRect(Rectangle<float>(xOf(i) - binW * 0.5f, y0, binW + 0.6f, y1 - y0));
-        }
-        // the kick on top, see-through so the bass under it stays visible
-        g.setColour(Cua::purple.withAlpha(0.5f));
-        g.fillPath(wave(a, b, kickScale, [](const Bin& x) { return x.kickMin; }, [](const Bin& x) { return x.kickMax; }));
-
         // cut, hanging from the top of its lane
         Path cut, line;
         cut.startNewSubPath(xOf(a), cutLane.getY());
@@ -312,8 +286,11 @@ void TranzitScope::paintTimeline(Graphics& g) {
         cut.closeSubPath();
         g.setColour(Cua::shade.withAlpha(0.18f));
         g.fillPath(cut);
-        g.setColour(Cua::shade);
-        g.strokePath(line, PathStrokeType(2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        if (cua::spec::atmosphere()) cua::spec::neon(g, line, Cua::shade, 1.8f);
+        else {
+            g.setColour(Cua::shade);
+            g.strokePath(line, PathStrokeType(2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
     });
 
     // ---- write head
@@ -468,7 +445,7 @@ void TranzitScope::mouseDoubleClick(const MouseEvent& e) {
     prm->endChangeGesture();
 }
 
-void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int last, Rectangle<float> lane, float alpha) {
+void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int last, Rectangle<float> lane, float alpha, float msPerBin) {
     const auto p = plot();
     const float binW = p.getWidth() / (float) kBins;
     auto xOf = [&](int i) { return p.getX() + p.getWidth() * ((float) i + 0.5f) / (float) kBins; };
@@ -482,6 +459,51 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
         path.closeSubPath();
         return path;
     };
+    // Atmosphere look: the raw cycles sit back as a faint texture and a smoothed, glowing envelope
+    // carries each signal, as the spectrum traces do in the other plug-ins.
+    const bool atmos = cua::spec::atmosphere();
+    const float raw = atmos ? 0.3f : 1.0f;
+    // envelope: the loudest point within a half cycle of the lowest bass (~15 ms each side, 33 Hz),
+    // sampled every 2 px and eased, so it follows the level rather than each cycle
+    const int reach = jlimit(1, 96, roundToInt(15.0f / jmax(0.01f, msPerBin)));
+    const int step = jmax(1, roundToInt(2.0f / jmax(1e-3f, binW)));
+    std::vector<float> env;
+    std::vector<int> at;
+    auto envelope = [&](int a, int b, float scale, Path& outline, Path* band, auto lo, auto hi) {
+        env.clear(); at.clear();
+        for (int i = a; i < b; i += step) {
+            float m = 0.0f;
+            for (int k = jmax(a, i - reach), e = jmin(b - 1, i + reach); k <= e; ++k)
+                m = jmax(m, -lo(from[(size_t) k]), hi(from[(size_t) k]));
+            env.push_back(jmin(1.0f, m * scale));
+            at.push_back(i);
+        }
+        if (at.empty() || at.back() != b - 1) { env.push_back(env.empty() ? 0.0f : env.back()); at.push_back(b - 1); }
+        for (int pass = 0; pass < 3; ++pass) // [1 2 1] three times
+            for (size_t k = 1; k + 1 < env.size(); ++k) env[k] = 0.25f * env[k - 1] + 0.5f * env[k] + 0.25f * env[k + 1];
+        // top and bottom edges as separate runs, broken where the signal is silent so quiet
+        // stretches don't leave a glowing line along the centre
+        for (int side : { 1, -1 }) {
+            bool on = false;
+            for (size_t k = 0; k < env.size(); ++k) {
+                const bool loud = env[k] > 0.015f;
+                const float x = xOf(at[k]), y = mid - half * env[k] * (float) side;
+                if (loud && !on) { outline.startNewSubPath(x, y); on = true; }
+                else if (loud) outline.lineTo(x, y);
+                else on = false;
+            }
+        }
+        if (band != nullptr && !env.empty()) {
+            band->startNewSubPath(xOf(at[0]), mid - half * env[0]);
+            for (size_t k = 1; k < env.size(); ++k) band->lineTo(xOf(at[k]), mid - half * env[k]);
+            for (size_t k = env.size(); k-- > 0;) band->lineTo(xOf(at[k]), mid + half * env[k]);
+            band->closeSubPath();
+        }
+    };
+    auto inLo = [](const Bin& x) { return x.inMin; };   auto inHi = [](const Bin& x) { return x.inMax; };
+    auto outLo = [](const Bin& x) { return x.outMin; }; auto outHi = [](const Bin& x) { return x.outMax; };
+    auto kLo = [](const Bin& x) { return x.kickMin; };  auto kHi = [](const Bin& x) { return x.kickMax; };
+    Path inEdge, outEdge, outBand;
     int i = 0;
     while (i < kBins) {
         while (i < kBins && !from[(size_t) i].set) ++i;
@@ -489,8 +511,10 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
         while (i < kBins && from[(size_t) i].set && !(i > a && i - 1 == last)) ++i;
         if (i <= a) continue;
         const int b = i;
-        g.setColour(kBassIn.withMultipliedAlpha(alpha));
-        g.fillPath(wave(a, b, bassScale, [](const Bin& x) { return x.inMin; }, [](const Bin& x) { return x.inMax; }));
+        if (!atmos) {
+            g.setColour(kBassIn.withMultipliedAlpha(alpha));
+            g.fillPath(wave(a, b, bassScale, inLo, inHi));
+        }
         // the bass, shaded by pitch: bars grouped into kShades colours, one fill per colour
         // (a colour change and a fill per bar was most of the frame's cost)
         for (auto& l : shadeLists) l.clear(); // keeps its storage
@@ -501,11 +525,34 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
         }
         for (int c = 0; c <= kShades; ++c)
             if (!shadeLists[(size_t) c].isEmpty()) {
-                g.setColour(shadeColour(c).withMultipliedAlpha(alpha));
+                g.setColour(shadeColour(c).withMultipliedAlpha(alpha * raw));
                 g.fillRectList(shadeLists[(size_t) c]);
             }
+        // the kick keeps its real waveform (every cycle visible); the atmosphere look adds a neon
+        // halo around that shape and a bright rim, rather than replacing it with an envelope
+        const Path kick = wave(a, b, kickScale, kLo, kHi);
+        if (atmos) {
+            for (const auto& gl : { std::pair<float, float> { 7.0f, 0.06f }, { 3.5f, 0.12f } }) {
+                g.setColour(Cua::purple.withAlpha(gl.second * alpha));
+                g.strokePath(kick, PathStrokeType(gl.first, PathStrokeType::curved, PathStrokeType::rounded));
+            }
+        }
         g.setColour(Cua::purple.withAlpha(0.5f * alpha));
-        g.fillPath(wave(a, b, kickScale, [](const Bin& x) { return x.kickMin; }, [](const Bin& x) { return x.kickMax; }));
+        g.fillPath(kick);
+        if (atmos) {
+            g.setColour(Cua::purple.interpolatedWith(Colours::white, 0.35f).withAlpha(0.55f * alpha));
+            g.strokePath(kick, PathStrokeType(0.8f, PathStrokeType::curved, PathStrokeType::rounded));
+            envelope(a, b, bassScale, inEdge, nullptr, inLo, inHi);
+            envelope(a, b, bassScale, outEdge, &outBand, outLo, outHi);
+        }
+    }
+    if (atmos) {
+        // bass before ducking: a thin pale outline, so each dip under a kick reads as the gap
+        g.setColour(kBassIn.withMultipliedAlpha(0.75f * alpha));
+        g.strokePath(inEdge, PathStrokeType(1.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour(Cua::alt.withAlpha(cua::spec::fillAlpha(0.22f) * alpha));
+        g.fillPath(outBand);
+        cua::spec::neon(g, outEdge, Cua::alt.withAlpha(0.9f * alpha), 1.3f);
     }
 }
 
@@ -527,7 +574,7 @@ void TranzitScope::paintCurve(Graphics& g) {
     }
 
     // ---- the kick and bass of the last few triggers, behind the curve
-    paintWaves(g, fold, lastFold, p.reduced(0, 10), 0.75f);
+    paintWaves(g, fold, lastFold, p.reduced(0, 10), 0.75f, (float) lenMs / (float) kBins);
 
     // ---- the curve: the shaded area is how much is taken out at each moment
     Path line, area;
@@ -555,7 +602,8 @@ void TranzitScope::paintCurve(Graphics& g) {
     g.fillPath(area);
     g.setColour(Cua::shade);
     if (canEdit) {
-        g.strokePath(line, PathStrokeType(2.8f, PathStrokeType::curved, PathStrokeType::rounded));
+        if (cua::spec::atmosphere()) cua::spec::neon(g, line, Cua::shade, 2.4f);
+        else g.strokePath(line, PathStrokeType(2.8f, PathStrokeType::curved, PathStrokeType::rounded));
     } else {
         Path dashed;
         const float dash[] = { 7.0f, 5.0f };
@@ -672,6 +720,8 @@ void TranzitScope::paintMeter(Graphics& g) {
     g.setColour(Cua::dim);
     g.drawText("3 s", Rectangle<float>(p.getX() + 4, p.getBottom() + 6, 40, 14), Justification::centredLeft);
     g.drawText("now", Rectangle<float>(p.getRight() - 44, p.getBottom() + 6, 40, 14), Justification::centredRight);
+    cua::spec::atmosGrid(g, p);
+    const bool atmos = cua::spec::atmosphere();
 
     // ---- threshold and range (Audio mode): ducking starts in the shaded range, full at the line
     if (audio) {
@@ -683,7 +733,7 @@ void TranzitScope::paintMeter(Graphics& g) {
     // ---- history: bass in and out as filled levels, kick (after the sidechain filter) as a line,
     //      the cut hanging from the top
     auto xOf = [&](int k) { return p.getX() + p.getWidth() * ((float) k + 0.5f) / (float) kHist; };
-    Path inArea, outArea, kickLine, cutLine, cutArea;
+    Path inArea, outArea, inLine, outLine, kickLine, cutLine, cutArea;
     bool started = false, kickStarted = false;
     int firstK = -1, lastK = -1;
     for (int k = 0; k < kHist; ++k) {
@@ -694,11 +744,14 @@ void TranzitScope::paintMeter(Graphics& g) {
             inArea.startNewSubPath(x, p.getBottom()); outArea.startNewSubPath(x, p.getBottom());
             cutArea.startNewSubPath(x, p.getY());
             cutLine.startNewSubPath(x, yCut(h.cut));
+            inLine.startNewSubPath(x, yOfDb(h.in)); outLine.startNewSubPath(x, yOfDb(h.out));
             started = true;
             firstK = k;
         }
         inArea.lineTo(x, yOfDb(h.in));
         outArea.lineTo(x, yOfDb(h.out));
+        inLine.lineTo(x, yOfDb(h.in));
+        outLine.lineTo(x, yOfDb(h.out));
         cutArea.lineTo(x, yCut(h.cut));
         cutLine.lineTo(x, yCut(h.cut));
         if (h.kick > -100.0f) {
@@ -711,18 +764,33 @@ void TranzitScope::paintMeter(Graphics& g) {
         inArea.lineTo(xOf(lastK), p.getBottom()); inArea.closeSubPath();
         outArea.lineTo(xOf(lastK), p.getBottom()); outArea.closeSubPath();
         cutArea.lineTo(xOf(lastK), p.getY()); cutArea.closeSubPath();
-        g.setColour(kBassIn);
-        g.fillPath(inArea);
-        g.setColour(Cua::alt.withAlpha(0.85f));
-        g.fillPath(outArea);
-        if (audio) {
-            g.setColour(Cua::purple);
-            g.strokePath(kickLine, PathStrokeType(1.6f));
+        if (atmos) {
+            // same treatment as the other views: faint fills fading down, neon edges on top
+            g.setColour(kBassIn.withAlpha(0.35f));
+            g.fillPath(inArea);
+            g.setGradientFill(ColourGradient(Cua::alt.withAlpha(cua::spec::fillAlpha(0.6f)), 0, p.getY(), Cua::alt.withAlpha(0.02f), 0, p.getBottom(), false));
+            g.fillPath(outArea);
+            cua::spec::fadeDown(g, outArea, p.getY() + p.getHeight() * 0.3f, p.getBottom());
+            g.setColour(Cua::shade.withAlpha(0.08f));
+            g.fillPath(cutArea);
+            cua::spec::neon(g, inLine, Cua::dim.withAlpha(0.55f), 1.0f);
+            cua::spec::neon(g, outLine, Cua::alt.withAlpha(0.9f), 1.3f);
+            if (audio) cua::spec::neon(g, kickLine, Cua::purple.withAlpha(0.95f), 1.3f);
+            cua::spec::neon(g, cutLine, Cua::shade, 1.6f);
+        } else {
+            g.setColour(kBassIn);
+            g.fillPath(inArea);
+            g.setColour(Cua::alt.withAlpha(0.85f));
+            g.fillPath(outArea);
+            if (audio) {
+                g.setColour(Cua::purple);
+                g.strokePath(kickLine, PathStrokeType(1.6f));
+            }
+            g.setColour(Cua::shade.withAlpha(0.16f));
+            g.fillPath(cutArea);
+            g.setColour(Cua::shade);
+            g.strokePath(cutLine, PathStrokeType(2.0f));
         }
-        g.setColour(Cua::shade.withAlpha(0.16f));
-        g.fillPath(cutArea);
-        g.setColour(Cua::shade);
-        g.strokePath(cutLine, PathStrokeType(2.0f));
     }
     ignoreUnused(firstK);
 
@@ -735,7 +803,7 @@ void TranzitScope::paintMeter(Graphics& g) {
         const float dash[] = { 6.0f, 4.0f };
         const bool hot = hover == Grab::Threshold || grab == Grab::Threshold;
         PathStrokeType(hot ? 2.2f : 1.4f).createDashedStroke(dashed, base, dash, 2);
-        g.setColour(Cua::purpleLo);
+        g.setColour(atmos ? Cua::purpleHi : Cua::purpleLo);
         g.fillPath(dashed);
         g.setFont(ChainedUpLookAndFeel::font(11.5f, true));
         g.drawText("threshold " + String(thr, 1) + " dB  (drag)", Rectangle<float>(p.getX() + 6, y - 18, 220, 14), Justification::centredLeft);
@@ -744,7 +812,7 @@ void TranzitScope::paintMeter(Graphics& g) {
     // ---- meters: in, kick, out, cut
     {
         struct M { const char* name; const Meter* m; Colour c; bool cut; } ms[] = {
-            { "in", &mIn, kBassIn.darker(0.2f), false }, { "kick", &mKick, Cua::purple, false },
+            { "in", &mIn, atmos ? Cua::dim : kBassIn.darker(0.2f), false }, { "kick", &mKick, Cua::purple, false },
             { "out", &mOut, Cua::alt, false }, { "cut", &mCut, Cua::shade, true } };
         const float x0 = p.getRight() + 44.0f, w = 22.0f, gap = 10.0f;
         for (int i = 0; i < 4; ++i) {
@@ -753,16 +821,33 @@ void TranzitScope::paintMeter(Graphics& g) {
             const auto bar = Rectangle<float>(x0 + (float) i * (w + gap), p.getY(), w, p.getHeight());
             g.setColour(Cua::well);
             g.fillRoundedRectangle(bar, Cua::kR);
-            g.setColour(it.c);
+            // level: a glowing gradient bar (faint at its base); peak: a bright tick with a soft halo
+            Rectangle<float> lvl;
+            float py;
             if (it.cut) {
-                const float h = bar.getHeight() * jlimit(0.0f, 1.0f, it.m->level / 24.0f);
-                g.fillRoundedRectangle(bar.withHeight(jmax(0.0f, h)), Cua::kR);
-                const float py = bar.getY() + bar.getHeight() * jlimit(0.0f, 1.0f, it.m->peak / 24.0f);
-                g.fillRect(Rectangle<float>(bar.getX(), py - 1.0f, w, 2.0f));
+                lvl = bar.withHeight(jmax(0.0f, bar.getHeight() * jlimit(0.0f, 1.0f, it.m->level / 24.0f)));
+                py = bar.getY() + bar.getHeight() * jlimit(0.0f, 1.0f, it.m->peak / 24.0f);
             } else {
                 const float top = yOfDb(it.m->level);
-                if (top < bar.getBottom()) g.fillRoundedRectangle(bar.withTop(top), Cua::kR);
-                g.fillRect(Rectangle<float>(bar.getX(), yOfDb(it.m->peak) - 1.0f, w, 2.0f));
+                lvl = top < bar.getBottom() ? bar.withTop(top) : Rectangle<float>();
+                py = yOfDb(it.m->peak);
+            }
+            if (atmos) {
+                if (!lvl.isEmpty()) {
+                    const float lead = it.cut ? lvl.getBottom() : lvl.getY(), tail = it.cut ? lvl.getY() : lvl.getBottom();
+                    g.setGradientFill(ColourGradient(it.c.withAlpha(0.75f), 0, lead, it.c.withAlpha(0.12f), 0, tail, false));
+                    g.fillRoundedRectangle(lvl, Cua::kR);
+                    g.setColour(it.c.withAlpha(0.18f));
+                    g.fillRoundedRectangle(Rectangle<float>(bar.getX() - 3, lead - 4, w + 6, 8), 4.0f);
+                }
+                g.setColour(it.c.withAlpha(0.3f));
+                g.fillRoundedRectangle(Rectangle<float>(bar.getX() - 2, py - 3, w + 4, 6), 3.0f);
+                g.setColour(it.c.interpolatedWith(Colours::white, 0.45f));
+                g.fillRect(Rectangle<float>(bar.getX(), py - 1.0f, w, 2.0f));
+            } else {
+                g.setColour(it.c);
+                if (!lvl.isEmpty()) g.fillRoundedRectangle(lvl, Cua::kR);
+                g.fillRect(Rectangle<float>(bar.getX(), py - 1.0f, w, 2.0f));
             }
             g.setColour(Cua::dim);
             g.setFont(ChainedUpLookAndFeel::font(11.0f));
@@ -784,7 +869,7 @@ void TranzitScope::paintMeter(Graphics& g) {
             g.drawText(name, Rectangle<float>(x + 19, p.getY() - 26, wText, 18), Justification::centredLeft);
             x += wText + 26.0f;
         };
-        item("bass in", kBassIn.darker(0.15f), 46);
+        item("bass in", atmos ? Cua::dim : kBassIn.darker(0.15f), 46);
         item("bass out", Cua::alt, 54);
         if (audio) item("kick (what the threshold sees)", Cua::purple, 176);
         item("cut", Cua::shade, 24);
@@ -936,41 +1021,29 @@ void TranzitScope::paintSpectrum(Graphics& g) {
     auto yGr = [&](float c) { return p.getY() + jlimit(0.0f, kGrMax, c) / kGrMax * grH; };
     auto xPt = [&](int i) { return p.getX() + (float) i / (float) (TzSpectrum::kPoints - 1) * p.getWidth(); };
 
-    // ---- well, spectrogram behind everything
-    g.setGradientFill(ColourGradient(Cua::well.interpolatedWith(Cua::raised, 0.3f), 0, p.getY(), Cua::well, 0, p.getBottom(), false));
+    // ---- well, spectrogram behind everything (a faint texture in the atmosphere look)
+    const bool atmos = cua::spec::atmosphere();
+    if (atmos) g.setColour(Cua::well);
+    else g.setGradientFill(ColourGradient(Cua::well.interpolatedWith(Cua::raised, 0.3f), 0, p.getY(), Cua::well, 0, p.getBottom(), false));
     g.fillRect(p);
     g.saveState();
     g.reduceClipRegion(p.toNearestInt());
     g.setImageResamplingQuality(Graphics::highResamplingQuality);
-    g.setOpacity(0.5f);
+    g.setOpacity(atmos ? 0.12f : 0.5f);
     g.drawImage(spectrum.spectrogram(), p);
     g.setOpacity(1.0f);
 
-    // ---- grid: minor lines per decade step, labelled majors, dB lines
-    for (float d : { 10.0f, 100.0f, 1000.0f, 10000.0f })
-        for (int m = 2; m < 10; ++m) {
-            const float f = d * (float) m;
-            if (f < TzSpectrum::kMinHz || f > TzSpectrum::kMaxHz) continue;
-            g.setColour(Cua::ink.withAlpha(0.035f));
-            g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
-        }
+    // ---- grid: labelled frequencies and dB lines, then the shared fine ticks and square grid
     for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f }) {
-        g.setColour(Cua::ink.withAlpha(0.075f));
-        g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
+        g.setColour(f == 100.0f || f == 1000.0f || f == 10000.0f ? Cua::gridMaj : Cua::grid);
+        g.fillRect(Rectangle<float>(std::round(xOf(f)), p.getY(), 1.0f, p.getHeight()));
     }
     for (float db : { -12.0f, -24.0f, -36.0f, -48.0f, -60.0f, -72.0f, -84.0f }) {
-        g.setColour(Cua::ink.withAlpha(0.05f));
-        g.fillRect(Rectangle<float>(p.getX(), yOf(db), p.getWidth(), 1.0f));
+        g.setColour(Cua::grid);
+        g.fillRect(Rectangle<float>(p.getX(), std::round(yOf(db)), p.getWidth(), 1.0f));
     }
-    cua::spec::freqTicks(g, xOf, p.getBottom());
-    // band zones along the bottom
-    g.setFont(Cua::mono(9.0f).withExtraKerningFactor(0.1f));
-    struct Zone { float lo, hi; const char* name; } zones[] = { { 20, 60, "SUB" }, { 60, 250, "BASS" }, { 250, 500, "LO-MID" },
-                                                              { 500, 2000, "MID" }, { 2000, 6000, "PRES" }, { 6000, 20000, "AIR" } };
-    for (const auto& z : zones) {
-        g.setColour(Cua::faint.withAlpha(0.8f));
-        g.drawText(z.name, Rectangle<float>(xOf(z.lo), p.getBottom() - 16, xOf(z.hi) - xOf(z.lo), 12), Justification::centred);
-    }
+    cua::spec::freqTicks(g, xOf, p.getBottom(), TzSpectrum::kMinHz, TzSpectrum::kMaxHz);
+    cua::spec::atmosGrid(g, p);
 
     // ---- the duck-below split: what TRANZIT may cut lies to its left
     const bool splitOn = proc.apvts.getRawParameterValue(TzIds::split)->load() > 0.5f;
@@ -980,16 +1053,18 @@ void TranzitScope::paintSpectrum(Graphics& g) {
     g.fillRect(p.withRight(sx));
 
     if (sp.ready()) {
-        Path inLine, inFill, outLine, outFill, kickLine, peakLine, cutFill, cutLine, removed;
-        for (int i = 0; i < TzSpectrum::kPoints; ++i) {
-            const float x = xPt(i);
-            auto add = [&](Path& path, float y) { if (i == 0) path.startNewSubPath(x, y); else path.lineTo(x, y); };
-            add(inLine, yOf(sp.in[i]));
-            add(outLine, yOf(sp.out[i]));
-            add(kickLine, yOf(sp.kick[i]));
-            add(peakLine, yOf(sp.peak[i]));
-            add(cutLine, yGr(sp.cut[i]));
-        }
+        Path inLine, inFill, outLine, outFill, kickLine, kickFill, peakLine, cutFill, cutLine, removed;
+        // smooth curves through every analysis point, as the other analyzers draw them
+        auto smooth = [&](Path& path, auto yAt) {
+            Point<float> pts[TzSpectrum::kPoints];
+            for (int i = 0; i < TzSpectrum::kPoints; ++i) pts[i] = { xPt(i), yAt(i) };
+            cua::spec::addSmooth(path, pts, TzSpectrum::kPoints);
+        };
+        smooth(inLine, [&](int i) { return yOf(sp.in[i]); });
+        smooth(outLine, [&](int i) { return yOf(sp.out[i]); });
+        smooth(kickLine, [&](int i) { return yOf(sp.kick[i]); });
+        smooth(peakLine, [&](int i) { return yOf(sp.peak[i]); });
+        smooth(cutLine, [&](int i) { return yGr(sp.cut[i]); });
         auto closeDown = [&](const Path& line, Path& fill) {
             fill = line;
             fill.lineTo(p.getRight(), p.getBottom());
@@ -998,6 +1073,7 @@ void TranzitScope::paintSpectrum(Graphics& g) {
         };
         closeDown(inLine, inFill);
         closeDown(outLine, outFill);
+        closeDown(kickLine, kickFill);
         // the removed area: between bass in (above) and bass out (below)
         removed = inLine;
         for (int i = TzSpectrum::kPoints - 1; i >= 0; --i) removed.lineTo(xPt(i), yOf(jmin(sp.out[i], sp.in[i])));
@@ -1007,35 +1083,55 @@ void TranzitScope::paintSpectrum(Graphics& g) {
         cutFill.lineTo(p.getX(), p.getY());
         cutFill.closeSubPath();
 
-        // bass in: a pale ghost behind
-        g.setGradientFill(ColourGradient(Cua::dim.withAlpha(0.16f), 0, p.getY(), Cua::dim.withAlpha(0.02f), 0, p.getBottom(), false));
-        g.fillPath(inFill);
-        // what the ducking takes away
-        g.setColour(cutCol.withAlpha(0.16f));
-        g.fillPath(removed);
-        // bass out: the accent, filled
-        g.setGradientFill(ColourGradient(Cua::purple.withAlpha(0.42f), 0, p.getY() + p.getHeight() * 0.2f, Cua::purple.withAlpha(0.03f), 0,
-                                         p.getBottom(), false));
-        g.fillPath(outFill);
-        cua::spec::fadeDown(g, outFill, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.35f);
-        g.setColour(Cua::dim.withAlpha(0.6f));
-        g.strokePath(inLine, PathStrokeType(1.0f));
+        if (atmos) {
+            // what the ducking takes away, then bass in as a thin pale line above it
+            g.setColour(Cua::shade.withAlpha(0.07f));
+            g.fillPath(removed);
+            g.setColour(Cua::alt.withAlpha(cua::spec::fillAlpha(0.42f)));
+            g.fillPath(outFill);
+            cua::spec::fadeDown(g, outFill, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.5f);
+            cua::spec::neon(g, inLine, Cua::dim.withAlpha(0.55f), 1.0f);
+        } else {
+            g.setGradientFill(ColourGradient(Cua::dim.withAlpha(0.16f), 0, p.getY(), Cua::dim.withAlpha(0.02f), 0, p.getBottom(), false));
+            g.fillPath(inFill);
+            g.setColour(cutCol.withAlpha(0.16f));
+            g.fillPath(removed);
+            g.setGradientFill(ColourGradient(Cua::alt.withAlpha(0.42f), 0, p.getY() + p.getHeight() * 0.2f, Cua::alt.withAlpha(0.03f), 0,
+                                             p.getBottom(), false));
+            g.fillPath(outFill);
+            cua::spec::fadeDown(g, outFill, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.35f);
+            g.setColour(Cua::dim.withAlpha(0.6f));
+            g.strokePath(inLine, PathStrokeType(1.0f));
+        }
         Path dashed;
         const float dashes[] = { 2.0f, 3.0f };
         PathStrokeType(1.0f).createDashedStroke(dashed, peakLine, dashes, 2);
-        g.setColour(Cua::ink.withAlpha(0.3f));
+        g.setColour(Cua::ink.withAlpha(0.26f));
         g.fillPath(dashed);
-        cua::spec::trace(g, outLine, Cua::purple, 1.5f);
-        // kick on the sidechain
+        // kick on the sidechain: filled like the bass, fading down from its curve
         if (sp.kickLevel > -90.0f) {
-            g.setColour(Cua::alt.withAlpha(0.9f));
-            g.strokePath(kickLine, PathStrokeType(1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setGradientFill(ColourGradient(Cua::purple.withAlpha(atmos ? 0.26f : 0.3f), 0, p.getY() + p.getHeight() * 0.2f, Cua::purple.withAlpha(0.02f), 0,
+                                             p.getBottom(), false));
+            g.fillPath(kickFill);
+            cua::spec::fadeDown(g, kickFill, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.35f);
+        }
+        cua::spec::trace(g, outLine, Cua::alt, 1.5f);
+        if (sp.kickLevel > -90.0f) {
+            if (atmos) {
+                cua::spec::neon(g, kickLine, Cua::purple.withAlpha(0.95f), 1.3f);
+            } else {
+                g.setColour(Cua::purple.withAlpha(0.9f));
+                g.strokePath(kickLine, PathStrokeType(1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+            }
         }
         // cut per frequency, hanging from the top as UMBRA's resonance cut does
-        g.setGradientFill(ColourGradient(cutCol.withAlpha(0.32f), 0, p.getY(), cutCol.withAlpha(0.08f), 0, p.getY() + grH, false));
+        g.setGradientFill(ColourGradient(cutCol.withAlpha(atmos ? 0.2f : 0.32f), 0, p.getY(), cutCol.withAlpha(atmos ? 0.04f : 0.08f), 0, p.getY() + grH, false));
         g.fillPath(cutFill);
-        g.setColour(cutCol);
-        g.strokePath(cutLine, PathStrokeType(1.4f));
+        if (atmos) cua::spec::neon(g, cutLine, cutCol, 1.4f);
+        else {
+            g.setColour(cutCol);
+            g.strokePath(cutLine, PathStrokeType(1.4f));
+        }
     }
 
     // split marker over the curves
@@ -1094,8 +1190,8 @@ void TranzitScope::paintSpectrum(Graphics& g) {
             g.drawText(name, Rectangle<float>(x + 19, head.getY(), w, head.getHeight()), Justification::centredLeft);
         };
         item("CUT", cutCol);
-        if (proc.sidechainConnected()) item("KICK", Cua::alt);
-        item("BASS OUT", Cua::purple);
+        if (proc.sidechainConnected()) item("KICK", Cua::purple);
+        item("BASS OUT", Cua::alt);
         item("BASS IN", Cua::dim);
     }
 
@@ -1212,6 +1308,8 @@ void TranzitPanel::timerCallback() {
 void TranzitPanel::paint(Graphics& g) {
     Cua::paintChassis(g, getLocalBounds(), 250);
     Cua::paintBrand(g, "TRANZIT", "kick / bass spectral ducker", 20.0f, 250);
+    // maker mark in the free stretch of the bottom bar
+    Cua::paintMakerMark(g, Rectangle<int>(delta.getRight() + 8, delta.getY(), mix.getX() - 8 - (delta.getRight() + 8), delta.getHeight()).toFloat());
 
     // sidechain status pill
     const bool connected = proc.sidechainConnected(), active = connected && proc.engine().sidechainActive();

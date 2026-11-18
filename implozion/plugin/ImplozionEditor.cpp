@@ -1,7 +1,6 @@
 #include "ImplozionEditor.h"
 #include "ChainedUpSpectrum.h"
 #include "ChainedUpWindow.h"
-#include "DameLogo.h"
 
 using namespace juce;
 
@@ -24,6 +23,7 @@ IzKnob::IzKnob(const String& caption, IzAPVTS& state, const char* id, const Stri
     label.setJustificationType(Justification::centred);
     label.setFont(ChainedUpLookAndFeel::caption());
     label.setColour(Label::textColourId, Cua::dim);
+    label.setBorderSize({}); // the full knob width for long captions ("THRESHOLD" in the three-up card)
     addAndMakeVisible(label);
     addAndMakeVisible(slider);
 }
@@ -383,6 +383,7 @@ void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const s
         g.fillRect(Rectangle<float>(p.getX(), yOf(v), p.getWidth(), 1.0f));
     }
     cua::spec::freqTicks(g, xOf, p.getBottom());
+    cua::spec::atmosGrid(g, p);
 
     // the low cut, if it's in play
     const float lc = proc.apvts.getRawParameterValue(IzIds::lowCut)->load();
@@ -409,7 +410,7 @@ void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const s
     fill.lineTo(p.getRight(), p.getBottom());
     fill.lineTo(p.getX(), p.getBottom());
     fill.closeSubPath();
-    g.setGradientFill(ColourGradient(Cua::purple.withAlpha(0.3f), 0, p.getY(), Cua::purple.withAlpha(0.04f), 0, p.getBottom(), false));
+    g.setGradientFill(ColourGradient(Cua::purple.withAlpha(cua::spec::fillAlpha(0.3f)), 0, p.getY(), Cua::purple.withAlpha(0.04f), 0, p.getBottom(), false));
     g.fillPath(fill);
     cua::spec::fadeDown(g, fill, p.getY() + p.getHeight() * 0.35f, p.getBottom(), 0.4f);
     cua::spec::trace(g, line, Cua::purple, 1.5f);
@@ -465,7 +466,7 @@ ImplozionPanel::ImplozionPanel(ImplozionAudioProcessor& p)
     fxCard.setHeader(&fxBox, 112);
     tremCard.addKnob(std::make_unique<IzKnob>("depth", p.apvts, IzIds::tremDepth, "How deep the tremolo cuts (0 is off). It's locked so a pulse lands on the hit"));
     tremCard.addKnob(std::make_unique<IzKnob>("accelerate", p.apvts, IzIds::tremAccel, "Starts slower (down to a quarter of the rate) and speeds up into the hit, like a snare roll"));
-    tremCard.setHeader(&tremShape, 150);
+    tremCard.setHeader(&tremShape, 162); // room for "SMOOTH" without squashing
     rateLabel.setText("rate", dontSendNotification);
     rateLabel.setFont(ChainedUpLookAndFeel::caption());
     rateLabel.setColour(Label::textColourId, Cua::dim);
@@ -576,6 +577,8 @@ void ImplozionPanel::paint(Graphics& g) {
     const int rx = getWidth() - 16 - 212;
     g.setColour(Cua::side);
     g.fillRoundedRectangle(Rectangle<float>((float) rx - 8, 60, 228, (float) getHeight() - 60 - 16), Cua::kR);
+    // maker mark: the bottom bar is full here, so it sits in the right column's free bottom row
+    Cua::paintMakerMark(g, Rectangle<float>((float) getWidth() - 16 - 212, (float) hits.getY(), 212, (float) hits.getHeight()));
     caption(g, "max length", rx + 4, maxLen.getY() + 6);
     g.setFont(ChainedUpLookAndFeel::font(11.0f));
     g.setColour(Cua::dim);
@@ -614,7 +617,7 @@ void ImplozionPanel::resized() {
     fxCard.setBounds(266, cardsY, 196, 132);
     tremCard.setBounds(266 + 204, cardsY, vw - 204, 132);
     // the rate sits between the two knobs
-    tremRate.setBounds(tremCard.getX() + tremCard.getWidth() / 2 - 40, cardsY + 64, 80, 26);
+    tremRate.setBounds(tremCard.getX() + tremCard.getWidth() / 2 - 40, cardsY + 65, 80, 24);
     rateLabel.setBounds(tremRate.getX(), cardsY + 40, 80, 18);
     bypass.setBounds(266, by, 84, 30);
     hits.setBounds(358, by, 76, 30);

@@ -6,6 +6,8 @@
 //   --fps S     then open the editor in a window on the fastest display for S seconds (twice) with
 //               the audio looping, and print the frame rate it draws at and its UI CPU
 
+#include "ChainedUpLayoutAudit.h"
+#include <cstdlib>
 #include "../plugin/FuzionEditor.h"
 #include "../plugin/FuzionProcessor.h"
 #include "ChainedUpFrameProbe.h"
@@ -87,6 +89,7 @@ int main(int argc, char** argv) {
     auto* fz = dynamic_cast<FuzionEditor*>(ed.get());
     if (width > 0) ed->setSize(width, height > 0 ? height : width * 640 / 1000);
     fz->refresh();
+    if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "FUZION");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();
     juce::FileOutputStream os(out);
