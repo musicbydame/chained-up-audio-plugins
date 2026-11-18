@@ -111,7 +111,7 @@ private:
     int framesShown() const;
 
     FuzionAudioProcessor& proc;
-    std::vector<fuzion::ScopeFrame> ring = std::vector<fuzion::ScopeFrame>(kCap), scratch = std::vector<fuzion::ScopeFrame>(fuzion::Engine::kScopeCapacity);
+    std::vector<fuzion::ScopeFrame> ring = std::vector<fuzion::ScopeFrame>(kCap); // the engine's frames pop straight in here
     int head = 0, filled = 0;
     float scale = 0.0f; // eased vertical zoom
     float cohIn = -1.0f, cohOut = -1.0f;

@@ -141,7 +141,7 @@ private:
 
     TranzitAudioProcessor& proc;
     std::vector<Bin> bins = std::vector<Bin>(kBins);
-    std::vector<tranzit::ScopeFrame> scratch = std::vector<tranzit::ScopeFrame>(tranzit::Ducker::kScopeCapacity);
+    std::array<tranzit::ScopeFrame, 256> scratch {}; // the scope is drained in chunks of this
     int lastBin = -1;
     double beats = 4.0;
     float bpm = 120.0f;

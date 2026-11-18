@@ -84,7 +84,7 @@ public:
     void setTransport(double ppqAtBlockStart, double bpm, bool playing);
     // UI thread: copies up to maxFrames waiting columns into out and returns how many.
     int popScope(ScopeFrame* out, int maxFrames);
-    static constexpr int kScopeStride = 32, kScopeCapacity = 16384;
+    static constexpr int kScopeStride = 32, kScopeCapacity = 8192; // ~5.5 s at 48 kHz: the open editor drains it every frame
     static int lookaheadSamples(float ms, double sampleRate);
 
     // ---- UI (any thread) ----
@@ -173,6 +173,7 @@ private:
     double ppq_ = 0.0, bpm_ = 120.0;
     std::vector<ScopeFrame> scope_ = std::vector<ScopeFrame>(kScopeCapacity);
     std::atomic<int> scopeWrite_ { 0 }, scopeRead_ { 0 };
+    std::atomic<bool> scopeOverflow_ { false }; // filled up with nobody reading: what's in it is stale
     void pushScope();
 
     struct Ui { std::atomic<float> cut { 0.0f }, kick { -120.0f }, bass { -120.0f }; };
