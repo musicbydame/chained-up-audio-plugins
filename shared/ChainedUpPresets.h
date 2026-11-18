@@ -58,7 +58,7 @@ private:
     mutable juce::SpinLock nameLock;
     std::atomic<int> currentFactory { 0 };
     std::atomic<bool> isEdited { false };
-    bool applying = false;
+    std::atomic<bool> applying { false }; // read on the audio thread when host automation arrives
 };
 
 // < preset name > save   (undo / redo too when given an UndoManager)
