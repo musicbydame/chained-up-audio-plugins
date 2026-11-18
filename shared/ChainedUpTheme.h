@@ -55,14 +55,22 @@ juce::Colour finishSwatch(Finish);     // accent of that finish (for pickers)
 int generation();                      // bumps on every finish change (for cached images)
 
 // ---- fonts
-juce::Font display(float height);      // condensed headings (DIN Condensed)
-juce::Font mono(float height);         // readouts and captions (Menlo)
+juce::Font display(float height);      // headings (Bolden Display, as on musicbydame.com)
+juce::Font mono(float height);         // readouts (Apfel Grotezk with equal-width digits)
+juce::Font captionFace(float height);  // captions (Apfel Grotezk Mittel, equal-width digits)
+bool isMonoFace(const juce::Font&);    // true for the readout / caption faces
 
 // ---- painting helpers, shared by every editor
 // Plate background, sidebar of width sideW, its edge, and corner rivets.
 void paintChassis(juce::Graphics&, juce::Rectangle<int> bounds, int sideW);
-// DAME logo, plug-in name and subtitle at the top of the sidebar.
+// The plug-in's icon (looked up by name; the CU monogram if it has none), name and subtitle at the
+// top of the sidebar.
 void paintBrand(juce::Graphics&, const juce::String& name, const juce::String& subtitle, float y = 20.0f, int sideW = 250);
+// The plug-in's icon (UMBRA, TRANZIT, ...), or the CU monogram for an unknown name.
+juce::Image pluginIcon(const juce::String& name);
+// DAME x the Chained Up Audio seal + "CHAINED UP AUDIO", centred in the free stretch of a bottom bar;
+// the words, then DAME, are dropped when the stretch is too narrow.
+void paintMakerMark(juce::Graphics&, juce::Rectangle<float> gap);
 // Section card: raised plate, hairline edge and the accent tick on its top-left corner.
 void paintCard(juce::Graphics&, juce::Rectangle<float>, bool tick = true);
 // Recessed well (displays, readouts) with its frame.
@@ -139,7 +147,8 @@ public:
     juce::Font getPopupMenuFont() override { return font(13.0f); }
     void drawTooltip(juce::Graphics&, const juce::String&, int w, int h) override;
 
-    static juce::Font font(float height, bool bold = false);
+    juce::Typeface::Ptr getTypefaceForFont(const juce::Font&) override;
+    static juce::Font font(float height, bool bold = false); // text (Apfel Grotezk; Mittel when bold)
     static juce::Font caption(); // small uppercase-tracked mono captions
 
 private:

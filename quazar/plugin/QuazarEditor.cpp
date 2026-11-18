@@ -1,7 +1,6 @@
 #include "QuazarEditor.h"
 #include "ChainedUpSpectrum.h"
 #include "ChainedUpWindow.h"
-#include "DameLogo.h"
 
 using namespace juce;
 
@@ -104,10 +103,11 @@ void EngineCard::paint(Graphics& g) {
 void EngineCard::resized() {
     power.setBounds(10, 8, 104, 24);
     if (headerTabs) headerTabs->setBounds(getWidth() - 10 - tabsWidth, 8, tabsWidth, 24);
-    const int n = knobs.size(), kw = 64, y = 36, h = getHeight() - y - 4;
-    const int gap = n > 1 ? (getWidth() - 20 - n * kw) / (n - 1) : 0;
-    const int x0 = n == 1 ? (getWidth() - kw) / 2 : 10;
-    for (int i = 0; i < n; ++i) knobs[i]->setBounds(x0 + i * (kw + gap), y, kw, h);
+    // one column pitch for every card (three knobs fill it), with fewer knobs centred on it, so the
+    // two-knob cards don't push their knobs out to the edges
+    const int n = knobs.size(), pitch = (getWidth() - 20) / 3, y = 36, h = getHeight() - y - 4;
+    const int x0 = (getWidth() - n * pitch) / 2;
+    for (int i = 0; i < n; ++i) knobs[i]->setBounds(x0 + i * pitch, y, pitch, h);
 }
 
 void EngineCard::refreshEnabled() {
@@ -242,6 +242,7 @@ void QzSpectrum::paint(Graphics& g) {
         g.drawText(String((int) db), Rectangle<float>(a.getRight() + 6, yOf(db) - 7, 32, 14), Justification::centredLeft);
     }
     cua::spec::freqTicks(g, [this](float f) { return xOf(f); }, a.getBottom());
+    cua::spec::atmosGrid(g, a);
 
     const auto& apv = proc.apvts;
     auto val = [&](const char* id) { return apv.getRawParameterValue(id)->load(); };
@@ -272,12 +273,16 @@ void QzSpectrum::paint(Graphics& g) {
     g.saveState();
     g.reduceClipRegion(a.toNearestInt());
     const Path dryFill = curve(dbDry, true), addFill = curve(dbAdd, true);
-    g.setColour(QzColours::dry.withAlpha(0.55f));
+    g.setColour(cua::spec::atmosphere() ? Cua::alt.withAlpha(0.12f) : QzColours::dry.withAlpha(0.55f));
     g.fillPath(dryFill);
     cua::spec::fadeDown(g, dryFill, a.getY() + a.getHeight() * 0.3f, a.getBottom(), 0.45f);
-    g.setColour(QzColours::dry.darker(0.25f));
-    g.strokePath(curve(dbDry, false), PathStrokeType(1.1f, PathStrokeType::curved, PathStrokeType::rounded));
-    g.setColour(QzColours::added.withAlpha(0.2f));
+    if (cua::spec::atmosphere()) {
+        cua::spec::neon(g, curve(dbDry, false), Cua::alt.withAlpha(0.75f), 1.1f);
+    } else {
+        g.setColour(QzColours::dry.darker(0.25f));
+        g.strokePath(curve(dbDry, false), PathStrokeType(1.1f, PathStrokeType::curved, PathStrokeType::rounded));
+    }
+    g.setColour(QzColours::added.withAlpha(cua::spec::fillAlpha(0.2f)));
     g.fillPath(addFill);
     cua::spec::fadeDown(g, addFill, a.getY() + a.getHeight() * 0.25f, a.getBottom(), 0.5f);
     cua::spec::trace(g, curve(dbAdd, false), QzColours::added, 1.6f);
@@ -346,7 +351,7 @@ void QzSpectrum::paint(Graphics& g) {
     auto legend = Rectangle<float>(a.getRight() - 170, a.getY() + 12, 170, 14);
     g.setFont(ChainedUpLookAndFeel::caption());
     for (int k = 0; k < 2; ++k) {
-        g.setColour(k == 0 ? QzColours::dry.darker(0.25f) : QzColours::added);
+        g.setColour(k == 0 ? (cua::spec::atmosphere() ? Cua::alt : QzColours::dry.darker(0.25f)) : QzColours::added);
         g.fillRoundedRectangle(legend.getX(), legend.getCentreY() - 2, 14, 4, 2);
         g.setColour(Cua::dim);
         g.drawText(String(k == 0 ? "input" : "added").toUpperCase(), legend.withTrimmedLeft(20), Justification::centredLeft);
@@ -593,6 +598,8 @@ void QuazarPanel::paint(Graphics& g) {
     const int rx = getWidth() - 16 - 212;
     g.setColour(Cua::side);
     g.fillRoundedRectangle(Rectangle<float>((float) rx - 8, 60, 228, (float) getHeight() - 60 - 16), Cua::kR);
+    // maker mark: the bottom bar is full here, so it sits in the right column's free bottom row
+    Cua::paintMakerMark(g, Rectangle<float>((float) getWidth() - 16 - 212, (float) autoGain.getY(), 212, (float) autoGain.getHeight()));
     caption(g, "saturation", rx, 68);
     caption(g, "tone", rx, 242);
     caption(g, "output filters", rx, 364);
@@ -621,7 +628,7 @@ void QuazarPanel::resized() {
 
     // right column
     const int rx = W - 16 - 212;
-    satType.setBounds(rx, 86, 212, 26);
+    satType.setBounds(rx, 87, 212, 24);
     drive.setBounds(rx + 2, 118, 100, 118);
     comp.setBounds(rx + 110, 118, 100, 118);
     eqLow.setBounds(rx, 260, 68, 98);

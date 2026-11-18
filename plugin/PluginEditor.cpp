@@ -1,6 +1,5 @@
 #include "PluginEditor.h"
 #include "ChainedUpEqIcons.h"
-#include "DameLogo.h"
 #include "ChainedUpWindow.h"
 
 using namespace juce;
@@ -290,6 +289,8 @@ void UmbraPanel::tick() {
 void UmbraPanel::paint(Graphics& g) {
     Cua::paintChassis(g, getLocalBounds(), kSideW);
     Cua::paintBrand(g, "UMBRA", "resonance suppressor + EQ", 20.0f, kSideW);
+    // maker mark in the free stretch of the bottom bar
+    Cua::paintMakerMark(g, Rectangle<int>(delta.getRight() + 8, delta.getY(), mix.getX() - 8 - (delta.getRight() + 8), delta.getHeight()).toFloat());
 
     Cua::paintHeading(g, "resonance", Rectangle<float>(22, 92, 140, 28), Justification::centredLeft, 24.0f);
 

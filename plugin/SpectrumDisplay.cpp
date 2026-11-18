@@ -239,6 +239,7 @@ void SpectrumDisplay::paintStatic(Graphics& g, bool resOn) const {
         g.drawText(t, Rectangle<float>(x - 20, r.getBottom() + 4, 40, 14), Justification::centred);
     }
     cua::spec::freqTicks(g, [this](float f) { return xForFreq(f); }, r.getBottom());
+    cua::spec::atmosGrid(g, r);
     for (double db : { -12.0, -6.0, 0.0, 6.0, 12.0 }) {
         const float y = yForEqDb(db);
         g.setColour(db == 0.0 ? Cua::gridMaj.brighter(0.4f) : Cua::grid);
@@ -313,12 +314,16 @@ void SpectrumDisplay::paint(Graphics& g) {
     };
     const float* main = resOn ? specOut : specIn;
     const Path mainFill = specPath(main, true), mainLine = specPath(main, false);
-    g.setGradientFill(sweep(0.26f));
+    g.setGradientFill(sweep(cua::spec::fillAlpha(0.26f)));
     g.fillPath(mainFill);
     cua::spec::fadeDown(g, mainFill, r.getY() + r.getHeight() * 0.25f, r.getBottom(), 0.5f);
     if (resOn) {
-        g.setColour(Palette::faint);
-        g.strokePath(specPath(specIn, false), PathStrokeType(1.1f));
+        if (cua::spec::atmosphere()) {
+            cua::spec::neon(g, specPath(specIn, false), Cua::alt.withAlpha(0.75f), 1.1f);
+        } else {
+            g.setColour(Palette::faint);
+            g.strokePath(specPath(specIn, false), PathStrokeType(1.1f));
+        }
     }
     // The outline's colour sweep is blitted through the stroke shape, which is much cheaper than a
     // gradient stroke every frame. The sweep is horizontal, so a 1-pixel-tall strip stretched to
@@ -342,8 +347,15 @@ void SpectrumDisplay::paint(Graphics& g) {
         g.fillPath(dotted);
     }
     // soft glow under the output line, then the crisp line in the colour sweep
-    g.setColour(Cua::purple.withAlpha(0.13f));
-    g.strokePath(mainLine, PathStrokeType(4.8f, PathStrokeType::curved, PathStrokeType::rounded));
+    if (cua::spec::atmosphere()) {
+        for (const auto& b : { std::pair<float, float> { 12.6f, 0.045f }, { 7.0f, 0.09f }, { 3.6f, 0.2f } }) {
+            g.setColour(Cua::purple.withAlpha(b.second));
+            g.strokePath(mainLine, PathStrokeType(b.first, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+    } else {
+        g.setColour(Cua::purple.withAlpha(0.13f));
+        g.strokePath(mainLine, PathStrokeType(4.8f, PathStrokeType::curved, PathStrokeType::rounded));
+    }
     {
         Path line;
         PathStrokeType(1.4f, PathStrokeType::curved, PathStrokeType::rounded).createStrokedPath(line, mainLine);

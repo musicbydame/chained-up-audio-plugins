@@ -1,7 +1,6 @@
 #include "EclipzeEditor.h"
 #include <limits>
 #include "ChainedUpWindow.h"
-#include "DameLogo.h"
 
 using namespace juce;
 
@@ -281,6 +280,7 @@ void EclipzeView::paintSpectrum(Graphics& g) {
         g.fillRect(Rectangle<float>(p.getX(), yOf(db), p.getWidth(), 1.0f));
     }
     cua::spec::freqTicks(g, xOf, p.getBottom());
+    cua::spec::atmosGrid(g, p);
 
     if (specReady) {
         Point<float> mp[kSpecPts], rp[kSpecPts];
@@ -303,12 +303,12 @@ void EclipzeView::paintSpectrum(Graphics& g) {
             g.setColour(Cua::ink.withAlpha(0.07f));
             g.fillPath(gap);
             const Path rf = fillOf(refL);
-            g.setColour(EzColours::ref.withAlpha(onRef ? 0.22f : 0.1f));
+            g.setColour(EzColours::ref.withAlpha(cua::spec::fillAlpha(onRef ? 0.22f : 0.1f)));
             g.fillPath(rf);
             cua::spec::fadeDown(g, rf, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.45f);
         }
         const Path mf = fillOf(mixL);
-        g.setColour(EzColours::mix.withAlpha(onRef ? 0.1f : 0.24f));
+        g.setColour(EzColours::mix.withAlpha(cua::spec::fillAlpha(onRef ? 0.1f : 0.24f)));
         g.fillPath(mf);
         cua::spec::fadeDown(g, mf, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.45f);
         // the side you hear on top, brighter
@@ -649,6 +649,8 @@ void EclipzePanel::filesDropped(const StringArray& files, int, int) {
 void EclipzePanel::paint(Graphics& g) {
     Cua::paintChassis(g, getLocalBounds(), 250);
     Cua::paintBrand(g, "ECLIPZE", "reference A/B checker", 20.0f, 250);
+    // maker mark in the free stretch of the bottom bar
+    Cua::paintMakerMark(g, Rectangle<int>(mono.getRight() + 8, mono.getY(), trim.getX() - 8 - (mono.getRight() + 8), mono.getHeight()).toFloat());
 
     paintMatch(g, matchArea());
     paintMeters(g, metersArea()); // pinned to the bottom, like the bottom bar
