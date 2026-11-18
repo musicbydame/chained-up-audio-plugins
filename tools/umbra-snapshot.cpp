@@ -14,6 +14,8 @@
 // a little noise. That's the same idea as the write-up's test clip, so the display has
 // something to cut.
 
+#include "ChainedUpLayoutAudit.h"
+#include <cstdlib>
 #include "../plugin/PluginEditor.h"
 #include "ChainedUpFrameProbe.h"
 #include "../plugin/PluginProcessor.h"
@@ -173,6 +175,7 @@ int main(int argc, char** argv) {
                 proc.presetManager().name().toRawUTF8(), 10.0 * std::log10((sumOut + 1e-20) / (sumIn + 1e-20)));
     if (switchTo.isNotEmpty()) // live finish switch on the open editor (as clicking a swatch does)
         Cua::setFinish(switchTo == "frost" ? Cua::Finish::Frost : switchTo == "lime" ? Cua::Finish::Lime : Cua::Finish::Chrome, false);
+    if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "UMBRA");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();
     juce::FileOutputStream os(out);

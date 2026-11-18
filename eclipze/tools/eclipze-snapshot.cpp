@@ -6,6 +6,8 @@
 //   --demaster  turn de-master on
 //   --empty     no reference loaded (the drop zone)
 
+#include "ChainedUpLayoutAudit.h"
+#include <cstdlib>
 #include "../plugin/EclipzeEditor.h"
 #include "../plugin/EclipzeProcessor.h"
 #include "ChainedUpFrameProbe.h"
@@ -155,6 +157,7 @@ int main(int argc, char** argv) {
                 proc.readout.refLufs.load(), proc.readout.mixGainDb.load(), proc.readout.refGainDb.load(), proc.readout.boostDb.load());
 
     ez->refresh();
+    if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "ECLIPZE");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();
     juce::FileOutputStream os(out);

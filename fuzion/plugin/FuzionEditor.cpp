@@ -1,6 +1,5 @@
 #include "FuzionEditor.h"
 #include "ChainedUpWindow.h"
-#include "DameLogo.h"
 
 using namespace juce;
 
@@ -467,6 +466,7 @@ void FzScope::paintSpectrum(Graphics& g, Rectangle<float> lane) {
         g.fillRect(Rectangle<float>(p.getX(), yOf(db), p.getWidth(), 1.0f));
     }
     cua::spec::freqTicks(g, xOf, p.getBottom());
+    cua::spec::atmosGrid(g, p);
 
     // the bridge's band (where its harmonics of the sub land) and the crossover
     const auto& apv = proc.apvts;
@@ -499,13 +499,13 @@ void FzScope::paintSpectrum(Graphics& g, Rectangle<float> lane) {
         };
         const Path topL = line(sTop), subL = line(sSub), outL = line(sOut);
         const Path topF = fillOf(topL), subF = fillOf(subL);
-        g.setColour(FzColours::top.withAlpha(0.22f));
+        g.setColour(FzColours::top.withAlpha(cua::spec::fillAlpha(0.22f)));
         g.fillPath(topF);
         cua::spec::fadeDown(g, topF, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.45f);
-        g.setColour(FzColours::sub.withAlpha(0.24f));
+        g.setColour(FzColours::sub.withAlpha(cua::spec::fillAlpha(0.24f)));
         g.fillPath(subF);
         cua::spec::fadeDown(g, subF, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.45f);
-        g.setColour(Cua::ink.withAlpha(0.5f));
+        g.setColour(Cua::ink.withAlpha(cua::spec::atmosphere() ? 0.3f : 0.5f));
         g.strokePath(outL, PathStrokeType(1.0f, PathStrokeType::curved, PathStrokeType::rounded));
         cua::spec::trace(g, topL, FzColours::top, 1.4f);
         cua::spec::trace(g, subL, FzColours::sub, 1.4f);
@@ -670,6 +670,8 @@ void FuzionPanel::paint(Graphics& g) {
     const int rx = getWidth() - 16 - 212;
     g.setColour(Cua::side);
     g.fillRoundedRectangle(Rectangle<float>((float) rx - 8, 60, 228, (float) getHeight() - 60 - 16), Cua::kR);
+    // maker mark: the bottom bar is full here, so it sits in the right column's free bottom row
+    Cua::paintMakerMark(g, Rectangle<float>((float) getWidth() - 16 - 212, (float) autoGain.getY(), 212, (float) autoGain.getHeight()));
 
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());

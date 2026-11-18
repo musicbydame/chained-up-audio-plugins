@@ -4,6 +4,8 @@
 //   --preset N  load factory preset N first (see --list)
 //   --fit       run listen & fit on the bass line, and show its result
 
+#include "ChainedUpLayoutAudit.h"
+#include <cstdlib>
 #include "../plugin/QuazarEditor.h"
 #include "../plugin/QuazarProcessor.h"
 #include "ChainedUpFrameProbe.h"
@@ -81,6 +83,7 @@ int main(int argc, char** argv) {
                 st.voiced ? "voiced" : "unvoiced", st.level, st.autoGainDb, proc.getLatencySamples(),
                 juce::Decibels::gainToDecibels(peakIn), juce::Decibels::gainToDecibels(peakOut));
 
+    if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "QUAZAR");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();
     juce::FileOutputStream os(out);
