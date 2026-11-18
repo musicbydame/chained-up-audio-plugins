@@ -208,7 +208,7 @@ void ImplozionAudioProcessor::loadSample(const juce::File& file) {
     juce::WeakReference<ImplozionAudioProcessor> self(this);
     pool.addJob([self, file, fs] {
         juce::String err;
-        std::shared_ptr<juce::AudioBuffer<float>> audio;
+        std::shared_ptr<SampleAudio> audio;
         juce::AudioFormatManager formats;
         formats.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
@@ -224,24 +224,26 @@ void ImplozionAudioProcessor::loadSample(const juce::File& file) {
             // to the session's rate
             const double ratio = reader->sampleRate / fs;
             const int outLen = juce::jmax(1, (int) std::floor(len / ratio));
-            audio = std::make_shared<juce::AudioBuffer<float>>(2, outLen);
+            audio = std::make_shared<SampleAudio>();
             for (int c = 0; c < 2; ++c) {
+                auto& out = audio->ch[c];
+                out.assign((size_t) outLen, 0.0f);
                 if (std::abs(ratio - 1.0) < 1e-9) {
-                    audio->copyFrom(c, 0, raw, c, 0, juce::jmin(len, outLen));
+                    std::copy(raw.getReadPointer(c), raw.getReadPointer(c) + juce::jmin(len, outLen), out.begin());
                 } else {
                     juce::WindowedSincInterpolator interp;
-                    interp.process(ratio, raw.getReadPointer(c), audio->getWritePointer(c), outLen, len, 0);
+                    interp.process(ratio, raw.getReadPointer(c), out.data(), outLen, len, 0);
                 }
             }
-            // start at the sound: skip leading silence (60 dB under the peak)
-            const float peak = audio->getMagnitude(0, outLen);
+            raw.setSize(0, 0); // the file-rate copy isn't needed any more
+            // start at the sound: skip leading silence (60 dB under the peak), in place
+            float peak = 0.0f;
+            for (const auto& ch : audio->ch)
+                for (float v : ch) peak = std::max(peak, std::abs(v));
             int start = 0;
-            while (start < outLen - 1 && std::max(std::abs(audio->getSample(0, start)), std::abs(audio->getSample(1, start))) < peak * 0.001f) ++start;
-            if (start > 0) {
-                auto trimmed = std::make_shared<juce::AudioBuffer<float>>(2, outLen - start);
-                for (int c = 0; c < 2; ++c) trimmed->copyFrom(c, 0, *audio, c, start, outLen - start);
-                audio = trimmed;
-            }
+            while (start < outLen - 1 && std::max(std::abs(audio->ch[0][(size_t) start]), std::abs(audio->ch[1][(size_t) start])) < peak * 0.001f) ++start;
+            if (start > 0)
+                for (auto& ch : audio->ch) ch.erase(ch.begin(), ch.begin() + start);
             if (peak <= 0.0f) { err = file.getFileName() + " is silent"; audio.reset(); }
         }
         juce::MessageManager::callAsync([self, file, audio, err] {
@@ -297,11 +299,11 @@ void ImplozionAudioProcessor::startSampleRender() {
         auto src = std::make_unique<SampleSource>();
         src->fs = fs;
         src->gapMs = gapMs;
-        const int n = audio->getNumSamples();
-        const float* ch[2] = { audio->getReadPointer(0), audio->getReadPointer(1) };
+        const int n = audio->length();
+        const float* ch[2] = { audio->ch[0].data(), audio->ch[1].data() };
         static thread_local RiserRenderer renderer; // the pool has one thread: its IR cache carries over
         renderer.render(ch, 2, juce::jmin(n, srcLen), 0, fs, riserLen, rp, src->riser);
-        for (int c = 0; c < 2; ++c) src->hit[c].assign(ch[c], ch[c] + n);
+        src->hit = audio; // shared, not copied
         juce::MessageManager::callAsync([self, gen, s = std::shared_ptr<SampleSource>(src.release())]() mutable {
             auto* p = self.get();
             if (p == nullptr) return;
@@ -318,8 +320,8 @@ void ImplozionAudioProcessor::install(std::unique_ptr<SampleSource> s) {
     const float* r[2] = { s->riser.ch[0].data(), s->riser.ch[1].data() };
     overview(r, 2, s->riser.length(), 400, v.riserLo, v.riserHi);
     spectrum(r, 2, s->riser.length(), s->fs, v.specDb, v.spectro);
-    const int hitLen = (int) s->hit[0].size();
-    const float* h[2] = { s->hit[0].data(), s->hit[1].data() };
+    const int hitLen = s->hitLength();
+    const float* h[2] = { s->hit->ch[0].data(), s->hit->ch[1].data() };
     const int hitCols = juce::jlimit(12, 220, (int) (400.0 * hitLen / juce::jmax(1, s->riser.length())));
     overview(h, 2, hitLen, hitCols, v.hitLo, v.hitHi);
     v.riserSec = s->riser.length() / s->fs;
@@ -358,13 +360,13 @@ juce::File ImplozionAudioProcessor::exportRiser(bool withHit) {
     const auto lengthName = apvts.getParameter(IzIds::length)->getCurrentValueAsText();
     auto file = folder.getChildFile(juce::File::createLegalFileName(sampleName() + " riser " + lengthName.replace("/", "-") + (withHit ? " + hit" : "") + ".wav"));
     file.deleteFile();
-    const int r = current->riser.length(), h = withHit ? (int) current->hit[0].size() : 0;
+    const int r = current->riser.length(), h = withHit ? current->hitLength() : 0;
     const int gap = withHit ? (int) (current->gapMs * 0.001 * current->fs) : 0;
     juce::AudioBuffer<float> out(2, r + gap + h);
     out.clear();
     for (int c = 0; c < 2; ++c) {
         out.copyFrom(c, 0, current->riser.ch[c].data(), r);
-        if (h > 0) out.copyFrom(c, r + gap, current->hit[c].data(), h);
+        if (h > 0) out.copyFrom(c, r + gap, current->hit->ch[c].data(), h);
     }
     juce::WavAudioFormat wav;
     std::unique_ptr<juce::OutputStream> stream(file.createOutputStream());
@@ -379,8 +381,9 @@ juce::File ImplozionAudioProcessor::exportRiser(bool withHit) {
 // ------------------------------------------------------------------------------------ state
 
 void ImplozionAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
-    presets->storeInState();
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, destData);
+    auto state = apvts.copyState(); // hosts may call this off the message thread: never write the live state
+    presets->storeInto(state);
+    if (auto xml = state.createXml()) copyXmlToBinary(*xml, destData);
 }
 
 void ImplozionAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {

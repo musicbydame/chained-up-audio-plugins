@@ -157,15 +157,17 @@ void TranzitScope::setView(View v) {
 }
 
 void TranzitScope::tick() {
-    const int n = proc.popScope(scratch.data(), (int) scratch.size());
     float inPk = -120, outPk = -120, kickPk = -120, cutPk = 0;
-    for (int i = 0; i < n; ++i) {
-        const auto& f = scratch[(size_t) i];
-        add(f);
-        inPk = jmax(inPk, levelDb(f.inMin, f.inMax));
-        outPk = jmax(outPk, levelDb(f.outMin, f.outMax));
-        kickPk = jmax(kickPk, f.kickDetDb);
-        cutPk = jmin(cutPk, f.cutDb);
+    for (int n; (n = proc.popScope(scratch.data(), (int) scratch.size())) > 0;) {
+        for (int i = 0; i < n; ++i) {
+            const auto& f = scratch[(size_t) i];
+            add(f);
+            inPk = jmax(inPk, levelDb(f.inMin, f.inMax));
+            outPk = jmax(outPk, levelDb(f.outMin, f.outMax));
+            kickPk = jmax(kickPk, f.kickDetDb);
+            cutPk = jmin(cutPk, f.cutDb);
+        }
+        if (n < (int) scratch.size()) break;
     }
     // meters: jump up at once, fall 24 dB/s; peaks hold for 1.5 s
     {

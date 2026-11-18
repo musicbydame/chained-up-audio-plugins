@@ -33,13 +33,16 @@ public:
     juce::File userFolder() const;
     juce::Array<juce::File> userPresets() const;
 
-    juce::String name() const { return currentName; }
-    int factoryIndex() const { return currentFactory; } // -1 for a user preset
+    juce::String name() const { const juce::SpinLock::ScopedLockType l(nameLock); return currentName; }
+    int factoryIndex() const { return currentFactory.load(); } // -1 for a user preset
     bool edited() const { return isEdited.load(); }
 
-    // call from getStateInformation (before copying the state) and setStateInformation (after restoring it)
-    void storeInState();
+    // getStateInformation: storeInto(the copy it saves). Hosts may call that off the message
+    // thread, so it writes the copy, never the live state. setStateInformation: restoreFromState()
+    // after restoring it.
+    void storeInto(juce::ValueTree& state) const;
     void restoreFromState();
+    void storeInState() { storeInto(apvts.state); } // message thread only
 
 private:
     void parameterChanged(const juce::String&, float) override;
@@ -51,8 +54,9 @@ private:
     std::vector<FactoryPreset> factory;
     juce::String folderName, extension;
     juce::StringArray excluded;
-    juce::String currentName { "Init" };
-    int currentFactory = 0;
+    juce::String currentName { "Init" }; // guarded by nameLock (read by getStateInformation on any thread)
+    mutable juce::SpinLock nameLock;
+    std::atomic<int> currentFactory { 0 };
     std::atomic<bool> isEdited { false };
     bool applying = false;
 };

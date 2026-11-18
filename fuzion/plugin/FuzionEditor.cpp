@@ -202,10 +202,12 @@ void FzScope::tick(double now) {
     lastTick = now;
     auto k = [dt](float tau) { return dt < 0.0f ? 1.0f : 1.0f - std::exp(-dt / tau); };
 
-    const int got = proc.popScope(scratch.data(), (int) scratch.size());
-    for (int i = 0; i < got; ++i) {
-        ring[(size_t) head] = scratch[(size_t) i];
-        head = (head + 1) % kCap;
+    int got = 0;
+    for (;;) { // straight into the ring, at most up to its end each time
+        const int room = kCap - head, n = proc.popScope(ring.data() + head, room);
+        head = (head + n) % kCap;
+        got += n;
+        if (n < room) break;
     }
     filled = jmin(kCap, filled + got);
     const auto& m = proc.meters();

@@ -214,8 +214,9 @@ bool FuzionAudioProcessor::autoAlign() {
 }
 
 void FuzionAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
-    presets->storeInState();
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, destData);
+    auto state = apvts.copyState(); // hosts may call this off the message thread: never write the live state
+    presets->storeInto(state);
+    if (auto xml = state.createXml()) copyXmlToBinary(*xml, destData);
 }
 
 void FuzionAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {

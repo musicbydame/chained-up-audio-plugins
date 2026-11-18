@@ -127,7 +127,7 @@ private:
 
     // sample mode
     juce::File sampleFile;
-    std::shared_ptr<const juce::AudioBuffer<float>> sampleAudio; // at the host's rate
+    std::shared_ptr<const implozion::SampleAudio> sampleAudio; // at the host's rate; shared by every render
     std::unique_ptr<implozion::SampleSource> current;
     std::vector<std::unique_ptr<implozion::SampleSource>> graveyard;
     bool loading = false, renderInFlight = false;

@@ -442,7 +442,8 @@ void PresetBar::showMenu() {
     m.addSeparator();
     m.addItem(2000, "Save as...");
     m.addItem(2001, "Show presets folder");
-    m.showMenuAsync(PopupMenu::Options().withTargetComponent(&name), [this, user](int r) {
+    m.showMenuAsync(PopupMenu::Options().withTargetComponent(&name), [this, user, safe = Component::SafePointer<PresetBar>(this)](int r) {
+        if (safe == nullptr) return;
         if (r >= 1 && r <= qzpresets::kCount) proc.loadFactoryPreset(r - 1);
         else if (r >= 1000 && r < 1000 + user.size()) proc.loadUserPreset(user[r - 1000]);
         else if (r == 2000) save();
@@ -474,13 +475,16 @@ void PresetBar::save() {
     saveDialog->addTextEditor("name", proc.factoryPresetIndex() > 0 ? proc.presetName() + " (mine)" : proc.presetName());
     saveDialog->addButton("Save", 1, KeyPress(KeyPress::returnKey));
     saveDialog->addButton("Cancel", 0, KeyPress(KeyPress::escapeKey));
-    saveDialog->enterModalState(true, ModalCallbackFunction::create([this](int result) {
+    // Deleting the bar deletes the dialog, and JUCE still calls back afterwards (with 0), so the
+    // callback must not touch `this` unless the bar is still alive.
+    saveDialog->enterModalState(true, ModalCallbackFunction::create([this, safe = Component::SafePointer<PresetBar>(this)](int result) {
+        if (safe == nullptr) return;
         if (result == 1 && saveDialog != nullptr) {
             const auto text = saveDialog->getTextEditorContents("name");
             if (!proc.saveUserPreset(text))
                 AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Couldn't save", "Check the name and try again.");
         }
-        MessageManager::callAsync([safe = Component::SafePointer<PresetBar>(this)] { if (safe) safe->saveDialog.reset(); });
+        MessageManager::callAsync([safe] { if (safe) safe->saveDialog.reset(); });
     }));
 }
 

@@ -413,8 +413,9 @@ bool QuazarAudioProcessor::loadUserPreset(const juce::File& file) {
 // ------------------------------------------------------------------------------------ state
 
 void QuazarAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
-    apvts.state.setProperty("presetEdited", edited.load(), nullptr);
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, destData);
+    auto state = apvts.copyState(); // hosts may call this off the message thread: never write the live state
+    state.setProperty("presetEdited", edited.load(), nullptr);
+    if (auto xml = state.createXml()) copyXmlToBinary(*xml, destData);
 }
 
 void QuazarAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {

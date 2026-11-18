@@ -268,8 +268,9 @@ void UmbraAudioProcessor::processChunk(float* const* io, int numCh, const float*
 juce::AudioProcessorEditor* UmbraAudioProcessor::createEditor() { return new UmbraAudioProcessorEditor(*this); }
 
 void UmbraAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
-    presets->storeInState();
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, destData);
+    auto state = apvts.copyState(); // hosts may call this off the message thread: never write the live state
+    presets->storeInto(state);
+    if (auto xml = state.createXml()) copyXmlToBinary(*xml, destData);
 }
 
 void UmbraAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
