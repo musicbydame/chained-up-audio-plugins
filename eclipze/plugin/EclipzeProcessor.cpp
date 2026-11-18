@@ -44,11 +44,16 @@ std::unique_ptr<RefTrack> RefTrack::decode(const juce::File& file, juce::String&
     if ((double) reader->lengthInSamples / reader->sampleRate > 20.0 * 60.0) { err = file.getFileName() + " is over 20 minutes"; return {}; }
     const int n = (int) reader->lengthInSamples;
     const int nc = reader->numChannels >= 2 ? 2 : 1;
-    juce::AudioBuffer<float> buf(nc, n);
-    if (!reader->read(&buf, 0, n, 0, true, nc > 1)) { err = "Couldn't decode " + file.getFileName(); return {}; }
+    // decode straight into the track's own storage (a whole song is big: no second copy)
     RefAudio a;
     a.sampleRate = reader->sampleRate;
-    for (int c = 0; c < nc; ++c) a.ch[c].assign(buf.getReadPointer(c), buf.getReadPointer(c) + n);
+    float* dest[2] = { nullptr, nullptr };
+    for (int c = 0; c < nc; ++c) {
+        a.ch[c].resize((size_t) n);
+        dest[c] = a.ch[c].data();
+    }
+    juce::AudioBuffer<float> view(dest, nc, n); // refers to a.ch, owns nothing
+    if (!reader->read(&view, 0, n, 0, true, nc > 1)) { err = "Couldn't decode " + file.getFileName(); return {}; }
     return make(std::move(a), file.getFileNameWithoutExtension(), file.getFullPathName());
 }
 

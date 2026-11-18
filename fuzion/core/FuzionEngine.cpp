@@ -391,6 +391,8 @@ void Engine::process(float* const* main, int numCh, const float* const* side, in
             if (next != scopeRead.load(std::memory_order_acquire)) {
                 scope[(size_t) w] = acc;
                 scopeWrite.store(next, std::memory_order_release);
+            } else {
+                scopeOverflow.store(true, std::memory_order_relaxed); // nobody reading
             }
             accN = 0;
         }
@@ -418,6 +420,12 @@ void Engine::process(float* const* main, int numCh, const float* const* side, in
 int Engine::popScope(ScopeFrame* out, int maxFrames) {
     int r = scopeRead.load(std::memory_order_relaxed), count = 0;
     const int w = scopeWrite.load(std::memory_order_acquire);
+    // It filled up while nobody read it (the editor was closed): those frames are from back then,
+    // not now, so drop them rather than draw old audio.
+    if (scopeOverflow.exchange(false, std::memory_order_relaxed)) {
+        scopeRead.store(w, std::memory_order_release);
+        return 0;
+    }
     while (r != w && count < maxFrames) {
         out[count++] = scope[(size_t) r];
         r = (r + 1) % kScopeCapacity;

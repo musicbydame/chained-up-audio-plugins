@@ -76,11 +76,12 @@ private:
             return space == o.space && len == o.len && fftSize == o.fftSize && same(decay, o.decay) && same(tone, o.tone) && same(fs, o.fs);
         }
     };
+    // Kept between renders: the IR's spectrum (re-rendering with other settings reuses it) and the
+    // FFT setup. The work buffers are per render, so an idle renderer holds only these.
     IrKey cached;
     std::vector<float> irRe[2], irIm[2];
     umbra::Fft fft;
     int fftMax = 0;
-    std::vector<float> work, re, im, wet[2];
 };
 
 } // namespace implozion

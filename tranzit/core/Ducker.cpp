@@ -192,7 +192,7 @@ void Ducker::setTransport(double ppqAtBlockStart, double bpm, bool playing) {
 void Ducker::pushScope() {
     const int w = scopeWrite_.load(std::memory_order_relaxed);
     const int next = (w + 1) % kScopeCapacity;
-    if (next == scopeRead_.load(std::memory_order_acquire)) return; // UI not reading: drop
+    if (next == scopeRead_.load(std::memory_order_acquire)) { scopeOverflow_.store(true, std::memory_order_relaxed); return; } // UI not reading
     scope_[(size_t) w] = acc_;
     scopeWrite_.store(next, std::memory_order_release);
 }
@@ -200,6 +200,12 @@ void Ducker::pushScope() {
 int Ducker::popScope(ScopeFrame* out, int maxFrames) {
     int r = scopeRead_.load(std::memory_order_relaxed), n = 0;
     const int w = scopeWrite_.load(std::memory_order_acquire);
+    // It filled up while nobody read it (the editor was closed): those frames are from back then,
+    // not now, so drop them rather than draw old audio.
+    if (scopeOverflow_.exchange(false, std::memory_order_relaxed)) {
+        scopeRead_.store(w, std::memory_order_release);
+        return 0;
+    }
     while (r != w && n < maxFrames) {
         out[n++] = scope_[(size_t) r];
         r = (r + 1) % kScopeCapacity;

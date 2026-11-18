@@ -18,6 +18,7 @@
 #include <cmath>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -60,12 +61,21 @@ struct LiveParams {
     float outputDb = 0.0f;
 };
 
-// A riser rendered from a dropped sample, with the sample, ready to play.
+// A dropped sample at the session's rate (two channels).
+struct SampleAudio {
+    std::vector<float> ch[2];
+    int length() const { return (int) ch[0].size(); }
+};
+
+// A riser rendered from a dropped sample, with the sample, ready to play. The sample itself is
+// shared with the owner (and with every riser rendered from it), not copied per render. The audio
+// thread only reads through it; the reference count changes on the message thread only.
 struct SampleSource {
     Riser riser;
-    std::vector<float> hit[2];
+    std::shared_ptr<const SampleAudio> hit;
     double fs = 48000.0;
     float gapMs = 0.0f;
+    int hitLength() const { return hit != nullptr ? hit->length() : 0; }
 };
 
 class Engine {
@@ -147,7 +157,12 @@ private:
     std::array<Pending, 8> pending {};
     // jobs and results
     static constexpr int kJobs = 6, kVoices = 8;
+    // The job buffers (kJobs x 2 x jobCap) are only needed in live mode, so sample mode (the
+    // default) never allocates them: the render thread does, the first time live mode asks.
     std::array<Job, kJobs> jobs;
+    int jobCap = 0;
+    std::atomic<bool> jobsReady { false }, wantJobs { false };
+    void allocateJobs(); // render thread (or prepare, with the thread stopped)
     Spsc<int, 16> freeJobs, readyJobs;
     Spsc<Result, 16> results;
     Spsc<Riser*, 32> done;

@@ -177,14 +177,11 @@ void RiserRenderer::render(const float* const* source, int srcCh, int srcLen, in
     if (N > fftMax) {
         fft.prepare(N);
         fftMax = N;
-        work.assign((size_t) N, 0.0f);
-        re.assign((size_t) N / 2 + 1, 0.0f);
-        im.assign((size_t) N / 2 + 1, 0.0f);
-        for (auto& w : wet) w.assign((size_t) N, 0.0f);
         cached = {};
     }
     fft.setSize(N);
     const int K = N / 2 + 1;
+    std::vector<float> work((size_t) N, 0.0f), re((size_t) K), im((size_t) K);
     IrKey key;
     key.space = (int) p.space; key.len = irLen; key.fftSize = N;
     key.decay = p.decaySec; key.tone = p.tone; key.fs = fs;
@@ -204,20 +201,21 @@ void RiserRenderer::render(const float* const* source, int srcCh, int srcLen, in
     std::fill(work.begin(), work.begin() + N, 0.0f);
     for (int i = 0; i < H; ++i) work[(size_t) i] = src[(size_t) (preroll + H - 1 - i)]; // the hit, backwards
     fft.forward(work.data(), re.data(), im.data());
+    // riser sample j is t = riserLen - j before the onset: each channel's wet signal goes straight
+    // into the riser (through `work`, no full-length copy per channel)
     std::vector<float> yr((size_t) K), yi((size_t) K);
     for (int c = 0; c < 2; ++c) {
         for (int k = 0; k < K; ++k) {
             yr[(size_t) k] = re[(size_t) k] * irRe[c][(size_t) k] - im[(size_t) k] * irIm[c][(size_t) k];
             yi[(size_t) k] = re[(size_t) k] * irIm[c][(size_t) k] + im[(size_t) k] * irRe[c][(size_t) k];
         }
-        fft.inverse(yr.data(), yi.data(), wet[c].data());
+        fft.inverse(yr.data(), yi.data(), work.data());
+        for (int j = 0; j < riserLen; ++j) out.ch[c][(size_t) j] = work[(size_t) (H - 1 + (riserLen - j))];
     }
-
-    // riser sample j is t = riserLen - j before the onset; width as mid/side
+    // width as mid/side
     const float w = std::clamp(p.width, 0.0f, 1.0f);
     for (int j = 0; j < riserLen; ++j) {
-        const int i = H - 1 + (riserLen - j);
-        const float l = wet[0][(size_t) i], r = wet[1][(size_t) i];
+        const float l = out.ch[0][(size_t) j], r = out.ch[1][(size_t) j];
         const float m = 0.5f * (l + r), sd = 0.5f * (l - r) * w;
         out.ch[0][(size_t) j] = m + sd;
         out.ch[1][(size_t) j] = m - sd;
