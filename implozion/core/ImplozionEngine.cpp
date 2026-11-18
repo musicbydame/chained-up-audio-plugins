@@ -103,13 +103,15 @@ void Engine::prepare(double sampleRate, int numChannels) {
     channels = std::clamp(numChannels, 1, 2);
     ringLen = (int64_t) ((kMaxRiserCap + kSourceMax + kMargin) * fs) + 16384;
     for (auto& r : ring) r.assign((size_t) ringLen, 0.0f);
-    const int jobCap = (int) ((kSourceMax + kPreroll) * fs) + 64;
-    for (auto& j : jobs)
-        for (auto& c : j.ch) c.assign((size_t) jobCap, 0.0f);
+    jobCap = (int) ((kSourceMax + kPreroll) * fs) + 64;
     int idx;
     while (readyJobs.pop(idx)) {}
     while (freeJobs.pop(idx)) {}
-    for (int i = 0; i < kJobs; ++i) freeJobs.push(i);
+    // live mode now (or used before): allocate here; else the render thread does it when asked
+    const bool needJobs = !live.sampleMode || jobsReady.load();
+    jobsReady.store(false);
+    wantJobs.store(false);
+    if (needJobs) allocateJobs();
     fastA = coefMs(fs, 0.3); fastR = coefMs(fs, 15.0);
     slowA = coefMs(fs, 40.0); slowR = coefMs(fs, 250.0);
     setMaxRiser(maxRiser);
@@ -117,6 +119,13 @@ void Engine::prepare(double sampleRate, int numChannels) {
     renderFs.store(fs);
     running.store(true);
     thread = std::thread([this] { worker(); });
+}
+
+void Engine::allocateJobs() {
+    for (auto& j : jobs)
+        for (auto& ch : j.ch) ch.assign((size_t) jobCap, 0.0f);
+    for (int i = 0; i < kJobs; ++i) freeJobs.push(i); // the audio thread sees the buffers through this queue
+    jobsReady.store(true);
 }
 
 void Engine::reset() {
@@ -187,6 +196,7 @@ void Engine::dispatch(Pending& p) {
 void Engine::process(float* const* io, int numCh, int n, const int* midiNotes, int numMidi) {
     blockRunning.store(true);
     numCh = std::clamp(numCh, 1, 2);
+    if (!live.sampleMode && !jobsReady.load(std::memory_order_relaxed)) wantJobs.store(true, std::memory_order_relaxed);
 
     // sample mode: a new sample replaces the old one; voices still playing the old one stop here,
     // before anything reads them, so the owner may free it once this block has ended
@@ -204,7 +214,7 @@ void Engine::process(float* const* io, int numCh, int n, const int* midiNotes, i
                 v.src = s;
                 v.hitAt = hitAt;
                 v.start = hitAt - gap - s->riser.length();
-                v.end = hitAt + (int64_t) s->hit[0].size();
+                v.end = hitAt + (int64_t) s->hitLength();
                 return;
             }
     };
@@ -282,8 +292,8 @@ void Engine::process(float* const* io, int numCh, int n, const int* midiNotes, i
                 for (int c = 0; c < 2; ++c) add[c] += rz.ch[c][(size_t) j];
             if (v.src != nullptr) {
                 const int64_t k = t - v.hitAt;
-                if (k >= 0 && k < (int64_t) v.src->hit[0].size())
-                    for (int c = 0; c < 2; ++c) add[c] += v.src->hit[c][(size_t) k];
+                if (k >= 0 && k < (int64_t) v.src->hitLength())
+                    for (int c = 0; c < 2; ++c) add[c] += v.src->hit->ch[c][(size_t) k];
             }
             if (t >= v.end) finish(v);
         }
@@ -313,6 +323,7 @@ void Engine::worker() {
     RiserRenderer renderer;
     const double wfs = renderFs.load();
     while (running.load()) {
+        if (wantJobs.load(std::memory_order_relaxed) && !jobsReady.load()) allocateJobs(); // live mode was switched on
         bool any = false;
         int idx;
         while (readyJobs.pop(idx)) {

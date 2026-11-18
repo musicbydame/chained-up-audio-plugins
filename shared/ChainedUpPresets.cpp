@@ -13,7 +13,7 @@ PresetManager::PresetManager(AudioProcessorValueTreeState& state, std::vector<Fa
     : apvts(state), factory(std::move(f)), folderName(folder), extension(ext), excluded(std::move(ex)) {
     for (auto* prm : apvts.processor.getParameters())
         if (auto* r = dynamic_cast<RangedAudioParameter*>(prm)) apvts.addParameterListener(r->getParameterID(), this);
-    if (!factory.empty()) currentName = factory.front().name;
+    if (!factory.empty()) currentName = factory.front().name; // (nothing else can see it yet)
 }
 
 PresetManager::~PresetManager() {
@@ -26,8 +26,11 @@ void PresetManager::parameterChanged(const String& id, float) {
 }
 
 void PresetManager::setCurrent(const String& n, int index) {
-    currentName = n;
-    currentFactory = index;
+    {
+        const SpinLock::ScopedLockType l(nameLock);
+        currentName = n;
+    }
+    currentFactory.store(index);
     isEdited.store(false);
     storeInState();
 }
@@ -106,15 +109,19 @@ bool PresetManager::loadUser(const File& file) {
     return true;
 }
 
-void PresetManager::storeInState() {
-    apvts.state.setProperty("presetName", currentName, nullptr);
-    apvts.state.setProperty("presetFactory", currentFactory, nullptr);
-    apvts.state.setProperty("presetEdited", isEdited.load(), nullptr);
+void PresetManager::storeInto(ValueTree& state) const {
+    state.setProperty("presetName", name(), nullptr);
+    state.setProperty("presetFactory", currentFactory.load(), nullptr);
+    state.setProperty("presetEdited", isEdited.load(), nullptr);
 }
 
 void PresetManager::restoreFromState() {
-    currentName = apvts.state.getProperty("presetName", factory.empty() ? String("Init") : factory.front().name).toString();
-    currentFactory = (int) apvts.state.getProperty("presetFactory", 0);
+    const auto n = apvts.state.getProperty("presetName", factory.empty() ? String("Init") : factory.front().name).toString();
+    {
+        const SpinLock::ScopedLockType l(nameLock);
+        currentName = n;
+    }
+    currentFactory.store((int) apvts.state.getProperty("presetFactory", 0));
     isEdited.store((bool) apvts.state.getProperty("presetEdited", false));
 }
 
@@ -175,7 +182,9 @@ void PresetBar::showMenu() {
     m.addSeparator();
     m.addItem(20000, "Save as...");
     m.addItem(20001, "Show presets folder");
-    m.showMenuAsync(PopupMenu::Options().withTargetComponent(&name), [this, user](int r) {
+    // the bar can be deleted while the menu is open (the editor closes): JUCE still calls back, with 0
+    m.showMenuAsync(PopupMenu::Options().withTargetComponent(&name), [this, user, safe = Component::SafePointer<PresetBar>(this)](int r) {
+        if (safe == nullptr) return;
         if (r >= 1 && r <= presets.numFactory()) presets.loadFactory(r - 1);
         else if (r >= 10000 && r < 10000 + user.size()) presets.loadUser(user[r - 10000]);
         else if (r == 20000) save();
@@ -210,10 +219,13 @@ void PresetBar::save() {
     saveDialog->addTextEditor("name", presets.factoryIndex() > 0 ? presets.name() + " (mine)" : presets.name());
     saveDialog->addButton("Save", 1, KeyPress(KeyPress::returnKey));
     saveDialog->addButton("Cancel", 0, KeyPress(KeyPress::escapeKey));
-    saveDialog->enterModalState(true, ModalCallbackFunction::create([this](int result) {
+    // Deleting the bar deletes the dialog, and JUCE still calls back afterwards (with 0), so the
+    // callback must not touch `this` unless the bar is still alive.
+    saveDialog->enterModalState(true, ModalCallbackFunction::create([this, safe = Component::SafePointer<PresetBar>(this)](int result) {
+        if (safe == nullptr) return;
         if (result == 1 && saveDialog != nullptr && !presets.saveUser(saveDialog->getTextEditorContents("name")))
             AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Couldn't save", "Check the name and try again.");
-        MessageManager::callAsync([safe = Component::SafePointer<PresetBar>(this)] { if (safe) safe->saveDialog.reset(); });
+        MessageManager::callAsync([safe] { if (safe) safe->saveDialog.reset(); });
         timerCallback();
     }));
 }

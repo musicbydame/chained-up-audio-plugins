@@ -237,6 +237,32 @@ TEST(live_riser_lands_exactly_on_the_delayed_hit) {
     CHECK(std::abs(l2[hitOut + 100] - (l[hitOut + 100] + hit[100])) < 1e-5f); // riser tail is ~0 after the hit
 }
 
+TEST(live_mode_after_sample_mode_allocates_its_jobs_and_still_lands) {
+    // prepared in sample mode, the job buffers aren't allocated; switching to live mode has the
+    // render thread allocate them, and the first hit still gets its riser, on time
+    const double fs = 48000.0;
+    Engine e;
+    LiveParams lp;
+    lp.sampleMode = true;
+    e.setParams(lp, {});
+    e.prepare(fs, 2);
+    e.setMaxRiser(1.0);
+    lp.sampleMode = false;
+    lp.riserSec = 0.5; lp.thresholdDb = -30.0f; lp.dry = false;
+    e.setParams(lp, {});
+    e.reset();
+    const int L = e.latencySamples();
+    std::vector<float> l((size_t) (2.0 * fs) + (size_t) L, 0.0f), r = l;
+    const size_t hitAt = (size_t) (0.05 * fs); // soon after the switch
+    auto hit = makeHit(fs, 0, 0.3, 0.5);
+    for (size_t i = 0; i < hit.size(); ++i) l[hitAt + i] = r[hitAt + i] = hit[i];
+    runEngine(e, l, r, 512);
+    CHECK(e.ui.risers.load() == 1);
+    CHECK(e.ui.dropped.load() == 0);
+    const int end = lastAbove(l, 1e-4f);
+    CHECK(end >= 0 && std::abs((double) end - (double) (hitAt + (size_t) L)) < 0.002 * fs);
+}
+
 TEST(spacing_and_midi_triggers) {
     const double fs = 48000.0;
     // two hits 0.2 s apart with 0.5 s spacing: one riser
@@ -279,8 +305,10 @@ TEST(sample_mode_lands_on_the_midi_note) {
     s.fs = fs;
     s.riser.ch[0].assign((size_t) (0.4 * fs), 0.1f);
     s.riser.ch[1] = s.riser.ch[0];
-    s.hit[0].assign((size_t) (0.2 * fs), 0.5f);
-    s.hit[1] = s.hit[0];
+    auto hit = std::make_shared<SampleAudio>();
+    hit->ch[0].assign((size_t) (0.2 * fs), 0.5f);
+    hit->ch[1] = hit->ch[0];
+    s.hit = hit;
     Engine e;
     e.prepare(fs, 2);
     e.setMaxRiser(1.0);

@@ -161,6 +161,7 @@ private:
     std::vector<ScopeFrame> scope = std::vector<ScopeFrame>(kScopeCapacity);
     BandTap tap;
     std::atomic<int> scopeWrite { 0 }, scopeRead { 0 };
+    std::atomic<bool> scopeOverflow { false }; // filled up with nobody reading: what's in it is stale
 };
 
 // Correlation of the two bands' level contours in dB (exposed for tests).
