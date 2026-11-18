@@ -323,12 +323,18 @@ void Engine::worker() {
     RiserRenderer renderer;
     const double wfs = renderFs.load();
     while (running.load()) {
-        if (wantJobs.load(std::memory_order_relaxed) && !jobsReady.load()) allocateJobs(); // live mode was switched on
         bool any = false;
-        int idx;
+        int idx = -1;
+        Riser* r = nullptr;
+        bool handedBack = false;
+        // Out of memory must never escape this thread (it would terminate the host): drop the
+        // riser, give the job slot back and carry on.
+        try {
+        if (wantJobs.load(std::memory_order_relaxed) && !jobsReady.load()) allocateJobs(); // live mode was switched on
         while (readyJobs.pop(idx)) {
+            handedBack = false;
             auto& j = jobs[(size_t) idx];
-            auto* r = new Riser;
+            r = new Riser;
             const float* src[2] = { j.ch[0].data(), j.ch[1].data() };
             renderer.render(src, 2, j.len, j.preroll, wfs, j.riserLen, j.params, *r);
             const Result res { r, j.onset - j.gap - j.riserLen };
@@ -343,17 +349,26 @@ void Engine::worker() {
             s.riserSec = r->length() / wfs;
             s.hitSec = hitLen / wfs;
             freeJobs.push(idx);
+            handedBack = true;
             // hand the riser over first: the spectrum below is display-only and must never delay it
             const bool delivered = results.push(res);
-            if (delivered) spectrum(rr, 2, r->length(), wfs, s.specDb, s.spectro); // only this thread deletes risers
+            const int riserLen = r->length();
+            if (delivered) r = nullptr; // the audio thread owns it now (it comes back through `done`)
+            if (delivered) spectrum(rr, 2, riserLen, wfs, s.specDb, s.spectro); // only this thread deletes risers
             {
                 std::lock_guard<std::mutex> g(shownLock);
                 s.serial = shownData.serial + 1;
                 shownData = std::move(s);
             }
-            if (!delivered) delete r;
+            delete r;
+            r = nullptr;
             ui.risers.fetch_add(1, std::memory_order_relaxed);
             any = true;
+        }
+        } catch (...) {
+            delete r; // (only set while this thread still owns it)
+            if (idx >= 0 && !handedBack) freeJobs.push(idx);
+            ui.dropped.fetch_add(1, std::memory_order_relaxed);
         }
         Riser* d;
         while (done.pop(d)) delete d;

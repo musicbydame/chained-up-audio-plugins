@@ -308,7 +308,16 @@ void EclipzeAudioProcessor::loadReference(int si, const juce::File& file, double
     juce::WeakReference<EclipzeAudioProcessor> self(this);
     loader.addJob([self, si, gen, file, startOffset] {
         juce::String err;
-        std::shared_ptr<RefTrack> t(RefTrack::decode(file, err).release());
+        std::shared_ptr<RefTrack> t;
+        try { // an exception escaping this thread would take the whole host down
+            t.reset(RefTrack::decode(file, err).release());
+        } catch (const std::bad_alloc&) {
+            t.reset();
+            err = "Not enough memory to load " + file.getFileName();
+        } catch (...) {
+            t.reset();
+            err = "Couldn't decode " + file.getFileName();
+        }
         juce::MessageManager::callAsync([self, si, gen, t, err, startOffset]() mutable {
             auto* p = self.get();
             if (p == nullptr || p->loadGen[(size_t) si] != gen) return; // gone, or a newer load replaced this one

@@ -209,6 +209,7 @@ void ImplozionAudioProcessor::loadSample(const juce::File& file) {
     pool.addJob([self, file, fs] {
         juce::String err;
         std::shared_ptr<SampleAudio> audio;
+        try { // an exception escaping this thread would take the whole host down
         juce::AudioFormatManager formats;
         formats.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
@@ -245,6 +246,13 @@ void ImplozionAudioProcessor::loadSample(const juce::File& file) {
             if (start > 0)
                 for (auto& ch : audio->ch) ch.erase(ch.begin(), ch.begin() + start);
             if (peak <= 0.0f) { err = file.getFileName() + " is silent"; audio.reset(); }
+        }
+        } catch (const std::bad_alloc&) {
+            audio.reset();
+            err = "Not enough memory to load " + file.getFileName();
+        } catch (...) {
+            audio.reset();
+            err = "Couldn't decode " + file.getFileName();
         }
         juce::MessageManager::callAsync([self, file, audio, err] {
             auto* p = self.get();
@@ -296,14 +304,26 @@ void ImplozionAudioProcessor::startSampleRender() {
     auto audio = sampleAudio;
     juce::WeakReference<ImplozionAudioProcessor> self(this);
     pool.addJob([self, audio, rp, riserLen, srcLen, fs, gapMs, gen] {
-        auto src = std::make_unique<SampleSource>();
-        src->fs = fs;
-        src->gapMs = gapMs;
-        const int n = audio->length();
-        const float* ch[2] = { audio->ch[0].data(), audio->ch[1].data() };
-        static thread_local RiserRenderer renderer; // the pool has one thread: its IR cache carries over
-        renderer.render(ch, 2, juce::jmin(n, srcLen), 0, fs, riserLen, rp, src->riser);
-        src->hit = audio; // shared, not copied
+        std::unique_ptr<SampleSource> src;
+        try { // an exception escaping this thread would take the whole host down
+            src = std::make_unique<SampleSource>();
+            src->fs = fs;
+            src->gapMs = gapMs;
+            const int n = audio->length();
+            const float* ch[2] = { audio->ch[0].data(), audio->ch[1].data() };
+            static thread_local RiserRenderer renderer; // the pool has one thread: its IR cache carries over
+            renderer.render(ch, 2, juce::jmin(n, srcLen), 0, fs, riserLen, rp, src->riser);
+            src->hit = audio; // shared, not copied
+        } catch (...) {
+            juce::MessageManager::callAsync([self, gen] {
+                auto* p = self.get();
+                if (p == nullptr || gen != p->renderGen) return;
+                p->renderInFlight = false;
+                p->error = "Not enough memory to render the riser";
+                p->sampleChanged.sendChangeMessage();
+            });
+            return;
+        }
         juce::MessageManager::callAsync([self, gen, s = std::shared_ptr<SampleSource>(src.release())]() mutable {
             auto* p = self.get();
             if (p == nullptr) return;

@@ -112,7 +112,7 @@ private:
     juce::String currentName { "Init" };
     int factoryIndex = 0;
     std::atomic<bool> edited { false };
-    bool applyingPreset = false;
+    std::atomic<bool> applyingPreset { false }; // read on the audio thread when host automation arrives
 
     // fit capture: written by the audio thread while fitState == 1 (allocated in prepareToPlay)
     void sizeCapture(double sampleRate);
