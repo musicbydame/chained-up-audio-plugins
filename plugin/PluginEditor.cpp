@@ -289,8 +289,8 @@ void UmbraPanel::tick() {
 void UmbraPanel::paint(Graphics& g) {
     Cua::paintChassis(g, getLocalBounds(), kSideW);
     Cua::paintBrand(g, "UMBRA", "resonance suppressor + EQ", 20.0f, kSideW);
-    // maker mark in the free stretch of the bottom bar
-    Cua::paintMakerMark(g, Rectangle<int>(delta.getRight() + 8, delta.getY(), mix.getX() - 8 - (delta.getRight() + 8), delta.getHeight()).toFloat());
+    // maker mark at the bottom of the sidebar
+    Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, (float) kSideW - 32.0f, 30.0f));
 
     Cua::paintHeading(g, "resonance", Rectangle<float>(22, 92, 140, 28), Justification::centredLeft, 24.0f);
 
@@ -314,10 +314,6 @@ void UmbraPanel::paint(Graphics& g) {
         g.setFont(UmbraLookAndFeel::font(12.0f, true));
         g.drawText(dbText(-std::abs(cutShown)), chip.withTrimmedLeft(chip.getWidth() - 66).withTrimmedRight(10), Justification::centredRight);
     }
-
-    g.setColour(Palette::dim);
-    g.setFont(Cua::display(15.0f));
-    g.drawText("CHAINED UP AUDIO", Rectangle<int>(0, getHeight() - 32, kSideW, 18), Justification::centred);
 
     // ---- top bar: latency pill
     {

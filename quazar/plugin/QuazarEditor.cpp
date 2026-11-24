@@ -101,11 +101,11 @@ void EngineCard::paint(Graphics& g) {
 }
 
 void EngineCard::resized() {
-    power.setBounds(10, 8, 104, 24);
-    if (headerTabs) headerTabs->setBounds(getWidth() - 10 - tabsWidth, 8, tabsWidth, 24);
+    power.setBounds(10, 6, 104, 24);
+    if (headerTabs) headerTabs->setBounds(getWidth() - 10 - tabsWidth, 6, tabsWidth, 24);
     // one column pitch for every card (three knobs fill it), with fewer knobs centred on it, so the
     // two-knob cards don't push their knobs out to the edges
-    const int n = knobs.size(), pitch = (getWidth() - 20) / 3, y = 36, h = getHeight() - y - 4;
+    const int n = knobs.size(), pitch = (getWidth() - 20) / 3, y = 32, h = getHeight() - y - 4;
     const int x0 = (getWidth() - n * pitch) / 2;
     for (int i = 0; i < n; ++i) knobs[i]->setBounds(x0 + i * pitch, y, pitch, h);
 }
@@ -593,13 +593,12 @@ void QuazarPanel::caption(Graphics& g, const String& text, int x, int y) const {
 void QuazarPanel::paint(Graphics& g) {
     Cua::paintChassis(g, getLocalBounds(), 250);
     Cua::paintBrand(g, "QUAZAR", "pitch-tracking bass enhancer", 20.0f, 250);
+    Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, 250.0f - 32.0f, 30.0f));
 
     // right column
     const int rx = getWidth() - 16 - 212;
     g.setColour(Cua::side);
     g.fillRoundedRectangle(Rectangle<float>((float) rx - 8, 60, 228, (float) getHeight() - 60 - 16), Cua::kR);
-    // maker mark: the bottom bar is full here, so it sits in the right column's free bottom row
-    Cua::paintMakerMark(g, Rectangle<float>((float) getWidth() - 16 - 212, (float) autoGain.getY(), 212, (float) autoGain.getHeight()));
     caption(g, "saturation", rx, 68);
     caption(g, "tone", rx, 242);
     caption(g, "output filters", rx, 364);
@@ -619,8 +618,8 @@ void QuazarPanel::resized() {
     finishPicker.setBounds(cua::FinishPicker::boundsFor(250));
     const int W = getWidth(), H = getHeight();
     // engines (the sidebar keeps its design size)
-    int y = 72;
-    for (auto* c : { &sub, &root, &res, &harm }) { c->setBounds(14, y, 222, 132); y += 138; }
+    int y = 70;
+    for (auto* c : { &sub, &root, &res, &harm }) { c->setBounds(14, y, 222, 124); y += 129; }
 
     presets.setBounds(266, 16, 444, 30);
     fitButton.setBounds(720, 16, 120, 30);

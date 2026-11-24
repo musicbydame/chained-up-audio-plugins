@@ -1308,8 +1308,8 @@ void TranzitPanel::timerCallback() {
 void TranzitPanel::paint(Graphics& g) {
     Cua::paintChassis(g, getLocalBounds(), 250);
     Cua::paintBrand(g, "TRANZIT", "kick / bass spectral ducker", 20.0f, 250);
-    // maker mark in the free stretch of the bottom bar
-    Cua::paintMakerMark(g, Rectangle<int>(delta.getRight() + 8, delta.getY(), mix.getX() - 8 - (delta.getRight() + 8), delta.getHeight()).toFloat());
+    // maker mark at the bottom of the sidebar
+    Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, 250.0f - 32.0f, 30.0f));
 
     // sidechain status pill
     const bool connected = proc.sidechainConnected(), active = connected && proc.engine().sidechainActive();
@@ -1333,20 +1333,20 @@ void TranzitPanel::resized() {
     finishPicker.setBounds(cua::FinishPicker::boundsFor(250));
     // The sidebar keeps its design size; the main column and the view take the spare room.
     const int W = getWidth(), H = getHeight();
-    depth.setBounds(55, 76, 140, 166);
-    const int kw = 72, kh = 104;
+    depth.setBounds(55, 72, 140, 156);
+    const int kw = 72, kh = 100;
     const int xs[3] = { 16, 89, 162 };
-    threshold.setBounds(xs[0], 252, kw, kh);
-    range.setBounds(xs[1], 252, kw, kh);
-    precision.setBounds(xs[2], 252, kw, kh);
-    trigger.setBounds(20, 368, 210, 28);
-    curve.setBounds(20, 402, 210, 28);
-    length.setBounds(20, 436, 210, 28);
-    split.setBounds(20, 470, 112, 28);
-    splitFreq.setBounds(138, 470, 92, 28);
-    attack.setBounds(xs[0], 512, kw, kh);
-    hold.setBounds(xs[1], 512, kw, kh);
-    release.setBounds(xs[2], 512, kw, kh);
+    threshold.setBounds(xs[0], 236, kw, kh);
+    range.setBounds(xs[1], 236, kw, kh);
+    precision.setBounds(xs[2], 236, kw, kh);
+    trigger.setBounds(20, 344, 210, 28);
+    curve.setBounds(20, 376, 210, 28);
+    length.setBounds(20, 408, 210, 28);
+    split.setBounds(20, 440, 112, 28);
+    splitFreq.setBounds(138, 440, 92, 28);
+    attack.setBounds(xs[0], 478, kw, kh);
+    hold.setBounds(xs[1], 478, kw, kh);
+    release.setBounds(xs[2], 478, kw, kh);
 
     listen.setBounds(W - 16 - 128, 16, 128, 28);
     lookahead.setBounds(listen.getX() - 12 - 96, 16, 96, 28);
