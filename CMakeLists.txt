@@ -139,23 +139,23 @@ if(UMBRA_BUILD_TESTS)
   add_test(NAME implozion_tests COMMAND implozion_tests)
 endif()
 
-# ---------------------------------------------------------------- ASTERIZM core + tests
-add_library(asterizm_core STATIC asterizm/core/Theory.cpp asterizm/core/Analyzer.cpp asterizm/core/Generator.cpp asterizm/core/Player.cpp core/Fft.cpp)
-target_include_directories(asterizm_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/asterizm/core ${CMAKE_CURRENT_SOURCE_DIR}/core)
-set_target_properties(asterizm_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# ---------------------------------------------------------------- PRYZM core + tests
+add_library(pryzm_core STATIC pryzm/core/Theory.cpp pryzm/core/Analyzer.cpp pryzm/core/Generator.cpp pryzm/core/Player.cpp pryzm/core/Fit.cpp core/Fft.cpp)
+target_include_directories(pryzm_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/pryzm/core ${CMAKE_CURRENT_SOURCE_DIR}/core)
+set_target_properties(pryzm_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
-  target_compile_definitions(asterizm_core PUBLIC _USE_MATH_DEFINES)
+  target_compile_definitions(pryzm_core PUBLIC _USE_MATH_DEFINES)
 endif()
 if(APPLE)
-  target_link_libraries(asterizm_core PUBLIC "-framework Accelerate")
+  target_link_libraries(pryzm_core PUBLIC "-framework Accelerate")
 endif()
 if(UMBRA_BUILD_TESTS)
-  add_executable(asterizm_tests tests/main.cpp asterizm/tests/test_asterizm.cpp)
-  target_include_directories(asterizm_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-  target_link_libraries(asterizm_tests PRIVATE asterizm_core)
-  add_test(NAME asterizm_tests COMMAND asterizm_tests)
-  add_executable(asterizm-cli asterizm/tools/asterizm-cli.cpp)
-  target_link_libraries(asterizm-cli PRIVATE asterizm_core)
+  add_executable(pryzm_tests tests/main.cpp pryzm/tests/test_pryzm.cpp)
+  target_include_directories(pryzm_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(pryzm_tests PRIVATE pryzm_core)
+  add_test(NAME pryzm_tests COMMAND pryzm_tests)
+  add_executable(pryzm-cli pryzm/tools/pryzm-cli.cpp)
+  target_link_libraries(pryzm-cli PRIVATE pryzm_core)
 endif()
 
 # ---------------------------------------------------------------- plug-in
@@ -439,13 +439,13 @@ if(UMBRA_BUILD_PLUGIN)
     implozion_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
-  # ---------------------------------------------------------------- ASTERIZM plug-in
-  juce_add_plugin(Asterizm
-    PRODUCT_NAME "ASTERIZM"
+  # ---------------------------------------------------------------- PRYZM plug-in
+  juce_add_plugin(Pryzm
+    PRODUCT_NAME "PRYZM"
     COMPANY_NAME "Chained Up Audio"
-    BUNDLE_ID "com.chainedupaudio.asterizm"
+    BUNDLE_ID "com.chainedupaudio.pryzm"
     PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Astz
+    PLUGIN_CODE Pryz
     FORMATS ${UMBRA_FORMATS}
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
@@ -455,27 +455,27 @@ if(UMBRA_BUILD_PLUGIN)
     VST3_CATEGORIES Fx Tools
     AU_MAIN_TYPE kAudioUnitType_Effect
     COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
-  set(ASTERIZM_UI_SOURCES asterizm/plugin/AsterizmProcessor.cpp asterizm/plugin/AsterizmEditor.cpp shared/ChainedUpTheme.cpp shared/ChainedUpPresets.cpp)
+  set(PRYZM_UI_SOURCES pryzm/plugin/PryzmProcessor.cpp pryzm/plugin/PryzmEditor.cpp shared/ChainedUpTheme.cpp shared/ChainedUpPresets.cpp)
   # MP3 for dropped vocals; no hidden MIDI CC parameters (it takes no MIDI)
-  set(ASTERIZM_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
-  target_sources(Asterizm PRIVATE ${ASTERIZM_UI_SOURCES})
-  target_include_directories(Asterizm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
-  target_compile_definitions(Asterizm PUBLIC ${ASTERIZM_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
-  target_link_libraries(Asterizm
+  set(PRYZM_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
+  target_sources(Pryzm PRIVATE ${PRYZM_UI_SOURCES})
+  target_include_directories(Pryzm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(Pryzm PUBLIC ${PRYZM_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Pryzm
     PRIVATE
-      asterizm_core
+      pryzm_core
       juce::juce_audio_utils
     PUBLIC
       juce::juce_recommended_config_flags
       juce::juce_recommended_lto_flags
       juce::juce_recommended_warning_flags)
 
-  juce_add_console_app(AsterizmSnapshot PRODUCT_NAME "asterizm-snapshot")
-  target_sources(AsterizmSnapshot PRIVATE asterizm/tools/asterizm-snapshot.cpp ${ASTERIZM_UI_SOURCES})
-  target_include_directories(AsterizmSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
-  target_compile_definitions(AsterizmSnapshot PRIVATE ${ASTERIZM_DEFS} JucePlugin_Name="ASTERIZM" JUCE_MODAL_LOOPS_PERMITTED=1)
-  target_link_libraries(AsterizmSnapshot PRIVATE
-    asterizm_core
+  juce_add_console_app(PryzmSnapshot PRODUCT_NAME "pryzm-snapshot")
+  target_sources(PryzmSnapshot PRIVATE pryzm/tools/pryzm-snapshot.cpp ${PRYZM_UI_SOURCES})
+  target_include_directories(PryzmSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(PryzmSnapshot PRIVATE ${PRYZM_DEFS} JucePlugin_Name="PRYZM" JUCE_MODAL_LOOPS_PERMITTED=1)
+  target_link_libraries(PryzmSnapshot PRIVATE
+    pryzm_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 endif()
