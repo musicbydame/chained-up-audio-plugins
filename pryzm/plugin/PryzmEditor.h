@@ -48,15 +48,6 @@ struct PzToggle : juce::TextButton {
     PzAPVTS::ButtonAttachment attachment;
 };
 
-class PzTabs : public juce::Component {
-public:
-    PzTabs(PzAPVTS& state, const char* id, const juce::StringArray& labels, const juce::String& tip);
-    void resized() override;
-private:
-    juce::OwnedArray<juce::TextButton> tabs;
-    juce::ParameterAttachment attachment;
-};
-
 struct PzCombo : juce::Component {
     PzCombo(PzAPVTS& state, const char* id, const juce::String& tip);
     void resized() override { box.setBounds(getLocalBounds()); }
@@ -74,18 +65,6 @@ private:
     juce::String title;
     juce::Component* header = nullptr;
     int headerW = 0;
-};
-
-// Drag this into Live to get the progression as a MIDI clip.
-class MidiDragHandle : public juce::Component, public juce::SettableTooltipClient {
-public:
-    explicit MidiDragHandle(PryzmAudioProcessor& p) : proc(p) { setMouseCursor(juce::MouseCursor::DraggingHandCursor); }
-    void paint(juce::Graphics&) override;
-    void mouseDrag(const juce::MouseEvent&) override;
-    void mouseUp(const juce::MouseEvent&) override { dragging = false; repaint(); }
-private:
-    PryzmAudioProcessor& proc;
-    bool dragging = false;
 };
 
 // One option as a card: its chords, a mini piano roll, and where it comes from. Click to pick it
@@ -167,15 +146,13 @@ private:
     cua::FinishPicker finishPicker;
     juce::TooltipWindow tooltips { this, 600 };
     cua::PresetBar presets;
-    PzCard keyCard, shapeCard, sourceCard, midiCard, voiceCard, fitCard;
-    PzCombo keyBox, scaleBox, flavourBox, rateBox, phraseBox, captureBars, rhythmBox, voicingBox, soundBox;
+    PzCard keyCard, shapeCard, sourceCard;
+    PzCombo keyBox, scaleBox, flavourBox, captureBars, rhythmBox, soundBox;
     PzKnob density, colour;
-    PzTabs materialTabs, bassTabs;
-    PzField registerField, level, output;
+    PzField level, output;
     ProgressionView view;
     juce::OwnedArray<MidiCard> cards;
-    juce::TextButton fit { "fit" }, newIdeas { "new ideas" }, load { "load..." }, capture { "capture" }, save { "save .mid" }, play { "play" };
-    MidiDragHandle drag;
+    juce::TextButton fit { "auto" }, newIdeas { "new ideas" }, load { "load" }, capture { "capture" }, save { "save .mid" }, play { "play" };
     juce::Label status;
     PzToggle bypass, preview;
     std::unique_ptr<juce::FileChooser> chooser;

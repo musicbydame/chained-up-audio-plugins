@@ -443,6 +443,7 @@ if(UMBRA_BUILD_PLUGIN)
   juce_add_plugin(Pryzm
     PRODUCT_NAME "PRYZM"
     COMPANY_NAME "Chained Up Audio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/pryzm.png"
     BUNDLE_ID "com.chainedupaudio.pryzm"
     PLUGIN_MANUFACTURER_CODE Chup
     PLUGIN_CODE Pryz

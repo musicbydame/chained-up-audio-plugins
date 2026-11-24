@@ -33,7 +33,19 @@ std::unique_ptr<juce::AudioParameterFloat> decibels(const char* id, const juce::
 }
 
 const juce::String kExportFolder = "Chained Up Audio/PRYZM";
-const juce::StringArray kKeys { "Auto", "C", "C#/Db", "D", "Eb", "E", "F", "F#/Gb", "G", "Ab", "A", "Bb", "B" };
+const juce::StringArray kKeys {
+    "Auto", "C",
+    juce::String::fromUTF8("C\xe2\x99\xaf/D\xe2\x99\xad"),
+    "D",
+    juce::String::fromUTF8("E\xe2\x99\xad"),
+    "E", "F",
+    juce::String::fromUTF8("F\xe2\x99\xaf/G\xe2\x99\xad"),
+    "G",
+    juce::String::fromUTF8("A\xe2\x99\xad"),
+    "A",
+    juce::String::fromUTF8("B\xe2\x99\xad"),
+    "B"
+};
 const juce::StringArray kScales { "Auto", "Major", "Minor", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Harmonic Minor" };
 
 uint64_t fnv(uint64_t h, double v) {

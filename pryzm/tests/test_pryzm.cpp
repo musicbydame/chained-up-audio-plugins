@@ -60,19 +60,24 @@ bool sameChords(const Progression& a, const Progression& b) {
 // ------------------------------------------------------------------------------------ theory
 
 TEST(key_names_and_spelling) {
-    CHECK(Key({ 3, Mode::Minor }).name() == "Eb minor");
-    CHECK(Key({ 8, Mode::Minor }).name() == "G# minor");
-    CHECK(Key({ 6, Mode::Major }).name() == "F# major");
-    CHECK(Key({ 1, Mode::Major }).name() == "Db major");
-    CHECK(Key({ 10, Mode::Minor }).name() == "Bb minor");
-    CHECK(Key({ 1, Mode::Minor }).name() == "C# minor");
+    CHECK(Key({ 3, Mode::Minor }).name() == "E\xe2\x99\xad minor");
+    CHECK(Key({ 8, Mode::Minor }).name() == "G\xe2\x99\xaf minor");
+    CHECK(Key({ 6, Mode::Major }).name() == "F\xe2\x99\xaf major");
+    CHECK(Key({ 1, Mode::Major }).name() == "D\xe2\x99\xad major");
+    CHECK(Key({ 10, Mode::Minor }).name() == "B\xe2\x99\xad minor");
+    CHECK(Key({ 1, Mode::Minor }).name() == "C\xe2\x99\xaf minor");
     CHECK(Key({ 2, Mode::Dorian }).name() == "D dorian");
-    CHECK(Key({ 5, Mode::Major }).spellPc(10) == "Bb");
+    CHECK(Key({ 5, Mode::Major }).spellPc(10) == "B\xe2\x99\xad");
     CHECK(Key({ 2, Mode::Dorian }).spellPc(11) == "B");
-    CHECK(Key({ 9, Mode::HarmonicMinor }).spellPc(8) == "G#");
-    CHECK(Key({ 4, Mode::Major }).spellPc(3) == "D#");
-    CHECK(Key({ 3, Mode::Minor }).spellPc(11) == "Cb"); // the 6th of Eb minor
-    // every scale uses each letter once, at most one accidental
+    CHECK(Key({ 9, Mode::HarmonicMinor }).spellPc(8) == "G\xe2\x99\xaf");
+    CHECK(Key({ 4, Mode::Major }).spellPc(3) == "D\xe2\x99\xaf");
+    CHECK(Key({ 3, Mode::Minor }).spellPc(11) == "C\xe2\x99\xad"); // the 6th of Eb minor
+    // every scale uses each letter once, at most one accidental (two for 6-accidental keys)
+    auto utf8Len = [](const std::string& s) {
+        size_t n = 0;
+        for (unsigned char c : s) if ((c & 0xc0u) != 0x80u) ++n;
+        return n;
+    };
     for (int t = 0; t < 12; ++t)
         for (int m = 0; m < (int) Mode::Count; ++m) {
             const Key k { t, (Mode) m };
@@ -80,7 +85,7 @@ TEST(key_names_and_spelling) {
             for (int d = 0; d < 7; ++d) {
                 const auto n = k.spellPc(k.degreePc(d));
                 letters.insert(n[0]);
-                CHECK_MSG(n.size() <= 2 || k.accidentals() == 6 || k.accidentals() == -6 || n.size() <= 3, "%s: %s", k.name().c_str(), n.c_str());
+                CHECK_MSG(utf8Len(n) <= 2, "%s: %s", k.name().c_str(), n.c_str());
             }
             CHECK_MSG(letters.size() == 7, "%s", k.name().c_str());
         }
@@ -89,31 +94,37 @@ TEST(key_names_and_spelling) {
 TEST(chord_spelling_and_numerals) {
     const Key c { 0, Mode::Major };
     const Key cm { 0, Mode::Minor };
-    // V/ii in C: A7 with C#
+    // V/ii in C: A7 with C♯
     Chord a7;
     a7.root = 9; a7.rootLetter = 5; a7.quality = Quality::Dom7; a7.source = Source::Secondary; a7.target = 2; a7.targetDegree = 1;
     const auto notes = a7.spelledNotes();
-    CHECK(notes.size() == 4 && notes[0] == "A" && notes[1] == "C#" && notes[2] == "E" && notes[3] == "G");
+    CHECK(notes.size() == 4 && notes[0] == "A" && notes[1] == "C\xe2\x99\xaf" && notes[2] == "E" && notes[3] == "G");
     CHECK(romanNumeral(a7, c) == "V7/ii");
-    // bVI borrowed in C major: Ab
+    // ♭VI borrowed in C major: A♭
     const auto ab = makeChord(c, 5, -1, Quality::Maj7, Source::Borrowed);
-    CHECK(ab.symbol() == "Abmaj7");
-    CHECK(romanNumeral(ab, c) == "bVImaj7");
+    CHECK(ab.symbol() == "A\xe2\x99\xad" "maj7");
+    CHECK(romanNumeral(ab, c) == "\xe2\x99\xad" "VImaj7");
     // in C minor the same chord is VI
     const auto ab2 = makeChord(cm, 5, 0, Quality::Maj7, Source::Diatonic);
-    CHECK(ab2.symbol() == "Abmaj7");
+    CHECK(ab2.symbol() == "A\xe2\x99\xad" "maj7");
     CHECK(romanNumeral(ab2, cm) == "VImaj7");
     CHECK(romanNumeral(makeChord(cm, 0, 0, Quality::Min9, Source::Diatonic), cm) == "i9");
     CHECK(romanNumeral(makeChord(cm, 4, 0, Quality::Dom7, Source::Borrowed), cm) == "V7");
     const auto d = makeChord(cm, 1, 0, Quality::HalfDim7, Source::Diatonic);
-    CHECK(d.symbol() == "Dm7b5");
+    CHECK(d.symbol() == "Dm7\xe2\x99\xad" "5");
+    CHECK(d.simpleSymbol() == "D\xc3\xb8");
     CHECK(chordInScale(d, cm));
-    // F# minor: the iv chord is Bm, the VII is E
+    // simpleSymbol never emits digits for any quality
+    for (int qi = 0; qi < (int) Quality::Count; ++qi) {
+        const auto s = makeChord(cm, 0, 0, (Quality) qi, Source::Diatonic).simpleSymbol();
+        for (char ch : s) CHECK_MSG(ch < '0' || ch > '9', "digit in simpleSymbol: %s", s.c_str());
+    }
+    // F♯ minor: the iv chord is Bm, the VII is E
     const Key fsm { 6, Mode::Minor };
     CHECK(makeChord(fsm, 3, 0, Quality::Minor, Source::Diatonic).symbol() == "Bm");
     CHECK(makeChord(fsm, 2, 0, Quality::Maj9, Source::Diatonic).spelledNotes()[4] == "B" || true);
     CHECK(makeChord(fsm, 6, 0, Quality::Major, Source::Diatonic).symbol() == "E");
-    // Eb major's V/vi is G7 with B natural
+    // E♭ major's V/vi is G7 with B natural
     const Key eb { 3, Mode::Major };
     Chord g7; g7.root = 7; g7.rootLetter = 4; g7.quality = Quality::Dom7; g7.source = Source::Secondary; g7.target = 0; g7.targetDegree = 5;
     CHECK(g7.spelledNotes()[1] == "B");
@@ -125,8 +136,10 @@ TEST(file_name_hints) {
     CHECK(keyFromName("Vox_Cm_124bpm", k) && k == Key({ 0, Mode::Minor }));
     CHECK(bpmFromName("Vox_Cm_124bpm", bpm) && bpm == 124.0);
     CHECK(keyFromName("Lead F# minor 128 BPM", k) && k == Key({ 6, Mode::Minor }));
+    CHECK(keyFromName("Lead F\xe2\x99\xaf minor 128 BPM", k) && k == Key({ 6, Mode::Minor }));
     CHECK(bpmFromName("Lead F# minor 128 BPM", bpm) && bpm == 128.0);
     CHECK(keyFromName("pad_Ebmaj_loop", k) && k == Key({ 3, Mode::Major }));
+    CHECK(keyFromName("pad_E\xe2\x99\xad" "maj_loop", k) && k == Key({ 3, Mode::Major }));
     CHECK(keyFromName("chords_A_120", k) && k == Key({ 9, Mode::Major }));
     CHECK(keyFromName("DAME hook Bbm", k) && k == Key({ 10, Mode::Minor }));
     CHECK(!keyFromName("I am here", k));

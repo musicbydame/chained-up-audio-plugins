@@ -11,6 +11,13 @@ namespace {
 constexpr int kLetterPc[7] = { 0, 2, 4, 5, 7, 9, 11 };  // C D E F G A B
 constexpr char kLetters[7] = { 'C', 'D', 'E', 'F', 'G', 'A', 'B' };
 
+constexpr const char* kFlat        = "\xe2\x99\xad";      // ♭
+constexpr const char* kSharp       = "\xe2\x99\xaf";      // ♯
+constexpr const char* kDoubleFlat  = "\xf0\x9d\x84\xab";  // 𝄫
+constexpr const char* kDoubleSharp = "\xf0\x9d\x84\xaa";  // 𝄪
+constexpr const char* kDim         = "\xc2\xb0";          // °
+constexpr const char* kHalfDim     = "\xc3\xb8";          // ø
+
 const std::array<std::array<int, 7>, (size_t) Mode::Count> kSteps = { {
     { 0, 2, 4, 5, 7, 9, 11 },  // major
     { 0, 2, 3, 5, 7, 8, 10 },  // natural minor
@@ -60,15 +67,15 @@ std::vector<QualityInfo> buildQualities() {
     };
     set(Quality::Major, "", { 0, 4, 7 }, { 1, 3, 5 });
     set(Quality::Minor, "m", { 0, 3, 7 }, { 1, 3, 5 });
-    set(Quality::Dim, "dim", { 0, 3, 6 }, { 1, 3, 5 });
+    set(Quality::Dim, "\xc2\xb0", { 0, 3, 6 }, { 1, 3, 5 });
     set(Quality::Aug, "+", { 0, 4, 8 }, { 1, 3, 5 });
     set(Quality::Sus2, "sus2", { 0, 2, 7 }, { 1, 2, 5 });
     set(Quality::Sus4, "sus4", { 0, 5, 7 }, { 1, 4, 5 });
     set(Quality::Maj7, "maj7", { 0, 4, 7, 11 }, { 1, 3, 5, 7 });
     set(Quality::Min7, "m7", { 0, 3, 7, 10 }, { 1, 3, 5, 7 });
     set(Quality::Dom7, "7", { 0, 4, 7, 10 }, { 1, 3, 5, 7 }, true);
-    set(Quality::HalfDim7, "m7b5", { 0, 3, 6, 10 }, { 1, 3, 5, 7 });
-    set(Quality::Dim7, "dim7", { 0, 3, 6, 9 }, { 1, 3, 5, 7 });
+    set(Quality::HalfDim7, "m7\xe2\x99\xad" "5", { 0, 3, 6, 10 }, { 1, 3, 5, 7 });
+    set(Quality::Dim7, "\xc2\xb0" "7", { 0, 3, 6, 9 }, { 1, 3, 5, 7 });
     set(Quality::MinMaj7, "mMaj7", { 0, 3, 7, 11 }, { 1, 3, 5, 7 });
     set(Quality::Maj6, "6", { 0, 4, 7, 9 }, { 1, 3, 5, 6 });
     set(Quality::Min6, "m6", { 0, 3, 7, 9 }, { 1, 3, 5, 6 });
@@ -78,7 +85,7 @@ std::vector<QualityInfo> buildQualities() {
     set(Quality::Min9, "m9", { 0, 3, 7, 10, 14 }, { 1, 3, 5, 7, 9 });
     set(Quality::Dom9, "9", { 0, 4, 7, 10, 14 }, { 1, 3, 5, 7, 9 }, true);
     set(Quality::Min11, "m11", { 0, 3, 7, 10, 14, 17 }, { 1, 3, 5, 7, 9, 11 });
-    set(Quality::Maj7Sharp11, "maj7#11", { 0, 4, 7, 11, 18 }, { 1, 3, 5, 7, 11 });
+    set(Quality::Maj7Sharp11, "maj7\xe2\x99\xaf" "11", { 0, 4, 7, 11, 18 }, { 1, 3, 5, 7, 11 });
     set(Quality::SixNine, "6/9", { 0, 4, 7, 9, 14 }, { 1, 3, 5, 6, 9 });
     set(Quality::Dom7Sus4, "7sus4", { 0, 5, 7, 10 }, { 1, 4, 5, 7 }, true);
     set(Quality::Dom9Sus4, "9sus4", { 0, 5, 7, 10, 14 }, { 1, 4, 5, 7, 9 }, true);
@@ -118,7 +125,7 @@ const char* numeralSuffix(Quality q) {
         case Quality::Maj9: return "maj9";
         case Quality::Min9: case Quality::Dom9: return "9";
         case Quality::Min11: return "11";
-        case Quality::Maj7Sharp11: return "maj7#11";
+        case Quality::Maj7Sharp11: return "maj7\xe2\x99\xaf" "11";
         case Quality::SixNine: return "6/9";
         case Quality::Dom7Sus4: return "7sus4";
         case Quality::Dom9Sus4: return "9sus4";
@@ -181,8 +188,10 @@ std::string Key::spell(int pc, int letter) {
     letter = ((letter % 7) + 7) % 7;
     const int a = accidentalFor(pc, letter);
     std::string s(1, kLetters[letter]);
-    if (a > 0) s += std::string((size_t) std::min(a, 2), '#');
-    if (a < 0) s += std::string((size_t) std::min(-a, 2), 'b');
+    if (a == 1) s += kSharp;
+    else if (a >= 2) s += kDoubleSharp;
+    else if (a == -1) s += kFlat;
+    else if (a <= -2) s += kDoubleFlat;
     return s;
 }
 
@@ -238,6 +247,30 @@ std::string Chord::rootName() const { return Key::spell(root, rootLetter); }
 
 std::string Chord::symbol() const { return rootName() + qualityInfo(quality).symbol; }
 
+std::string Chord::simpleSymbol() const {
+    const char* q = "";
+    switch (quality) {
+        case Quality::Minor:
+        case Quality::Min6:
+        case Quality::Min7:
+        case Quality::MinAdd9:
+        case Quality::Min9:
+        case Quality::Min11:
+        case Quality::Min7Add11:
+        case Quality::MinMaj7: q = "m"; break;
+        case Quality::Dim:
+        case Quality::Dim7: q = kDim; break;
+        case Quality::HalfDim7: q = kHalfDim; break;
+        case Quality::Aug: q = "+"; break;
+        case Quality::Sus2:
+        case Quality::Sus4:
+        case Quality::Dom7Sus4:
+        case Quality::Dom9Sus4: q = "sus"; break;
+        default: q = ""; break;
+    }
+    return rootName() + q;
+}
+
 std::vector<std::string> Chord::spelledNotes() const {
     const auto& q = qualityInfo(quality);
     std::vector<std::string> out;
@@ -253,10 +286,10 @@ void degreeAndAlteration(const Chord& c, const Key& k, int& degree, int& alt) {
     if (alt > 6) alt -= 12;
 }
 std::string accidentalPrefix(int alt) {
-    if (alt == -1) return "b";
-    if (alt == 1) return "#";
-    if (alt == -2) return "bb";
-    if (alt == 2) return "##";
+    if (alt == -1) return kFlat;
+    if (alt == 1) return kSharp;
+    if (alt == -2) return kDoubleFlat;
+    if (alt == 2) return kDoubleSharp;
     return "";
 }
 } // namespace
@@ -266,7 +299,7 @@ std::string romanNumeral(const Chord& c, const Key& k) {
     const bool lowerCase = q.minorThird;
     if ((c.source == Source::Secondary || c.source == Source::TritoneSub) && c.target >= 0) {
         const bool toTonic = wrap12(c.target - k.tonic) == 0;
-        std::string head = c.source == Source::Secondary ? "V" : "bII";
+        std::string head = c.source == Source::Secondary ? std::string("V") : std::string(kFlat) + "II";
         head += numeralSuffix(c.quality);
         if (toTonic) return head;
         // the target's numeral: its degree and whether the scale makes it minor
@@ -357,11 +390,16 @@ bool parseKeyToken(const std::string& t, const std::string& next, Key& out, bool
     int pc = kLetterPc[letter];
     size_t i = 1;
     bool hasAccidental = false;
-    if (i < t.size() && (t[i] == '#' || t[i] == 's')) {
+    if (i < t.size() && (t[i] == '#' || t[i] == 's' || t.compare(i, 3, kSharp) == 0)) {
         if (t[i] == 's' && t.compare(i, 5, "sharp") == 0) i += 5;
         else if (t[i] == '#') ++i;
+        else if (t.compare(i, 3, kSharp) == 0) i += 3;
         else return false;
         pc += 1;
+        hasAccidental = true;
+    } else if (i < t.size() && t.compare(i, 3, kFlat) == 0) {
+        i += 3;
+        pc -= 1;
         hasAccidental = true;
     } else if (i < t.size() && t[i] == 'b' && (t.size() == 2 || t.compare(i, 2, "bm") == 0 || t.compare(i, 4, "bmin") == 0 || t.compare(i, 4, "bmaj") == 0 ||
                                               t.compare(i, 6, "bminor") == 0 || t.compare(i, 6, "bmajor") == 0)) {
@@ -429,8 +467,8 @@ bool keyFromName(const std::string& name, Key& out) {
 }
 
 std::string pcName(int pc, bool preferFlats) {
-    static const char* sharps[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-    static const char* flats[12] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+    static const char* sharps[12] = { "C", "C\xe2\x99\xaf", "D", "D\xe2\x99\xaf", "E", "F", "F\xe2\x99\xaf", "G", "G\xe2\x99\xaf", "A", "A\xe2\x99\xaf", "B" };
+    static const char* flats[12]  = { "C", "D\xe2\x99\xad", "D", "E\xe2\x99\xad", "E", "F", "G\xe2\x99\xad", "G", "A\xe2\x99\xad", "A", "B\xe2\x99\xad", "B" };
     return preferFlats ? flats[wrap12(pc)] : sharps[wrap12(pc)];
 }
 

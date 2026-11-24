@@ -73,8 +73,9 @@ struct Chord {
     bool has(int pc) const;
     int intervalOf(int pc) const; // semitones above the root (0..11) for a chord tone, -1 otherwise
     std::string rootName() const;
-    std::string symbol() const;   // "Ebmaj9", "F#m7b5" (bass not included)
-    std::vector<std::string> spelledNotes() const; // "Eb", "G", "Bb", "D", "F"
+    std::string symbol() const;       // full theory symbol ("E♭maj9", "F♯m7♭5")
+    std::string simpleSymbol() const; // clean notation with no extension numbers ("E♭", "F♯ø", "A♭m")
+    std::vector<std::string> spelledNotes() const; // "E♭", "G", "B♭", "D", "F"
     bool operator==(const Chord& o) const { return root == o.root && quality == o.quality; }
     bool operator!=(const Chord& o) const { return !(*this == o); }
 };
