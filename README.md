@@ -5,7 +5,7 @@
 
 # Chained Up Audio Plugins
 
-Six mixing plug-ins by Chained Up Audio, made for bass-heavy electronic music.
+Seven plug-ins by Chained Up Audio, made for bass-heavy electronic music: six for mixing and one for writing.
 VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three hardware finishes (Chrome, Frost and Lime: pick one with the swatches at the top of any plug-in's sidebar and every plug-in follows), a preset browser, and the same resizing: drag to any size and the whole window scales, keeping its proportions.
 
 | Plug-in | What it does |
@@ -16,6 +16,7 @@ VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three h
 | [**QUAZAR**](#quazar) | Pitch-tracking bass enhancer |
 | [**FUZION**](#fuzion) | Glue compressor that makes a sub and a mid/top bass one sound |
 | [**IMPLOZION**](#implozion) | Reverse-reverb risers that land exactly on the hit |
+| [**ASTERIZM**](#asterizm) | Chord progressions written under a vocal, lead or sample |
 
 ---
 
@@ -63,6 +64,20 @@ Reverse-reverb risers that end exactly on the hit. In live mode it delays the tr
 
 ![IMPLOZION](docs/images/implozion.png)
 
+### ASTERIZM
+Writes chord progressions under a vocal, a lead or a sample. Drop a file (WAV, AIFF, FLAC, MP3 or a MIDI clip), or capture the track in time with Live. ASTERIZM hears the notes (it measures the recording's tuning first, so a slightly flat vocal still reads right) and the key. It then writes four different progressions. Pick one, click any chord to swap it for another that fits, and drag the result into Live as a MIDI clip.
+
+- **Never a wrong note:** a note the melody holds is never a semitone (or a minor 9th) from a chord tone. Chords that would clash are ruled out, not just scored down. Notes are spelled for the key (Bb in F major, never A#), and every chord shows its Roman numeral.
+- **Density:** from simple (triads, a chord a bar) to dense (7ths, 9ths, 11ths and 13ths, more voices, faster changes and passing chords).
+- **Colour:** from strictly in key to chords borrowed from the parallel modes, secondary dominants, tritone substitutions and chromatic mediants.
+- **Six flavours:** Deep (minor 9ths, 11ths, sus), Soul, Cinematic, Dark, Dreamy and Pop Art.
+- **No stock loops:** I-V-vi-IV, i-VI-III-VII and their rotations are avoided unless the melody really asks for them. Phrases repeat where the melody repeats, like a song.
+- **Voicing:** close, open or wide, with voice leading from chord to chord. The bass can play roots, glide through inversions, or hold a tonic pedal.
+- **Rhythm:** hold, off-beat stabs, 1/8 pulse, 3-3-2 or arpeggio, for both the preview and the MIDI.
+- **Preview:** a pad, keys or pluck plays along with Live's transport, or press play to hear the chords with the material.
+
+![ASTERIZM](docs/images/asterizm.png)
+
 ---
 
 ## Build
@@ -74,20 +89,21 @@ cmake -S . -B build/release -G Ninja
 cmake --build build/release
 ```
 
-This builds all six plug-ins and copies them to `~/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/Components`. To skip the copy, add `-DUMBRA_INSTALL_PLUGIN=OFF`. In Ableton Live, rescan your plug-ins afterwards.
+This builds all seven plug-ins and copies them to `~/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/Components`. To skip the copy, add `-DUMBRA_INSTALL_PLUGIN=OFF`. In Ableton Live, rescan your plug-ins afterwards.
 
 **Checks**
 - Each plug-in has core tests: `build/release/<name>_tests`.
 - Each has a snapshot tool that renders its UI to a PNG: `build/release/<Name>Snapshot_artefacts/Release/<Name>Snapshot out.png`.
 - `--fps 4` on a snapshot tool measures the frame rate the editor draws at on your fastest display.
-- All six pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10.
+- All seven pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 (ASTERIZM: the VST3; its AU is checked once installed).
+- `build/release/asterizm-cli` prints the progressions ASTERIZM writes for a WAV (or for built-in melodies).
 
 ## Layout
 
 ```
 shared/       theme, presets, state restore, frame-rate cap (used by every plug-in)
 core/ plugin/ UMBRA            (details: docs/umbra.md)
-tranzit/  eclipze/  quazar/  fuzion/  implozion/   each: core/ (DSP, no JUCE)  plugin/  tests/  tools/
+tranzit/  eclipze/  quazar/  fuzion/  implozion/  asterizm/   each: core/ (DSP / music theory, no JUCE)  plugin/  tests/  tools/
 ```
 
 © Chained Up Audio

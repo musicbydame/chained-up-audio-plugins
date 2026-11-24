@@ -139,6 +139,25 @@ if(UMBRA_BUILD_TESTS)
   add_test(NAME implozion_tests COMMAND implozion_tests)
 endif()
 
+# ---------------------------------------------------------------- ASTERIZM core + tests
+add_library(asterizm_core STATIC asterizm/core/Theory.cpp asterizm/core/Analyzer.cpp asterizm/core/Generator.cpp asterizm/core/Player.cpp core/Fft.cpp)
+target_include_directories(asterizm_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/asterizm/core ${CMAKE_CURRENT_SOURCE_DIR}/core)
+set_target_properties(asterizm_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(asterizm_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(APPLE)
+  target_link_libraries(asterizm_core PUBLIC "-framework Accelerate")
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(asterizm_tests tests/main.cpp asterizm/tests/test_asterizm.cpp)
+  target_include_directories(asterizm_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(asterizm_tests PRIVATE asterizm_core)
+  add_test(NAME asterizm_tests COMMAND asterizm_tests)
+  add_executable(asterizm-cli asterizm/tools/asterizm-cli.cpp)
+  target_link_libraries(asterizm-cli PRIVATE asterizm_core)
+endif()
+
 # ---------------------------------------------------------------- plug-in
 if(UMBRA_BUILD_PLUGIN)
   include(FetchContent)
@@ -420,4 +439,44 @@ if(UMBRA_BUILD_PLUGIN)
     implozion_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
+  # ---------------------------------------------------------------- ASTERIZM plug-in
+  juce_add_plugin(Asterizm
+    PRODUCT_NAME "ASTERIZM"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.asterizm"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Astz
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx Tools
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  set(ASTERIZM_UI_SOURCES asterizm/plugin/AsterizmProcessor.cpp asterizm/plugin/AsterizmEditor.cpp shared/ChainedUpTheme.cpp shared/ChainedUpPresets.cpp)
+  # MP3 for dropped vocals; no hidden MIDI CC parameters (it takes no MIDI)
+  set(ASTERIZM_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
+  target_sources(Asterizm PRIVATE ${ASTERIZM_UI_SOURCES})
+  target_include_directories(Asterizm PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(Asterizm PUBLIC ${ASTERIZM_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Asterizm
+    PRIVATE
+      asterizm_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(AsterizmSnapshot PRODUCT_NAME "asterizm-snapshot")
+  target_sources(AsterizmSnapshot PRIVATE asterizm/tools/asterizm-snapshot.cpp ${ASTERIZM_UI_SOURCES})
+  target_include_directories(AsterizmSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(AsterizmSnapshot PRIVATE ${ASTERIZM_DEFS} JucePlugin_Name="ASTERIZM" JUCE_MODAL_LOOPS_PERMITTED=1)
+  target_link_libraries(AsterizmSnapshot PRIVATE
+    asterizm_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
 endif()
+
