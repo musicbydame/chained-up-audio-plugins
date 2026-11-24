@@ -1,14 +1,14 @@
-// asterizm-snapshot: loads material into ASTERIZM, waits for the progressions, plays a little and
+// pryzm-snapshot: loads material into PRYZM, waits for the progressions, plays a little and
 // renders the editor to a PNG, so the UI can be checked without a host.
-//   Usage: asterizm-snapshot out.png [--file path] [--empty] [--preset N] [--option N] [--bars N]
+//   Usage: pryzm-snapshot out.png [--file path] [--empty] [--preset N] [--option N] [--bars N]
 //                            [--width N] [--fps S] [--play beat] [--midi]
 //   (no --file: a made-up minor vocal hook, 4 bars at 124 bpm)
 //   --fps S   then open the editor live on the fastest display (see ChainedUpFrameProbe.h)
-//   --midi    also export the MIDI file (to ~/Music/Chained Up Audio/ASTERIZM)
+//   --midi    also export the MIDI file (to ~/Music/Chained Up Audio/PRYZM)
 
 #include "ChainedUpLayoutAudit.h"
-#include "../plugin/AsterizmEditor.h"
-#include "../plugin/AsterizmProcessor.h"
+#include "../plugin/PryzmEditor.h"
+#include "../plugin/PryzmProcessor.h"
 #include "ChainedUpFrameProbe.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -34,7 +34,7 @@ struct FakePlayHead : juce::AudioPlayHead {
 
 // a sung minor hook (A minor), with vibrato and a little breath, as a WAV
 juce::File makeHook(double fs, double bpm, int bars) {
-    const auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("asterizm vocal hook Am 124bpm.wav");
+    const auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("pryzm vocal hook Am 124bpm.wav");
     const std::vector<std::pair<int, double>> phrase { { 69, 1.5 }, { 72, 0.5 }, { 74, 1 }, { 72, 1 }, { 69, 2 }, { 67, 1 }, { 64, 1 },
                                                        { 65, 1.5 }, { 67, 0.5 }, { 69, 2 }, { -1, 1 }, { 76, 1 }, { 74, 1 }, { 72, 2 } };
     std::vector<float> out;
@@ -71,7 +71,7 @@ juce::File makeHook(double fs, double bpm, int bars) {
 
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
-    const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "asterizm-snapshot.png"));
+    const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "pryzm-snapshot.png"));
     bool empty = false, midiOut = false;
     juce::String filePath;
     int width = 0, preset = -1, option = 0, bars = 4;
@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
         else if (a == "--play" && i + 1 < argc) playAt = juce::String(argv[++i]).getDoubleValue();
     }
 
-    AsterizmAudioProcessor proc;
+    PryzmAudioProcessor proc;
     if (preset >= 0) proc.presetManager().loadFactory(preset);
     const double fs = 48000.0;
     const int block = 512;
@@ -127,10 +127,10 @@ int main(int argc, char** argv) {
     }
 
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorIfNeeded());
-    auto* az = dynamic_cast<AsterizmEditor*>(ed.get());
-    if (width > 0) ed->setSize(width, width * 640 / 1000);
+    auto* az = dynamic_cast<PryzmEditor*>(ed.get());
+    if (width > 0) ed->setSize(width, width * 760 / 1200);
     az->refresh();
-    if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "ASTERIZM");
+    if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "PRYZM");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();
     juce::FileOutputStream os(out);
@@ -141,7 +141,7 @@ int main(int argc, char** argv) {
     for (const auto& p : proc.options()) {
         std::printf("  %c ", 'A' + p.option);
         for (const auto& c : p.chords) std::printf(" %s", c.symbol.c_str());
-        std::printf("   (%s)%s\n", p.summary.c_str(), proc.material() != nullptr && !asterizm::findClash(p, *proc.material()).empty() ? "  CLASH" : "");
+        std::printf("   (%s)%s\n", p.summary.c_str(), proc.material() != nullptr && !pryzm::findClash(p, *proc.material()).empty() ? "  CLASH" : "");
     }
     if (midiOut) {
         const auto mid = proc.exportMidi();

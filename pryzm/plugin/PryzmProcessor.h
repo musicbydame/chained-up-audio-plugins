@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Analyzer.h"
+#include "Fit.h"
 #include "ChainedUpPresets.h"
 #include "Generator.h"
 #include "Player.h"
@@ -10,7 +11,7 @@
 
 #include <map>
 
-namespace AzIds {
+namespace PzIds {
 inline constexpr const char* key = "key";
 inline constexpr const char* scale = "scale";
 inline constexpr const char* flavour = "flavour";
@@ -29,19 +30,19 @@ inline constexpr const char* source = "source";
 inline constexpr const char* captureBars = "capture_bars";
 inline constexpr const char* output = "output";
 inline constexpr const char* bypass = "bypass";
-} // namespace AzIds
+} // namespace PzIds
 
-// ASTERIZM: listens to a vocal, lead or sample and writes chord progressions under it (see
-// asterizm/core/Generator.h). Sits on the vocal's track: the audio passes through, the chords
+// PRYZM: listens to a vocal, lead or sample and writes chord progressions under it (see
+// pryzm/core/Generator.h). Sits on the vocal's track: the audio passes through, the chords
 // can be previewed in time with Live, and the chosen progression drags out as a MIDI clip.
-class AsterizmAudioProcessor : public juce::AudioProcessor, private juce::Timer {
+class PryzmAudioProcessor : public juce::AudioProcessor, private juce::Timer {
 public:
-    static constexpr int kOptions = 4;
+    static constexpr int kOptions = 8;
     static constexpr double kMaxSeconds = 180.0;
     static constexpr double kMaxAuditionSeconds = 120.0;
 
-    AsterizmAudioProcessor();
-    ~AsterizmAudioProcessor() override;
+    PryzmAudioProcessor();
+    ~PryzmAudioProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -85,29 +86,35 @@ public:
     float captureProgress() const;       // 0..1 while capturing
     bool busy() const { return analysing || generating; }
     bool hasMaterial() const { return analysis != nullptr; }
-    const asterizm::Analysis* material() const { return analysis.get(); }
+    const pryzm::Analysis* material() const { return analysis.get(); }
     juce::String materialName() const { return sourceName; }
     juce::String lastError() const { return error; }
     void clearMaterial();
 
     // ---- the harmony (message thread)
-    asterizm::Key keyInUse() const { return usedKey; }
-    const std::vector<asterizm::KeyGuess>& heardKeys() const { return guesses; }
+    pryzm::Key keyInUse() const { return usedKey; }
+    const std::vector<pryzm::KeyGuess>& heardKeys() const { return guesses; }
     bool keyIsAuto() const;
-    const std::vector<asterizm::Progression>& options() const { return progressions; }
+    const std::vector<pryzm::Progression>& options() const { return progressions; }
     int optionIndex() const { return juce::jlimit(0, juce::jmax(0, (int) progressions.size() - 1), option); }
     void setOption(int);
-    const asterizm::Progression* current() const;
+    const pryzm::Progression* current() const;
     void newIdeas();                     // a new seed: four new options
-    std::vector<asterizm::Chord> alternativesFor(int chordIndex, int max = 10) const;
-    void replaceChord(int chordIndex, const asterizm::Chord&);
-    bool edited() const { return !overrides.empty(); }
-    asterizm::Settings settings() const;
+    std::vector<pryzm::Chord> alternativesFor(int chordIndex, int max = 10) const;
+    void replaceChord(int chordIndex, const pryzm::Chord&);
+    bool edited() const { return editedOption(optionIndex()); }
+    bool editedOption(int o) const;
+    // Sets flavour, density, colour, voicing, rhythm... to suit the material (an undoable "Auto"
+    // preset). Runs by itself when material arrives, unless you've picked a preset.
+    void autoFit();
+    juce::String fitText() const { return fitReason; }
+    bool fitActive() const { return presets->name().startsWith("Auto"); }
+    pryzm::Settings settings() const;
 
-    // Writes the current progression as a MIDI file in ~/Music/Chained Up Audio/ASTERIZM and
+    // Writes the current progression as a MIDI file in ~/Music/Chained Up Audio/PRYZM and
     // returns it (an invalid File on failure).
-    juce::File exportMidi();
-    juce::String suggestedName() const;
+    juce::File exportMidi(int optionIndex = -1);      // -1: the chosen option
+    juce::String suggestedName(int optionIndex = -1) const;
 
     // ---- audition / display (any thread)
     void toggleAudition();
@@ -120,7 +127,7 @@ public:
 private:
     void timerCallback() override;
     void run(juce::AudioBuffer<float>&, bool bypassed);
-    void install(std::shared_ptr<const asterizm::Analysis>, const juce::String& name, std::shared_ptr<const asterizm::AudioClip>, double anchor);
+    void install(std::shared_ptr<const pryzm::Analysis>, const juce::String& name, std::shared_ptr<const pryzm::AudioClip>, double anchor);
     void startGeneration();
     void revoice();
     void rebuildPlayData();
@@ -137,23 +144,26 @@ private:
     std::atomic<double> bpm { 120.0 };
 
     // material
-    std::shared_ptr<const asterizm::Analysis> analysis;
-    std::shared_ptr<const asterizm::AudioClip> clip;
+    std::shared_ptr<const pryzm::Analysis> analysis;
+    std::shared_ptr<const pryzm::AudioClip> clip;
     juce::String sourceName, sourcePath, error;
     std::atomic<double> anchorBeat { 0.0 };   // host beat (ppq) where the material's beat 0 sits; 0 for files
     std::atomic<double> materialBpm { 120.0 }; // the material's own tempo (auditions run at it)
     bool analysing = false, generating = false;
-    std::vector<asterizm::KeyGuess> guesses;
-    asterizm::Key usedKey { 9, asterizm::Mode::Minor };
+    std::vector<pryzm::KeyGuess> guesses;
+    pryzm::Key usedKey { 9, pryzm::Mode::Minor };
     bool hintedKey = false;
-    asterizm::Key hint;
+    pryzm::Key hint;
 
     // harmony
-    std::vector<asterizm::Progression> progressions;
+    std::vector<pryzm::Progression> progressions;
     int option = 0;
     uint32_t seed = 1;
-    std::map<int, asterizm::Chord> overrides;        // per chord index of the chosen option
-    std::map<int, asterizm::Chord> pendingOverrides; // from a saved session, applied after its generation
+    using Edits = std::map<std::pair<int, int>, pryzm::Chord>; // (option, chord index) -> chord picked by hand
+    Edits overrides;
+    Edits pendingOverrides; // from a saved session, applied after its generation
+    juce::String fitReason;
+    pryzm::Key resolveKey() const;
     uint64_t generatedSig = 0, pendingSig = 0, voicedSig = 0, playedSig = 0;
     int stableTicks = 0, genId = 0, changeSerial = 0;
 
@@ -167,11 +177,11 @@ private:
 
     // playback: the audio thread reads `live`; replaced versions wait in the graveyard until no
     // block can still be reading them
-    std::unique_ptr<asterizm::PlayData> playing;
-    std::vector<std::unique_ptr<asterizm::PlayData>> graveyard;
-    std::atomic<const asterizm::PlayData*> live { nullptr };
+    std::unique_ptr<pryzm::PlayData> playing;
+    std::vector<std::unique_ptr<pryzm::PlayData>> graveyard;
+    std::atomic<const pryzm::PlayData*> live { nullptr };
     std::atomic<bool> inBlock { false };
-    asterizm::Player player;
+    pryzm::Player player;
     std::atomic<bool> audition { false };
     bool auditionRunning = false, hostWasPlaying = false;
     double auditionBeat = 0.0, expectedBeat = -1.0;
@@ -179,7 +189,7 @@ private:
     juce::LinearSmoothedValue<float> outGain, chordGain;
     juce::AudioBuffer<float> chordBuf;
 
-    juce::ThreadPool pool { juce::ThreadPoolOptions().withThreadName("ASTERIZM").withNumberOfThreads(1) };
+    juce::ThreadPool pool { juce::ThreadPoolOptions().withThreadName("PRYZM").withNumberOfThreads(1) };
 
-    JUCE_DECLARE_WEAK_REFERENCEABLE(AsterizmAudioProcessor)
+    JUCE_DECLARE_WEAK_REFERENCEABLE(PryzmAudioProcessor)
 };

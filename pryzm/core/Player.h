@@ -1,5 +1,5 @@
 #pragma once
-// ASTERIZM's preview: a small polyphonic synth (pad, keys, pluck, with a sine-and-saw bass) and a
+// PRYZM's preview: a small polyphonic synth (pad, keys, pluck, with a sine-and-saw bass) and a
 // player that runs a progression's note events on the song's beat, looping over its length.
 // Real-time safe after prepare(): no allocation, no locks.
 //
@@ -12,7 +12,7 @@
 #include <memory>
 #include <vector>
 
-namespace asterizm {
+namespace pryzm {
 
 enum class Sound { Pad = 0, Keys, Pluck, Count };
 
@@ -85,4 +85,4 @@ private:
     std::vector<float> scratchL, scratchR;
 };
 
-} // namespace asterizm
+} // namespace pryzm

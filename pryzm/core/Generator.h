@@ -1,5 +1,5 @@
 #pragma once
-// ASTERIZM's progression writer.
+// PRYZM's progression writer.
 //
 //  1. Candidates: every chord the key offers in the flavour's palette (diatonic sevenths, ninths,
 //     elevenths, sus and add chords), plus, as colour rises, chords borrowed from the parallel
@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-namespace asterizm {
+namespace pryzm {
 
 enum class Flavour { Deep = 0, Soul, Cinematic, Dark, Dreamy, PopArt, Count };
 enum class Rate { Auto = 0, TwoBars, OneBar, HalfBar, Beat };
@@ -93,4 +93,4 @@ struct NoteEvent {
 std::vector<NoteEvent> renderEvents(const Progression&, Rhythm, bool withBass = true);
 const char* rhythmName(Rhythm);
 
-} // namespace asterizm
+} // namespace pryzm

@@ -1,5 +1,5 @@
-// asterizm-cli: prints what ASTERIZM hears and the progressions it writes, without a host.
-//   asterizm-cli [file.wav] [--bpm N] [--density 0..1] [--colour 0..1] [--flavour 0..5] [--rate 0..4]
+// pryzm-cli: prints what PRYZM hears and the progressions it writes, without a host.
+//   pryzm-cli [file.wav] [--bpm N] [--density 0..1] [--colour 0..1] [--flavour 0..5] [--rate 0..4]
 //                [--bass 0..3] [--seed N] [--key "C minor"]
 // With no file it harmonises a few built-in melodies.
 
@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-using namespace asterizm;
+using namespace pryzm;
 
 namespace {
 

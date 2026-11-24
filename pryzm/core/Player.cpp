@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace asterizm {
+namespace pryzm {
 
 namespace {
 constexpr double kTwoPi = 6.283185307179586;
@@ -214,4 +214,4 @@ void Player::process(float* l, float* r, int n, double startBeat, double bpm, bo
     last = startBeat + n * bps;
 }
 
-} // namespace asterizm
+} // namespace pryzm

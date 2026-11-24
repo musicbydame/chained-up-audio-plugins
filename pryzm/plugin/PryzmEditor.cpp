@@ -1,8 +1,8 @@
-#include "AsterizmEditor.h"
+#include "PryzmEditor.h"
 #include "ChainedUpWindow.h"
 
 using namespace juce;
-using namespace asterizm;
+using namespace pryzm;
 
 namespace {
 const String kDot = String::fromUTF8("  \xc2\xb7  ");
@@ -17,7 +17,7 @@ String join(const std::vector<std::string>& v) {
 
 // ------------------------------------------------------------------------------------ widgets
 
-AzKnob::AzKnob(const String& caption, AzAPVTS& state, const char* id, const String& tip)
+PzKnob::PzKnob(const String& caption, PzAPVTS& state, const char* id, const String& tip)
     : slider(Slider::RotaryHorizontalVerticalDrag, Slider::TextBoxBelow), attachment(state, id, slider) {
     slider.setRotaryParameters(MathConstants<float>::pi * 1.2f, MathConstants<float>::pi * 2.8f, true);
     slider.setTooltip(tip);
@@ -34,13 +34,13 @@ AzKnob::AzKnob(const String& caption, AzAPVTS& state, const char* id, const Stri
     addAndMakeVisible(slider);
 }
 
-void AzKnob::resized() {
+void PzKnob::resized() {
     auto r = getLocalBounds();
     label.setBounds(r.removeFromTop(18));
     slider.setBounds(r);
 }
 
-AzField::AzField(const String& caption, AzAPVTS& state, const char* id, const String& tip, int captionWidth)
+PzField::PzField(const String& caption, PzAPVTS& state, const char* id, const String& tip, int captionWidth)
     : captionW(captionWidth), slider(Slider::LinearBar, Slider::TextBoxLeft), attachment(state, id, slider) {
     slider.setTooltip(tip);
     slider.setDoubleClickReturnValue(true, state.getParameter(id)->convertFrom0to1(state.getParameter(id)->getDefaultValue()));
@@ -55,18 +55,18 @@ AzField::AzField(const String& caption, AzAPVTS& state, const char* id, const St
     addAndMakeVisible(slider);
 }
 
-void AzField::resized() {
+void PzField::resized() {
     auto r = getLocalBounds();
     label.setBounds(r.removeFromLeft(captionW));
     slider.setBounds(r);
 }
 
-AzToggle::AzToggle(const String& text, AzAPVTS& state, const char* id, const String& tip) : TextButton(text), attachment(state, id, *this) {
+PzToggle::PzToggle(const String& text, PzAPVTS& state, const char* id, const String& tip) : TextButton(text), attachment(state, id, *this) {
     setClickingTogglesState(true);
     setTooltip(tip);
 }
 
-AzTabs::AzTabs(AzAPVTS& state, const char* id, const StringArray& labels, const String& tip)
+PzTabs::PzTabs(PzAPVTS& state, const char* id, const StringArray& labels, const String& tip)
     : attachment(*state.getParameter(id), [this](float v) {
           const int sel = roundToInt(v);
           for (int i = 0; i < tabs.size(); ++i) tabs[i]->setToggleState(i == sel, dontSendNotification);
@@ -82,27 +82,27 @@ AzTabs::AzTabs(AzAPVTS& state, const char* id, const StringArray& labels, const 
     attachment.sendInitialUpdate();
 }
 
-void AzTabs::resized() {
+void PzTabs::resized() {
     const int n = tabs.size(), gap = 4;
     const int w = (getWidth() - gap * (n - 1)) / jmax(1, n);
     for (int i = 0; i < n; ++i) tabs[i]->setBounds(i * (w + gap), 0, i == n - 1 ? getWidth() - i * (w + gap) : w, getHeight());
 }
 
-AzCombo::AzCombo(AzAPVTS& state, const char* id, const String& tip) : attachment(state, id, box) {
+PzCombo::PzCombo(PzAPVTS& state, const char* id, const String& tip) : attachment(state, id, box) {
     box.addItemList(state.getParameter(id)->getAllValueStrings(), 1);
     box.setSelectedItemIndex(roundToInt(state.getRawParameterValue(id)->load()), dontSendNotification);
     box.setTooltip(tip);
     addAndMakeVisible(box);
 }
 
-AzCard::AzCard(const String& t) : title(t) { setInterceptsMouseClicks(false, true); }
+PzCard::PzCard(const String& t) : title(t) { setInterceptsMouseClicks(false, true); }
 
-void AzCard::paint(Graphics& g) {
+void PzCard::paint(Graphics& g) {
     Cua::paintCard(g, getLocalBounds().toFloat().reduced(0.5f));
     Cua::paintHeading(g, title, Rectangle<float>(14, 8, 140, 24));
 }
 
-void AzCard::resized() {
+void PzCard::resized() {
     if (header != nullptr) header->setBounds(getWidth() - 10 - headerW, 8, headerW, 24);
 }
 
@@ -118,7 +118,7 @@ void MidiDragHandle::paint(Graphics& g) {
         for (int col = 0; col < 2; ++col) g.fillEllipse(r.getX() + 16.0f + (float) col * 6.0f, r.getCentreY() - 7.0f + (float) row * 6.0f, 3.0f, 3.0f);
     g.setColour(on ? Cua::onAccent : Cua::faint);
     g.setFont(ChainedUpLookAndFeel::font(13.5f, true));
-    g.drawText("drag chords into Live", r.withTrimmedLeft(34), Justification::centredLeft);
+    g.drawText("drag " + String::charToString((juce_wchar) ('A' + proc.optionIndex())) + " into Live", r.withTrimmedLeft(34), Justification::centredLeft);
 }
 
 void MidiDragHandle::mouseDrag(const MouseEvent& e) {
@@ -129,15 +129,118 @@ void MidiDragHandle::mouseDrag(const MouseEvent& e) {
     if (file.existsAsFile()) DragAndDropContainer::performExternalDragDropOfFiles({ file.getFullPathName() }, false, this);
 }
 
+// ------------------------------------------------------------------------------------ option cards
+
+MidiCard::MidiCard(PryzmAudioProcessor& p, int i) : proc(p), index(i) { setMouseCursor(MouseCursor::DraggingHandCursor); }
+
+String MidiCard::getTooltip() {
+    if (!isPositiveAndBelow(index, (int) proc.options().size())) return {};
+    const auto& pr = proc.options()[(size_t) index];
+    String t;
+    for (size_t k = 0; k < pr.chords.size(); ++k) t << (k ? "  " : "") << String(pr.chords[k].symbol);
+    t << "\n" << String(pr.summary) << "\nClick to pick it. Drag it onto a MIDI track in Live.";
+    return t;
+}
+
+void MidiCard::mouseDrag(const MouseEvent& e) {
+    if (dragged || e.getDistanceFromDragStart() < 6 || !isPositiveAndBelow(index, (int) proc.options().size())) return;
+    dragged = true;
+    repaint();
+    const auto file = proc.exportMidi(index);
+    if (file.existsAsFile()) DragAndDropContainer::performExternalDragDropOfFiles({ file.getFullPathName() }, false, this);
+}
+
+void MidiCard::mouseUp(const MouseEvent&) {
+    if (!dragged) proc.setOption(index);
+    dragged = false;
+    repaint();
+}
+
+void MidiCard::paint(Graphics& g) {
+    const auto r = getLocalBounds().toFloat().reduced(0.5f);
+    const bool has = isPositiveAndBelow(index, (int) proc.options().size());
+    const bool selected = has && index == proc.optionIndex();
+    g.setColour(selected ? Cua::raised : (hover ? Cua::raised.interpolatedWith(Cua::bg, 0.5f) : Cua::bg));
+    g.fillRoundedRectangle(r, Cua::kR);
+    g.setColour(selected ? Cua::purple : (hover ? Cua::lineHi : Cua::line));
+    g.drawRoundedRectangle(r, Cua::kR, selected ? 1.6f : 1.0f);
+
+    // header: letter, what it does, grip
+    const String letter = String::charToString((juce_wchar) ('A' + index));
+    const auto badge = Rectangle<float>(8.0f, 7.0f, 20.0f, 18.0f);
+    g.setColour(selected ? Cua::purple : Cua::well);
+    g.fillRoundedRectangle(badge, Cua::kR);
+    g.setColour(selected ? Cua::onAccent : Cua::ink);
+    g.setFont(ChainedUpLookAndFeel::font(12.5f, true));
+    g.drawText(letter, badge, Justification::centred);
+    g.setColour(hover || selected ? Cua::ink.withAlpha(0.8f) : Cua::faint);
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 2; ++col) g.fillEllipse(r.getRight() - 17.0f + (float) col * 5.0f, 9.0f + (float) row * 5.0f, 2.5f, 2.5f);
+    if (!has) {
+        g.setColour(Cua::faint);
+        g.setFont(ChainedUpLookAndFeel::font(11.5f));
+        g.drawText(proc.busy() ? "writing..." : "", r, Justification::centred);
+        return;
+    }
+    const auto& pr = proc.options()[(size_t) index];
+    g.setFont(ChainedUpLookAndFeel::font(10.5f));
+    g.setColour(Cua::dim);
+    g.drawFittedText(String(pr.summary) + (proc.editedOption(index) ? "  (edited)" : ""), Rectangle<int>(34, 7, getWidth() - 58, 18), Justification::centredLeft, 1, 0.8f);
+
+    // mini roll
+    const auto roll = Rectangle<float>(8.0f, 30.0f, r.getWidth() - 16.0f, r.getHeight() - 30.0f - 36.0f);
+    g.setColour(Cua::well);
+    g.fillRoundedRectangle(roll, Cua::kR);
+    int lo = 127, hi = 0;
+    for (const auto& c : pr.chords) {
+        for (int m : c.notes) { lo = jmin(lo, m); hi = jmax(hi, m); }
+        if (c.bass >= 0) { lo = jmin(lo, c.bass); hi = jmax(hi, c.bass); }
+    }
+    const auto* a = proc.material();
+    if (a != nullptr)
+        for (const auto& n : a->notes) if (n.start < pr.lengthBeats) { lo = jmin(lo, n.midi); hi = jmax(hi, n.midi); }
+    if (lo > hi) { lo = 48; hi = 72; }
+    lo -= 1; hi += 1;
+    const float rowH = roll.getHeight() / (float) (hi - lo + 1);
+    auto xOf = [&](double beat) { return roll.getX() + (float) (beat / jmax(1.0, pr.lengthBeats)) * roll.getWidth(); };
+    auto yOf = [&](int m) { return roll.getBottom() - (float) (m - lo + 1) * rowH; };
+    for (const auto& c : pr.chords) {
+        const auto col = PzColours::forSource(c.chord.source);
+        const float x0 = xOf(c.start) + 0.5f, w = jmax(1.0f, xOf(c.start + c.length) - xOf(c.start) - 1.0f);
+        g.setColour(col.withAlpha(0.6f));
+        for (int m : c.notes) g.fillRect(Rectangle<float>(x0, yOf(m), w, jmax(1.0f, rowH - 0.5f)));
+        if (c.bass >= 0) { g.setColour(col.withAlpha(0.35f)); g.fillRect(Rectangle<float>(x0, yOf(c.bass), w, jmax(1.0f, rowH - 0.5f))); }
+        g.setColour(col);
+        g.fillRect(Rectangle<float>(x0, roll.getY(), w, 2.0f));
+    }
+    if (a != nullptr) {
+        g.setColour(PzColours::melody().withAlpha(0.85f));
+        for (const auto& n : a->notes)
+            if (n.start < pr.lengthBeats)
+                g.fillRect(Rectangle<float>(xOf(n.start), yOf(n.midi), jmax(1.0f, xOf(n.start + n.length) - xOf(n.start) - 0.5f), jmax(1.0f, rowH - 0.5f)));
+    }
+    if (selected) {
+        const double pb = proc.playBeat();
+        if (pb >= 0.0) { g.setColour(Cua::ink); g.fillRect(Rectangle<float>(xOf(pb) - 0.5f, roll.getY(), 1.0f, roll.getHeight())); }
+    }
+
+    // the chords, by name
+    String names;
+    for (size_t k = 0; k < pr.chords.size(); ++k) names << (k ? "  " : "") << String(pr.chords[k].symbol);
+    g.setColour(selected ? Cua::ink : Cua::ink.withAlpha(0.85f));
+    g.setFont(ChainedUpLookAndFeel::font(11.0f, true));
+    g.drawFittedText(names, Rectangle<int>(9, (int) roll.getBottom() + 3, getWidth() - 18, 32), Justification::topLeft, 2, 0.75f);
+}
+
 // ------------------------------------------------------------------------------------ the progression
 
-ProgressionView::ProgressionView(AsterizmAudioProcessor& p) : proc(p) {}
+ProgressionView::ProgressionView(PryzmAudioProcessor& p) : proc(p) {}
 
-Rectangle<float> ProgressionView::strip() const { return { 16.0f, 74.0f, (float) getWidth() - 32.0f, 62.0f }; }
+Rectangle<float> ProgressionView::strip() const { return { 16.0f, 38.0f, (float) getWidth() - 32.0f, 62.0f }; }
 
 Rectangle<float> ProgressionView::roll() const {
     const float bottom = (float) getHeight() - (barsTotal() > barsShown() ? 46.0f : 26.0f);
-    return { 16.0f, 146.0f, (float) getWidth() - 32.0f, jmax(40.0f, bottom - 146.0f) };
+    return { 16.0f, 108.0f, (float) getWidth() - 32.0f, jmax(40.0f, bottom - 108.0f) };
 }
 
 Rectangle<float> ProgressionView::overview() const { return { 16.0f, (float) getHeight() - 26.0f, (float) getWidth() - 32.0f, 14.0f }; }
@@ -249,16 +352,16 @@ void ProgressionView::paint(Graphics& g) {
 
     // info line: the key and what this option does
     {
-        auto line = Rectangle<float>(16.0f, (float) kHeaderH + 2.0f, (float) getWidth() - 32.0f, 22.0f);
+        auto line = Rectangle<float>(16.0f, 8.0f, (float) getWidth() - 32.0f, 22.0f);
         g.setFont(ChainedUpLookAndFeel::font(14.0f, true));
         g.setColour(Cua::ink);
-        const String keyText = p != nullptr ? String(p->key.name()) : String(proc.keyInUse().name());
+        const String keyText = (p != nullptr ? "Option " + String::charToString((juce_wchar) ('A' + p->option)) + kDot + String(p->key.name()) : String(proc.keyInUse().name()));
         g.drawText(keyText, line, Justification::centredLeft);
         const float kw = GlyphArrangement::getStringWidth(g.getCurrentFont(), keyText);
         g.setFont(ChainedUpLookAndFeel::font(12.0f));
         g.setColour(Cua::dim);
-        String rest = proc.apvts.getParameter(AzIds::flavour)->getCurrentValueAsText();
-        if (p != nullptr) rest << kDot << String(p->summary);
+        String rest = proc.apvts.getParameter(PzIds::flavour)->getCurrentValueAsText();
+        if (p != nullptr) rest << kDot << String(p->summary) << kDot << "click a chord to swap it";
         if (proc.edited()) rest << kDot << "edited";
         if (proc.busy()) rest << kDot << "writing...";
         g.drawText(rest, line.withTrimmedLeft(kw + 10.0f), Justification::centredLeft);
@@ -321,7 +424,7 @@ void ProgressionView::paint(Graphics& g) {
             const float h = a->overview[(size_t) c] * r.getHeight() * 0.42f;
             wave.addWithoutMerging({ r.getX() + (float) (c - first * per) * cw, mid - h, jmax(1.0f, cw), jmax(1.0f, 2.0f * h) });
         }
-        g.setColour(AzColours::melody().withAlpha(0.07f));
+        g.setColour(PzColours::melody().withAlpha(0.07f));
         g.fillRectList(wave);
     }
     // the chords' notes
@@ -329,7 +432,7 @@ void ProgressionView::paint(Graphics& g) {
         for (int i = 0; i < (int) p->chords.size(); ++i) {
             const auto& c = p->chords[(size_t) i];
             if (c.start >= first + span || c.start + c.length <= first) continue;
-            const auto col = AzColours::forSource(c.chord.source);
+            const auto col = PzColours::forSource(c.chord.source);
             const float x0 = xOf(c.start) + 1.0f, x1 = xOf(c.start + c.length) - 1.0f;
             const float alpha = i == hovered ? 0.75f : 0.5f;
             for (int m : c.notes) {
@@ -346,7 +449,7 @@ void ProgressionView::paint(Graphics& g) {
         for (const auto& n : a->notes) {
             if (n.start >= first + span || n.start + n.length <= first) continue;
             const auto rect = Rectangle<float>(xOf(n.start), yOf(n.midi) + 0.5f, jmax(2.0f, xOf(n.start + n.length) - xOf(n.start) - 1.0f), jmax(2.0f, rowH - 1.0f));
-            g.setColour(AzColours::melody().withAlpha(0.55f + 0.4f * n.strength));
+            g.setColour(PzColours::melody().withAlpha(0.55f + 0.4f * n.strength));
             g.fillRoundedRectangle(rect, 1.5f);
             g.setColour(Cua::bg.withAlpha(0.6f));
             g.drawRoundedRectangle(rect, 1.5f, 0.8f);
@@ -378,7 +481,7 @@ void ProgressionView::paint(Graphics& g) {
         for (int i = 0; i < (int) p->chords.size(); ++i) {
             const auto& c = p->chords[(size_t) i];
             if (c.start >= first + span || c.start + c.length <= first) continue;
-            const auto col = AzColours::forSource(c.chord.source);
+            const auto col = PzColours::forSource(c.chord.source);
             auto box = Rectangle<float>(xOf(c.start) + 1.0f, s.getY(), xOf(c.start + c.length) - xOf(c.start) - 2.0f, s.getHeight());
             g.setColour(col.withAlpha(i == hovered ? 0.3f : (c.passing ? 0.1f : 0.18f)));
             g.fillRoundedRectangle(box, Cua::kR);
@@ -427,7 +530,7 @@ void ProgressionView::paint(Graphics& g) {
         g.fillRoundedRectangle(o, Cua::kR);
         for (const auto& c : p->chords) {
             const float x0 = o.getX() + (float) (c.start / p->lengthBeats) * o.getWidth(), x1 = o.getX() + (float) ((c.start + c.length) / p->lengthBeats) * o.getWidth();
-            g.setColour(AzColours::forSource(c.chord.source).withAlpha(0.55f));
+            g.setColour(PzColours::forSource(c.chord.source).withAlpha(0.55f));
             g.fillRect(Rectangle<float>(x0 + 0.5f, o.getY() + 3.0f, jmax(1.0f, x1 - x0 - 1.0f), o.getHeight() - 6.0f));
         }
         const float px0 = o.getX() + (float) (first / p->lengthBeats) * o.getWidth(), pw = (float) (span / p->lengthBeats) * o.getWidth();
@@ -442,34 +545,34 @@ void ProgressionView::paint(Graphics& g) {
 
 // ------------------------------------------------------------------------------------ panel
 
-AsterizmPanel::AsterizmPanel(AsterizmAudioProcessor& p)
+PryzmPanel::PryzmPanel(PryzmAudioProcessor& p)
     : proc(p),
       presets(p.presetManager(), &p.undo),
-      keyCard("KEY"), shapeCard("SHAPE"), sourceCard("SOURCE"), midiCard("MIDI"), voiceCard("VOICING"),
-      keyBox(p.apvts, AzIds::key, "The key's tonic. Auto: the one ASTERIZM hears in the material (or a file name like 'vox_Cm_124')"),
-      scaleBox(p.apvts, AzIds::scale, "The scale. Auto: the one it hears. Modes (dorian, phrygian, lydian, mixolydian) only when the melody sings the note that sets them apart"),
-      flavourBox(p.apvts, AzIds::flavour, "The harmonic language.\nDeep: minor 9ths, 11ths, sus (deep / tech house). Soul: 9ths, 13ths, ii-V turns.\n"
+      keyCard("KEY"), shapeCard("SHAPE"), sourceCard("SOURCE"), midiCard("MIDI"), voiceCard("VOICING"), fitCard("AUTO FIT"),
+      keyBox(p.apvts, PzIds::key, "The key's tonic. Auto: the one PRYZM hears in the material (or a file name like 'vox_Cm_124')"),
+      scaleBox(p.apvts, PzIds::scale, "The scale. Auto: the one it hears. Modes (dorian, phrygian, lydian, mixolydian) only when the melody sings the note that sets them apart"),
+      flavourBox(p.apvts, PzIds::flavour, "The harmonic language.\nDeep: minor 9ths, 11ths, sus (deep / tech house). Soul: 9ths, 13ths, ii-V turns.\n"
                                            "Cinematic: borrowed chords, sus and add9, mediant moves. Dark: minor, phrygian bII, minor-major 7ths.\n"
                                            "Dreamy: maj7, maj9, #11, 6/9. Pop Art: open triads, sus and add9, no stock loops"),
-      rateBox(p.apvts, AzIds::rate, "How often the chord changes. Auto follows density and the melody"),
-      phraseBox(p.apvts, AzIds::phrase, "Repeats the harmony every this many bars where the melody repeats, like a song does"),
-      captureBars(p.apvts, AzIds::captureBars, "How much of the track to capture"),
-      rhythmBox(p.apvts, AzIds::rhythm, "How the chords play, in the preview and the MIDI: held, off-beat stabs, 1/8 pulse, 3-3-2 syncopation or an arpeggio"),
-      voicingBox(p.apvts, AzIds::voicing, "Close: within an octave. Open: spread like a keyboard player. Wide: big, cinematic spacing"),
-      soundBox(p.apvts, AzIds::sound, "The preview sound (the MIDI plays whatever you put it on)"),
-      density("density", p.apvts, AzIds::density, "Simple: triads and a chord a bar. Dense: 7ths, 9ths, 11ths and 13ths, more voices, faster changes and passing chords"),
-      colour("colour", p.apvts, AzIds::colour, "0: strictly in the key. Higher: chords borrowed from the parallel modes, secondary dominants, "
+      rateBox(p.apvts, PzIds::rate, "How often the chord changes. Auto follows density and the melody"),
+      phraseBox(p.apvts, PzIds::phrase, "Repeats the harmony every this many bars where the melody repeats, like a song does"),
+      captureBars(p.apvts, PzIds::captureBars, "How much of the track to capture"),
+      rhythmBox(p.apvts, PzIds::rhythm, "How the chords play, in the preview and the MIDI: held, off-beat stabs, 1/8 pulse, 3-3-2 syncopation or an arpeggio"),
+      voicingBox(p.apvts, PzIds::voicing, "Close: within an octave. Open: spread like a keyboard player. Wide: big, cinematic spacing"),
+      soundBox(p.apvts, PzIds::sound, "The preview sound (the MIDI plays whatever you put it on)"),
+      density("density", p.apvts, PzIds::density, "Simple: triads and a chord a bar. Dense: 7ths, 9ths, 11ths and 13ths, more voices, faster changes and passing chords"),
+      colour("colour", p.apvts, PzIds::colour, "0: strictly in the key. Higher: chords borrowed from the parallel modes, secondary dominants, "
                                                "tritone subs and chromatic mediants (always checked against the melody)"),
-      materialTabs(p.apvts, AzIds::source, { "auto", "melody", "chords" },
+      materialTabs(p.apvts, PzIds::source, { "auto", "melody", "chords" },
                    "What the material is: a single line (vocal, lead) or chords (a loop or chord sample). Auto tells them apart. Applies to the next load or capture"),
-      bassTabs(p.apvts, AzIds::bass, { "root", "glide", "pedal", "off" },
+      bassTabs(p.apvts, PzIds::bass, { "root", "glide", "pedal", "off" },
                "Root: the chord's root. Glide: inversions for a stepping bass line. Pedal: the tonic held under the changes. Off: no bass note"),
-      registerField("register", p.apvts, AzIds::reg, "Moves the chords up or down (centred on C4 at 0)", 66),
-      level("chords", p.apvts, AzIds::level, "Preview level of the chords", 52),
-      output("out", p.apvts, AzIds::output, "Output gain", 40),
+      registerField("register", p.apvts, PzIds::reg, "Moves the chords up or down (centred on C4 at 0)", 66),
+      level("chords", p.apvts, PzIds::level, "Preview level of the chords", 52),
+      output("out", p.apvts, PzIds::output, "Output gain", 40),
       view(p), drag(p),
-      bypass("bypass", p.apvts, AzIds::bypass, "Bypass: the track passes through untouched"),
-      preview("preview", p.apvts, AzIds::preview, "Play the chords along with Live's transport (in time with the captured bars, or from bar 1 for files)") {
+      bypass("bypass", p.apvts, PzIds::bypass, "Bypass: the track passes through untouched"),
+      preview("preview", p.apvts, PzIds::preview, "Play the chords along with Live's transport (in time with the captured bars, or from bar 1 for files)") {
     addAndMakeVisible(finishPicker);
     setLookAndFeel(&lnf);
 
@@ -477,23 +580,20 @@ AsterizmPanel::AsterizmPanel(AsterizmAudioProcessor& p)
     midiCard.setHeader(&rhythmBox, 96);
     voiceCard.setHeader(&voicingBox, 96);
 
-    for (int i = 0; i < AsterizmAudioProcessor::kOptions; ++i) {
-        auto* b = optionTabs.add(new TextButton(String::charToString((juce_wchar) ('A' + i))));
-        b->getProperties().set("tab", true);
-        b->setColour(TextButton::buttonOnColourId, Cua::purple);
-        b->onClick = [this, i] { proc.setOption(i); };
-        addAndMakeVisible(b);
-    }
-    newIdeas.setTooltip("Four new progressions for the same material and settings");
+    for (int i = 0; i < PryzmAudioProcessor::kOptions; ++i) addAndMakeVisible(cards.add(new MidiCard(proc, i)));
+    fitCard.setHeader(&fit, 64);
+    fit.setTooltip("Set flavour, density, colour, voicing and rhythm to suit the material (undo brings your settings back)");
+    fit.onClick = [this] { proc.autoFit(); };
+    newIdeas.setTooltip("Eight new progressions for the same material and settings");
     newIdeas.onClick = [this] { proc.newIdeas(); };
-    load.setTooltip("Load a vocal, lead, sample or MIDI clip (or drop one anywhere on ASTERIZM)");
+    load.setTooltip("Load a vocal, lead, sample or MIDI clip (or drop one anywhere on PRYZM)");
     load.onClick = [this] { browse(); };
     capture.setTooltip("Record this track from the next bar line while Live plays, then write chords under it");
     capture.onClick = [this] {
         if (proc.captureArmed() || proc.capturing()) proc.cancelCapture();
         else proc.armCapture();
     };
-    save.setTooltip("Save the progression as a MIDI file in Music / Chained Up Audio / ASTERIZM");
+    save.setTooltip("Save the progression as a MIDI file in Music / Chained Up Audio / PRYZM");
     save.onClick = [this] {
         const auto f = proc.exportMidi();
         note = f.existsAsFile() ? "saved " + f.getFileName() : String("couldn't save");
@@ -508,12 +608,10 @@ AsterizmPanel::AsterizmPanel(AsterizmAudioProcessor& p)
     status.setFont(ChainedUpLookAndFeel::font(11.5f));
     status.setJustificationType(Justification::topLeft);
     status.setMinimumHorizontalScale(0.8f);
-    for (auto* c : std::initializer_list<Component*> { &presets, &keyCard, &shapeCard, &sourceCard, &midiCard, &voiceCard, &keyBox, &scaleBox, &rateBox, &materialTabs,
+    for (auto* c : std::initializer_list<Component*> { &presets, &keyCard, &shapeCard, &sourceCard, &midiCard, &voiceCard, &fitCard, &keyBox, &scaleBox, &rateBox, &materialTabs,
                                                        &phraseBox, &captureBars, &soundBox, &density, &colour, &bassTabs, &registerField, &level, &output,
                                                        &view, &newIdeas, &load, &capture, &save, &play, &drag, &status, &bypass, &preview })
         addAndMakeVisible(c);
-    for (auto* b : optionTabs) b->toFront(false);
-    newIdeas.toFront(false);
 
     proc.changed.addChangeListener(this);
     setSize(kWidth, kHeight);
@@ -521,49 +619,37 @@ AsterizmPanel::AsterizmPanel(AsterizmAudioProcessor& p)
     startTimerHz(10);
 }
 
-AsterizmPanel::~AsterizmPanel() {
+PryzmPanel::~PryzmPanel() {
     proc.changed.removeChangeListener(this);
     setLookAndFeel(nullptr);
 }
 
-void AsterizmPanel::browse() {
+void PryzmPanel::browse() {
     chooser = std::make_unique<FileChooser>("Load a vocal, lead, sample or MIDI clip", File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.aac;*.ogg;*.caf;*.mid;*.midi");
-    Component::SafePointer<AsterizmPanel> safe(this);
+    Component::SafePointer<PryzmPanel> safe(this);
     chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe](const FileChooser& fc) {
         const auto f = fc.getResult();
         if (safe != nullptr && f.existsAsFile()) safe->proc.loadFile(f);
     });
 }
 
-bool AsterizmPanel::isInterestedInFileDrag(const StringArray& files) {
+bool PryzmPanel::isInterestedInFileDrag(const StringArray& files) {
     for (const auto& f : files)
         for (const auto& ext : kExts)
             if (f.endsWithIgnoreCase(ext)) return true;
     return false;
 }
 
-void AsterizmPanel::filesDropped(const StringArray& files, int, int) {
+void PryzmPanel::filesDropped(const StringArray& files, int, int) {
     view.setDragHover(false);
     for (const auto& f : files)
         for (const auto& ext : kExts)
             if (f.endsWithIgnoreCase(ext)) { proc.loadFile(File(f)); return; }
 }
 
-void AsterizmPanel::timerCallback() {
-    const int n = (int) proc.options().size();
-    for (int i = 0; i < optionTabs.size(); ++i) {
-        auto* b = optionTabs[i];
-        b->setEnabled(i < n);
-        b->setToggleState(i == proc.optionIndex() && n > 0, dontSendNotification);
-        if (i < n) {
-            const auto& pr = proc.options()[(size_t) i];
-            String t = "Option " + b->getButtonText() + ": ";
-            for (size_t k = 0; k < pr.chords.size() && k < 6; ++k) t << (k ? "  " : "") << String(pr.chords[k].symbol);
-            if (pr.chords.size() > 6) t << " ...";
-            t << "\n" << String(pr.summary);
-            b->setTooltip(t);
-        }
-    }
+void PryzmPanel::timerCallback() {
+    for (auto* c : cards) c->repaint();
+    fit.setEnabled(proc.hasMaterial() && !proc.busy());
     const bool ready = proc.current() != nullptr && !proc.busy();
     drag.setEnabled(ready);
     save.setEnabled(ready);
@@ -581,7 +667,7 @@ void AsterizmPanel::timerCallback() {
     if (fresh) text = note;
     else if (proc.lastError().isNotEmpty()) { text = proc.lastError(); warn = true; }
     else if (proc.capturing()) {
-        const int bars = 2 << jlimit(0, 3, roundToInt(proc.apvts.getRawParameterValue(AzIds::captureBars)->load()));
+        const int bars = 2 << jlimit(0, 3, roundToInt(proc.apvts.getRawParameterValue(PzIds::captureBars)->load()));
         text = "recording bar " + String(jmin(bars, 1 + (int) (proc.captureProgress() * (float) bars))) + " of " + String(bars) + "...";
     } else if (proc.captureArmed()) text = "armed: recording starts on the next bar line when Live plays";
     else if (proc.busy() && !proc.hasMaterial()) text = "listening...";
@@ -604,15 +690,15 @@ void AsterizmPanel::timerCallback() {
     lastUndoCount = nUndo;
 }
 
-void AsterizmPanel::caption(Graphics& g, const String& text, int x, int y, int w) const {
+void PryzmPanel::caption(Graphics& g, const String& text, int x, int y, int w) const {
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());
     g.drawText(String(text).toUpperCase(), x, y, w, 16, Justification::centredLeft);
 }
 
-void AsterizmPanel::paint(Graphics& g) {
+void PryzmPanel::paint(Graphics& g) {
     Cua::paintChassis(g, getLocalBounds(), 250);
-    Cua::paintBrand(g, "ASTERIZM", "chord progression writer", 20.0f, 250);
+    Cua::paintBrand(g, "PRYZM", "chord progression writer", 20.0f, 250);
 
     // right column plate
     const int rx = getWidth() - 16 - 212;
@@ -622,7 +708,7 @@ void AsterizmPanel::paint(Graphics& g) {
     g.drawRoundedRectangle(view.getBounds().toFloat().expanded(1.0f), Cua::kR, 1.0f);
 }
 
-void AsterizmPanel::paintOverChildren(Graphics& g) {
+void PryzmPanel::paintOverChildren(Graphics& g) {
     // KEY card: what was heard
     const auto k = keyCard.getBounds();
     g.setFont(ChainedUpLookAndFeel::font(12.0f));
@@ -674,12 +760,22 @@ void AsterizmPanel::paintOverChildren(Graphics& g) {
     };
     legend(18, Cua::purple, "in key");
     legend(78, Cua::alt, "borrowed");
-    legend(150, AzColours::dominant(), "dominant");
-    g.setColour(AzColours::melody());
+    legend(150, PzColours::dominant(), "dominant");
+    g.setColour(PzColours::melody());
     g.fillRoundedRectangle(18.0f, (float) ly + 24, 8, 8, 1.5f);
     g.setColour(Cua::dim);
     g.drawText("the material (vocal, lead, sample)", 30, ly + 20, 200, 16, Justification::centredLeft);
     Cua::paintMakerMark(g, Rectangle<float>(14.0f, (float) bypass.getY(), 222.0f, (float) bypass.getHeight()));
+
+    // AUTO FIT: what it heard and set
+    {
+        const auto f = fitCard.getBounds();
+        String t = proc.fitText();
+        if (t.isEmpty()) t = "When you load or capture material, PRYZM sets flavour, density, colour, voicing and rhythm to suit it (unless you've picked a preset).";
+        g.setFont(ChainedUpLookAndFeel::font(11.0f));
+        g.setColour(proc.fitActive() ? Cua::ink.withAlpha(0.85f) : Cua::dim);
+        g.drawFittedText(t.replace("->", String::fromUTF8("\xe2\x86\x92")), f.getX() + 14, f.getY() + 38, f.getWidth() - 28, f.getHeight() - 44, Justification::topLeft, 5, 0.85f);
+    }
 
     // SOURCE / VOICING captions
     caption(g, "length", sourceCard.getX() + 14, captureBars.getY() + 4);
@@ -688,12 +784,12 @@ void AsterizmPanel::paintOverChildren(Graphics& g) {
     if (note.isEmpty() || Time::getMillisecondCounterHiRes() - noteAt >= 4000.0) {
         g.setFont(ChainedUpLookAndFeel::font(11.0f));
         g.setColour(Cua::faint);
-        g.drawFittedText("or save it to Music / Chained Up Audio / ASTERIZM", midiCard.getX() + 14, save.getBottom() + 6, midiCard.getWidth() - 28, 28,
-                         Justification::topLeft, 2, 0.9f);
+        g.drawFittedText("The picked option. Any card in the middle drags into Live too. Saved to Music / Chained Up Audio / PRYZM.", midiCard.getX() + 14,
+                         save.getBottom() + 8, midiCard.getWidth() - 28, 44, Justification::topLeft, 3, 0.9f);
     }
 }
 
-void AsterizmPanel::resized() {
+void PryzmPanel::resized() {
     finishPicker.setBounds(cua::FinishPicker::boundsFor(250));
     const int W = getWidth(), H = getHeight();
     const int by = H - 16 - 30;
@@ -707,33 +803,39 @@ void AsterizmPanel::resized() {
     colour.setBounds(134, 270, 88, 118);
     rateBox.setBounds(114, 400, 110, 26);
     phraseBox.setBounds(114, 432, 110, 26);
+    fitCard.setBounds(14, 594, 222, by - 14 - 594);
 
-    // centre
-    presets.setBounds(266, 16, presets.preferredWidth(), 30);
+    // centre: the eight options, then the chosen one in detail
     const int rx = W - 16 - 212;
-    const int vw = rx - 16 - 266;
-    view.setBounds(266, 60, vw, by - 12 - 60);
-    for (int i = 0; i < optionTabs.size(); ++i) optionTabs[i]->setBounds(266 + 14 + i * 40, 60 + 12, 34, 26);
-    newIdeas.setBounds(266 + vw - 14 - 104, 72, 104, 26);
-    bypass.setBounds(266, by, 84, 30);
-    play.setBounds(358, by, 70, 30);
-    preview.setBounds(436, by, 84, 30);
-    soundBox.setBounds(528, by, 82, 30);
+    const int cx = 266, cw = rx - 16 - cx;
+    presets.setBounds(cx, 16, presets.preferredWidth(), 30);
+    newIdeas.setBounds(cx + cw - 110, 16, 110, 30);
+    const int gap = 10, cols = 4, cardW = (cw - gap * (cols - 1)) / cols, cardH = 118;
+    for (int i = 0; i < cards.size(); ++i) {
+        const int row = i / cols, col = i % cols;
+        cards[i]->setBounds(cx + col * (cardW + gap), 60 + row * (cardH + gap), col == cols - 1 ? cw - col * (cardW + gap) : cardW, cardH);
+    }
+    const int vy = 60 + 2 * cardH + gap + 12;
+    view.setBounds(cx, vy, cw, by - 12 - vy);
+    bypass.setBounds(cx, by, 84, 30);
+    play.setBounds(cx + 92, by, 70, 30);
+    preview.setBounds(cx + 170, by, 84, 30);
+    soundBox.setBounds(cx + 262, by, 82, 30);
     level.setBounds(view.getRight() - 140, by, 140, 30);
 
     // right column
-    sourceCard.setBounds(rx, 68, 212, 214);
+    sourceCard.setBounds(rx, 68, 212, 250);
     load.setBounds(rx + 12, 106, 90, 28);
     capture.setBounds(rx + 110, 106, 90, 28);
     captureBars.setBounds(rx + 110, 140, 90, 24);
     materialTabs.setBounds(rx + 12, 190, 188, 24);
-    status.setBounds(rx + 8, 222, 196, 56);
-    midiCard.setBounds(rx, 290, 212, 156);
-    drag.setBounds(rx + 12, 330, 188, 44);
-    save.setBounds(rx + 12, 382, 188, 28);
-    voiceCard.setBounds(rx, 454, 212, 128);
-    bassTabs.setBounds(rx + 12, 512, 188, 24);
-    registerField.setBounds(rx + 12, 546, 188, 26);
+    status.setBounds(rx + 8, 222, 196, 90);
+    midiCard.setBounds(rx, 328, 212, 176);
+    drag.setBounds(rx + 12, 368, 188, 44);
+    save.setBounds(rx + 12, 420, 188, 28);
+    voiceCard.setBounds(rx, 514, 212, 150);
+    bassTabs.setBounds(rx + 12, 574, 188, 24);
+    registerField.setBounds(rx + 12, 612, 188, 26);
     output.setBounds(rx, by, 212, 30);
 }
 
@@ -744,18 +846,18 @@ const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
 constexpr int kMinW = 800;
 } // namespace
 
-AsterizmEditor::AsterizmEditor(AsterizmAudioProcessor& p) : AudioProcessorEditor(p), proc(p), panel(p) {
+PryzmEditor::PryzmEditor(PryzmAudioProcessor& p) : AudioProcessorEditor(p), proc(p), panel(p) {
     addAndMakeVisible(panel);
-    int w = AsterizmPanel::kWidth, h = AsterizmPanel::kHeight;
+    int w = PryzmPanel::kWidth, h = PryzmPanel::kHeight;
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
-    if (savedW >= kMinW && savedH > 0) { w = savedW; h = cua::heightFor(savedW, AsterizmPanel::kWidth, AsterizmPanel::kHeight); }
-    cua::lockAspect(*this, AsterizmPanel::kWidth, AsterizmPanel::kHeight, kMinW);
+    if (savedW >= kMinW && savedH > 0) { w = savedW; h = cua::heightFor(savedW, PryzmPanel::kWidth, PryzmPanel::kHeight); }
+    cua::lockAspect(*this, PryzmPanel::kWidth, PryzmPanel::kHeight, kMinW);
     setSize(w, h);
     constructed = true;
 }
 
-void AsterizmEditor::resized() {
-    const float scale = jmin((float) getWidth() / (float) AsterizmPanel::kWidth, (float) getHeight() / (float) AsterizmPanel::kHeight);
+void PryzmEditor::resized() {
+    const float scale = jmin((float) getWidth() / (float) PryzmPanel::kWidth, (float) getHeight() / (float) PryzmPanel::kHeight);
     panel.setTransform({});
     panel.setBounds(0, 0, roundToInt((float) getWidth() / scale), roundToInt((float) getHeight() / scale));
     panel.setTransform(AffineTransform::scale(scale));

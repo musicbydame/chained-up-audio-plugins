@@ -1,11 +1,11 @@
-#include "AsterizmProcessor.h"
-#include "AsterizmEditor.h"
-#include "AsterizmPresets.h"
+#include "PryzmProcessor.h"
+#include "PryzmEditor.h"
+#include "PryzmPresets.h"
 #include "ChainedUpState.h"
 
 #include <cstring>
 
-using namespace asterizm;
+using namespace pryzm;
 
 namespace {
 
@@ -32,7 +32,7 @@ std::unique_ptr<juce::AudioParameterFloat> decibels(const char* id, const juce::
         }));
 }
 
-const juce::String kExportFolder = "Chained Up Audio/ASTERIZM";
+const juce::String kExportFolder = "Chained Up Audio/PRYZM";
 const juce::StringArray kKeys { "Auto", "C", "C#/Db", "D", "Eb", "E", "F", "F#/Gb", "G", "Ab", "A", "Bb", "B" };
 const juce::StringArray kScales { "Auto", "Major", "Minor", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Harmonic Minor" };
 
@@ -80,8 +80,8 @@ bool chordFromString(const juce::String& s, Chord& c) {
 
 } // namespace
 
-juce::AudioProcessorValueTreeState::ParameterLayout AsterizmAudioProcessor::createLayout() {
-    using namespace AzIds;
+juce::AudioProcessorValueTreeState::ParameterLayout PryzmAudioProcessor::createLayout() {
+    using namespace PzIds;
     juce::AudioProcessorValueTreeState::ParameterLayout l;
     l.add(choice(key, "Key", kKeys, 0, false));
     l.add(choice(scale, "Scale", kScales, 0, false));
@@ -111,52 +111,52 @@ juce::AudioProcessorValueTreeState::ParameterLayout AsterizmAudioProcessor::crea
     return l;
 }
 
-AsterizmAudioProcessor::AsterizmAudioProcessor()
+PryzmAudioProcessor::PryzmAudioProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts(*this, &undo, "Asterizm", createLayout()) {
-    bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(AzIds::bypass));
-    presets = std::make_unique<cua::PresetManager>(apvts, asterizm_presets::factory(), "ASTERIZM", "asterizmpreset",
-                                                   juce::StringArray { AzIds::bypass, AzIds::key, AzIds::scale, AzIds::source, AzIds::captureBars,
-                                                                       AzIds::preview, AzIds::level, AzIds::output });
+      apvts(*this, &undo, "Pryzm", createLayout()) {
+    bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(PzIds::bypass));
+    presets = std::make_unique<cua::PresetManager>(apvts, pryzm_presets::factory(), "PRYZM", "pryzmpreset",
+                                                   juce::StringArray { PzIds::bypass, PzIds::key, PzIds::scale, PzIds::source, PzIds::captureBars,
+                                                                       PzIds::preview, PzIds::level, PzIds::output });
     seed = (uint32_t) juce::Random::getSystemRandom().nextInt(1 << 30) + 1u;
     startTimerHz(10);
     // ideas from the first moment, before any material: free writing in the default key
-    juce::MessageManager::callAsync([self = juce::WeakReference<AsterizmAudioProcessor>(this)] {
+    juce::MessageManager::callAsync([self = juce::WeakReference<PryzmAudioProcessor>(this)] {
         if (auto* p = self.get()) if (p->progressions.empty() && !p->generating) p->startGeneration();
     });
 }
 
-AsterizmAudioProcessor::~AsterizmAudioProcessor() {
+PryzmAudioProcessor::~PryzmAudioProcessor() {
     stopTimer();
     pool.removeAllJobs(true, 10000);
     live.store(nullptr);
 }
 
-bool AsterizmAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+bool PryzmAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
     const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
     return in == out && (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo());
 }
 
-void AsterizmAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+void PryzmAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     player.prepare(sampleRate);
     chordBuf.setSize(2, juce::jmax(512, samplesPerBlock), false, true, false);
     outGain.reset(sampleRate, 0.02);
     chordGain.reset(sampleRate, 0.03);
-    outGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue(AzIds::output)->load()));
-    chordGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue(AzIds::level)->load()));
+    outGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue(PzIds::output)->load()));
+    chordGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(apvts.getRawParameterValue(PzIds::level)->load()));
     expectedBeat = -1.0;
     // the audition copy follows the session's rate
     if (clip != nullptr && std::abs(clip->rate - sampleRate) > 0.5 && sourcePath.isNotEmpty())
-        juce::MessageManager::callAsync([self = juce::WeakReference<AsterizmAudioProcessor>(this)] {
+        juce::MessageManager::callAsync([self = juce::WeakReference<PryzmAudioProcessor>(this)] {
             if (auto* p = self.get()) p->loadAuditionAudio(juce::File(p->sourcePath));
         });
 }
 
 // ------------------------------------------------------------------------------------ audio
 
-void AsterizmAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool bypassed) {
+void PryzmAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool bypassed) {
     juce::ScopedNoDenormals noDenormals;
     const int numCh = juce::jmin(2, getMainBusNumInputChannels());
     const int n = buffer.getNumSamples();
@@ -215,9 +215,9 @@ void AsterizmAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool bypassed
     inBlock.store(true);
     const PlayData* d = live.load();
     player.setData(d);
-    const bool previewOn = apvts.getRawParameterValue(AzIds::preview)->load() > 0.5f;
-    chordGain.setTargetValue(bypassed ? 0.0f : juce::Decibels::decibelsToGain(apvts.getRawParameterValue(AzIds::level)->load()));
-    player.synth().setSound((Sound) juce::jlimit(0, 2, juce::roundToInt(apvts.getRawParameterValue(AzIds::sound)->load())));
+    const bool previewOn = apvts.getRawParameterValue(PzIds::preview)->load() > 0.5f;
+    chordGain.setTargetValue(bypassed ? 0.0f : juce::Decibels::decibelsToGain(apvts.getRawParameterValue(PzIds::level)->load()));
+    player.synth().setSound((Sound) juce::jlimit(0, 2, juce::roundToInt(apvts.getRawParameterValue(PzIds::sound)->load())));
     const double loop = d != nullptr ? juce::jmax(0.25, d->loopBeats) : 16.0;
     const double auditionBpm = materialBpm.load();
     const double anchor = anchorBeat.load();
@@ -262,27 +262,27 @@ void AsterizmAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool bypassed
         }
     }
     inBlock.store(false);
-    outGain.setTargetValue(bypassed ? 1.0f : juce::Decibels::decibelsToGain(apvts.getRawParameterValue(AzIds::output)->load()));
+    outGain.setTargetValue(bypassed ? 1.0f : juce::Decibels::decibelsToGain(apvts.getRawParameterValue(PzIds::output)->load()));
 }
 
-void AsterizmAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, bypassParam->get()); }
-void AsterizmAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, true); }
+void PryzmAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, bypassParam->get()); }
+void PryzmAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, true); }
 
-void AsterizmAudioProcessor::toggleAudition() {
+void PryzmAudioProcessor::toggleAudition() {
     audition.store(!audition.load());
     notify();
 }
 
 // ------------------------------------------------------------------------------------ material
 
-void AsterizmAudioProcessor::loadFile(const juce::File& file) {
+void PryzmAudioProcessor::loadFile(const juce::File& file) {
     analysing = true;
     error.clear();
     notify();
     const double hostBpm = bpm.load();
     const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
-    const auto kind = (SourceKind) juce::jlimit(0, 2, juce::roundToInt(apvts.getRawParameterValue(AzIds::source)->load()));
-    juce::WeakReference<AsterizmAudioProcessor> self(this);
+    const auto kind = (SourceKind) juce::jlimit(0, 2, juce::roundToInt(apvts.getRawParameterValue(PzIds::source)->load()));
+    juce::WeakReference<PryzmAudioProcessor> self(this);
     pool.addJob([self, file, hostBpm, fs, kind] {
         juce::String err;
         std::shared_ptr<Analysis> a;
@@ -364,10 +364,10 @@ void AsterizmAudioProcessor::loadFile(const juce::File& file) {
     });
 }
 
-void AsterizmAudioProcessor::loadAuditionAudio(const juce::File& file) {
+void PryzmAudioProcessor::loadAuditionAudio(const juce::File& file) {
     if (!file.existsAsFile() || file.hasFileExtension("mid;midi")) return;
     const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
-    juce::WeakReference<AsterizmAudioProcessor> self(this);
+    juce::WeakReference<PryzmAudioProcessor> self(this);
     pool.addJob([self, file, fs] {
         std::shared_ptr<AudioClip> heard;
         try {
@@ -395,8 +395,8 @@ void AsterizmAudioProcessor::loadAuditionAudio(const juce::File& file) {
     });
 }
 
-void AsterizmAudioProcessor::armCapture() {
-    const int idx = juce::jlimit(0, 3, juce::roundToInt(apvts.getRawParameterValue(AzIds::captureBars)->load()));
+void PryzmAudioProcessor::armCapture() {
+    const int idx = juce::jlimit(0, 3, juce::roundToInt(apvts.getRawParameterValue(PzIds::captureBars)->load()));
     const int bars = 2 << idx;
     const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     captureState.store(0);
@@ -408,16 +408,16 @@ void AsterizmAudioProcessor::armCapture() {
     notify();
 }
 
-void AsterizmAudioProcessor::cancelCapture() {
+void PryzmAudioProcessor::cancelCapture() {
     captureState.store(0);
     notify();
 }
 
-float AsterizmAudioProcessor::captureProgress() const {
+float PryzmAudioProcessor::captureProgress() const {
     return captureLen > 0 && captureState.load() == 2 ? (float) capturePos.load() / (float) captureLen : 0.0f;
 }
 
-void AsterizmAudioProcessor::clearMaterial() {
+void PryzmAudioProcessor::clearMaterial() {
     analysis.reset();
     clip.reset();
     sourceName.clear();
@@ -430,7 +430,7 @@ void AsterizmAudioProcessor::clearMaterial() {
     notify();
 }
 
-void AsterizmAudioProcessor::install(std::shared_ptr<const Analysis> a, const juce::String& name, std::shared_ptr<const AudioClip> audio, double anchor) {
+void PryzmAudioProcessor::install(std::shared_ptr<const Analysis> a, const juce::String& name, std::shared_ptr<const AudioClip> audio, double anchor) {
     analysis = std::move(a);
     clip = std::move(audio);
     sourceName = name;
@@ -440,6 +440,9 @@ void AsterizmAudioProcessor::install(std::shared_ptr<const Analysis> a, const ju
     hintedKey = keyFromName(name.toStdString(), hint);
     guesses = detectKey(*analysis, hintedKey ? &hint : nullptr);
     overrides.clear();
+    // no preset picked yet (or the last auto fit): fit the settings to this material first
+    if ((presets->factoryIndex() == 0 || fitActive()) && !presets->edited()) autoFit();
+    else fitReason = "Kept your preset \"" + presets->name() + "\". Press fit for the settings PRYZM suggests for this material.";
     generatedSig = 0; // the harmony must be written again
     startGeneration();
     notify();
@@ -447,73 +450,61 @@ void AsterizmAudioProcessor::install(std::shared_ptr<const Analysis> a, const ju
 
 // ------------------------------------------------------------------------------------ harmony
 
-bool AsterizmAudioProcessor::keyIsAuto() const {
-    return apvts.getRawParameterValue(AzIds::key)->load() < 0.5f && apvts.getRawParameterValue(AzIds::scale)->load() < 0.5f;
+bool PryzmAudioProcessor::keyIsAuto() const {
+    return apvts.getRawParameterValue(PzIds::key)->load() < 0.5f && apvts.getRawParameterValue(PzIds::scale)->load() < 0.5f;
 }
 
-Settings AsterizmAudioProcessor::settings() const {
+Settings PryzmAudioProcessor::settings() const {
     auto f = [this](const char* id) { return apvts.getRawParameterValue(id)->load(); };
     Settings s;
-    s.density = f(AzIds::density) / 100.0f;
-    s.colour = f(AzIds::colour) / 100.0f;
-    s.flavour = (Flavour) juce::jlimit(0, (int) Flavour::Count - 1, juce::roundToInt(f(AzIds::flavour)));
-    s.rate = (Rate) juce::jlimit(0, 4, juce::roundToInt(f(AzIds::rate)));
+    s.density = f(PzIds::density) / 100.0f;
+    s.colour = f(PzIds::colour) / 100.0f;
+    s.flavour = (Flavour) juce::jlimit(0, (int) Flavour::Count - 1, juce::roundToInt(f(PzIds::flavour)));
+    s.rate = (Rate) juce::jlimit(0, 4, juce::roundToInt(f(PzIds::rate)));
     static const int phraseBars[] = { 0, 1, 2, 4, 8 };
-    s.phraseBars = phraseBars[juce::jlimit(0, 4, juce::roundToInt(f(AzIds::phrase)))];
-    s.voicing = (VoicingStyle) juce::jlimit(0, 2, juce::roundToInt(f(AzIds::voicing)));
-    s.bass = (BassMode) juce::jlimit(0, 3, juce::roundToInt(f(AzIds::bass)));
-    s.centre = 60 + juce::roundToInt(f(AzIds::reg));
+    s.phraseBars = phraseBars[juce::jlimit(0, 4, juce::roundToInt(f(PzIds::phrase)))];
+    s.voicing = (VoicingStyle) juce::jlimit(0, 2, juce::roundToInt(f(PzIds::voicing)));
+    s.bass = (BassMode) juce::jlimit(0, 3, juce::roundToInt(f(PzIds::bass)));
+    s.centre = 60 + juce::roundToInt(f(PzIds::reg));
     s.seed = seed;
     return s;
 }
 
-uint64_t AsterizmAudioProcessor::harmonySignature() const {
+uint64_t PryzmAudioProcessor::harmonySignature() const {
     auto f = [this](const char* id) { return (double) apvts.getRawParameterValue(id)->load(); };
     uint64_t h = 1469598103934665603ull;
-    for (const char* id : { AzIds::key, AzIds::scale, AzIds::flavour, AzIds::density, AzIds::colour, AzIds::rate, AzIds::phrase }) h = fnv(h, f(id));
+    for (const char* id : { PzIds::key, PzIds::scale, PzIds::flavour, PzIds::density, PzIds::colour, PzIds::rate, PzIds::phrase }) h = fnv(h, f(id));
     h = fnv(h, (double) seed);
     h = fnv(h, (double) (uintptr_t) analysis.get());
     return h;
 }
 
-uint64_t AsterizmAudioProcessor::voicingSignature() const {
+uint64_t PryzmAudioProcessor::voicingSignature() const {
     auto f = [this](const char* id) { return (double) apvts.getRawParameterValue(id)->load(); };
     uint64_t h = 1469598103934665603ull;
-    for (const char* id : { AzIds::voicing, AzIds::bass, AzIds::reg }) h = fnv(h, f(id));
+    for (const char* id : { PzIds::voicing, PzIds::bass, PzIds::reg }) h = fnv(h, f(id));
     return h;
 }
 
-uint64_t AsterizmAudioProcessor::playSignature() const {
-    uint64_t h = fnv(1469598103934665603ull, (double) apvts.getRawParameterValue(AzIds::rhythm)->load());
+uint64_t PryzmAudioProcessor::playSignature() const {
+    uint64_t h = fnv(1469598103934665603ull, (double) apvts.getRawParameterValue(PzIds::rhythm)->load());
     h = fnv(h, (double) option);
     h = fnv(h, (double) changeSerial);
     h = fnv(h, (double) (uintptr_t) clip.get());
     return h;
 }
 
-void AsterizmAudioProcessor::startGeneration() {
+void PryzmAudioProcessor::startGeneration() {
     generating = true;
     generatedSig = harmonySignature();
     voicedSig = voicingSignature();
     stableTicks = 0;
     const int id = ++genId;
     auto a = analysis;
-    // the key: what was heard, unless the key / scale boxes say otherwise
-    const int keyParam = juce::roundToInt(apvts.getRawParameterValue(AzIds::key)->load());
-    const int scaleParam = juce::roundToInt(apvts.getRawParameterValue(AzIds::scale)->load());
-    Key k = guesses.empty() ? Key { 9, Mode::Minor } : guesses.front().key;
-    if (keyParam > 0 || scaleParam > 0) {
-        bool found = false;
-        for (const auto& g : guesses)
-            if ((keyParam == 0 || g.key.tonic == keyParam - 1) && (scaleParam == 0 || (int) g.key.mode == scaleParam - 1)) { k = g.key; found = true; break; }
-        if (!found) {
-            if (keyParam > 0) k.tonic = keyParam - 1;
-            if (scaleParam > 0) k.mode = (Mode) (scaleParam - 1);
-        }
-    }
+    const Key k = resolveKey();
     usedKey = k;
     const auto s = settings();
-    juce::WeakReference<AsterizmAudioProcessor> self(this);
+    juce::WeakReference<PryzmAudioProcessor> self(this);
     pool.addJob([self, a, k, s, id] {
         std::vector<Progression> result;
         try {
@@ -529,14 +520,14 @@ void AsterizmAudioProcessor::startGeneration() {
             p->progressions = std::move(r);
             p->overrides.clear();
             // chords picked by hand in the saved session come back
-            if (!p->pendingOverrides.empty() && p->current() != nullptr) {
+            for (const auto& o : p->pendingOverrides) {
                 static const Analysis none;
-                auto& prog = p->progressions[(size_t) p->optionIndex()];
-                for (const auto& o : p->pendingOverrides)
-                    if (o.first < (int) prog.chords.size()) {
-                        asterizm::replaceChord(prog, o.first, o.second, p->analysis != nullptr ? *p->analysis : none, p->settings());
-                        p->overrides[o.first] = o.second;
-                    }
+                const int opt = o.first.first, idx = o.first.second;
+                if (!juce::isPositiveAndBelow(opt, (int) p->progressions.size())) continue;
+                auto& prog = p->progressions[(size_t) opt];
+                if (!juce::isPositiveAndBelow(idx, (int) prog.chords.size())) continue;
+                pryzm::replaceChord(prog, idx, o.second, p->analysis != nullptr ? *p->analysis : none, p->settings());
+                p->overrides[o.first] = o.second;
             }
             p->pendingOverrides.clear();
             if (p->progressions.empty()) p->error = "Couldn't write chords for this";
@@ -546,7 +537,43 @@ void AsterizmAudioProcessor::startGeneration() {
     });
 }
 
-void AsterizmAudioProcessor::revoice() {
+// the key: what was heard, unless the key / scale boxes say otherwise
+Key PryzmAudioProcessor::resolveKey() const {
+    const int keyParam = juce::roundToInt(apvts.getRawParameterValue(PzIds::key)->load());
+    const int scaleParam = juce::roundToInt(apvts.getRawParameterValue(PzIds::scale)->load());
+    Key k = guesses.empty() ? Key { 9, Mode::Minor } : guesses.front().key;
+    if (keyParam > 0 || scaleParam > 0) {
+        bool found = false;
+        for (const auto& g : guesses)
+            if ((keyParam == 0 || g.key.tonic == keyParam - 1) && (scaleParam == 0 || (int) g.key.mode == scaleParam - 1)) { k = g.key; found = true; break; }
+        if (!found) {
+            if (keyParam > 0) k.tonic = keyParam - 1;
+            if (scaleParam > 0) k.mode = (Mode) (scaleParam - 1);
+        }
+    }
+    return k;
+}
+
+void PryzmAudioProcessor::autoFit() {
+    if (analysis == nullptr) { fitReason = "Load or capture material first: PRYZM fits its settings to what it hears."; notify(); return; }
+    const auto f = suggestSettings(*analysis, resolveKey());
+    static const int phraseIndex[9] = { 0, 1, 2, 2, 3, 3, 3, 3, 4 };
+    using namespace PzIds;
+    presets->loadValues(juce::String(f.name), {
+        { flavour, (float) f.flavour }, { density, std::round(f.density * 100.0f) }, { colour, std::round(f.colour * 100.0f) },
+        { rate, (float) f.rate }, { phrase, (float) phraseIndex[juce::jlimit(0, 8, f.phraseBars)] }, { voicing, (float) f.voicing },
+        { bass, (float) f.bass }, { reg, (float) f.registerShift }, { rhythm, (float) f.rhythm }, { sound, (float) f.sound } });
+    fitReason = juce::String(f.reason);
+    notify();
+}
+
+bool PryzmAudioProcessor::editedOption(int o) const {
+    for (const auto& e : overrides)
+        if (e.first.first == o) return true;
+    return false;
+}
+
+void PryzmAudioProcessor::revoice() {
     static const Analysis none;
     const auto s = settings();
     for (auto& p : progressions) voiceProgression(p, analysis != nullptr ? *analysis : none, s);
@@ -555,7 +582,7 @@ void AsterizmAudioProcessor::revoice() {
     notify();
 }
 
-void AsterizmAudioProcessor::newIdeas() {
+void PryzmAudioProcessor::newIdeas() {
     seed = seed * 1664525u + 1013904223u;
     if (seed == 0) seed = 1;
     overrides.clear();
@@ -563,39 +590,38 @@ void AsterizmAudioProcessor::newIdeas() {
     notify();
 }
 
-void AsterizmAudioProcessor::setOption(int o) {
+void PryzmAudioProcessor::setOption(int o) {
     if (o == option || !juce::isPositiveAndBelow(o, (int) progressions.size())) return;
-    option = o;
-    overrides.clear();
+    option = o; // edits stay with their option
     rebuildPlayData();
     notify();
 }
 
-const Progression* AsterizmAudioProcessor::current() const {
+const Progression* PryzmAudioProcessor::current() const {
     return progressions.empty() ? nullptr : &progressions[(size_t) optionIndex()];
 }
 
-std::vector<Chord> AsterizmAudioProcessor::alternativesFor(int index, int max) const {
+std::vector<Chord> PryzmAudioProcessor::alternativesFor(int index, int max) const {
     static const Analysis none;
     if (current() == nullptr) return {};
     return alternatives(analysis != nullptr ? *analysis : none, *current(), index, settings(), max);
 }
 
-void AsterizmAudioProcessor::replaceChord(int index, const Chord& c) {
+void PryzmAudioProcessor::replaceChord(int index, const Chord& c) {
     static const Analysis none;
     if (progressions.empty()) return;
     auto& p = progressions[(size_t) optionIndex()];
     if (!juce::isPositiveAndBelow(index, (int) p.chords.size())) return;
-    asterizm::replaceChord(p, index, c, analysis != nullptr ? *analysis : none, settings());
-    overrides[index] = c;
+    pryzm::replaceChord(p, index, c, analysis != nullptr ? *analysis : none, settings());
+    overrides[{ optionIndex(), index }] = c;
     rebuildPlayData();
     notify();
 }
 
-void AsterizmAudioProcessor::rebuildPlayData() {
+void PryzmAudioProcessor::rebuildPlayData() {
     auto d = std::make_unique<PlayData>();
     if (const auto* p = current()) {
-        const auto rhythm = (Rhythm) juce::jlimit(0, (int) Rhythm::Count - 1, juce::roundToInt(apvts.getRawParameterValue(AzIds::rhythm)->load()));
+        const auto rhythm = (Rhythm) juce::jlimit(0, (int) Rhythm::Count - 1, juce::roundToInt(apvts.getRawParameterValue(PzIds::rhythm)->load()));
         d->events = renderEvents(*p, rhythm, true);
         d->loopBeats = p->lengthBeats;
     }
@@ -606,7 +632,7 @@ void AsterizmAudioProcessor::rebuildPlayData() {
     playedSig = playSignature();
 }
 
-void AsterizmAudioProcessor::timerCallback() {
+void PryzmAudioProcessor::timerCallback() {
     // old play data can go once no block is running (a block that starts now sees the new one)
     if (!graveyard.empty() && !inBlock.load()) graveyard.clear();
 
@@ -617,10 +643,10 @@ void AsterizmAudioProcessor::timerCallback() {
         auto buf = std::make_shared<std::vector<float>>(captureBuf.begin(), captureBuf.begin() + juce::jmax(0, len));
         std::vector<float>().swap(captureBuf);
         const double fs = captureRate, b = bpm.load(), anchor = captureStartPpq;
-        const auto kind = (SourceKind) juce::jlimit(0, 2, juce::roundToInt(apvts.getRawParameterValue(AzIds::source)->load()));
+        const auto kind = (SourceKind) juce::jlimit(0, 2, juce::roundToInt(apvts.getRawParameterValue(PzIds::source)->load()));
         analysing = true;
         notify();
-        juce::WeakReference<AsterizmAudioProcessor> self(this);
+        juce::WeakReference<PryzmAudioProcessor> self(this);
         pool.addJob([self, buf, fs, b, anchor, kind] {
             std::shared_ptr<Analysis> a;
             std::shared_ptr<AudioClip> heard;
@@ -637,7 +663,7 @@ void AsterizmAudioProcessor::timerCallback() {
                 auto* p = self.get();
                 if (p == nullptr) return;
                 p->analysing = false;
-                if (a == nullptr) { p->error = "Couldn't hear any notes in the capture: is the track playing into ASTERIZM?"; p->notify(); return; }
+                if (a == nullptr) { p->error = "Couldn't hear any notes in the capture: is the track playing into PRYZM?"; p->notify(); return; }
                 p->sourcePath.clear();
                 const auto bar = (int) std::floor(anchor / 4.0) + 1;
                 p->install(a, "capture from bar " + juce::String(bar), heard, anchor);
@@ -661,24 +687,24 @@ void AsterizmAudioProcessor::timerCallback() {
 
 // ------------------------------------------------------------------------------------ export
 
-juce::String AsterizmAudioProcessor::suggestedName() const {
-    const auto* p = current();
-    juce::String name = sourceName.isNotEmpty() ? sourceName : juce::String("ASTERIZM");
-    if (p != nullptr) name << " - " << juce::String(p->key.name()) << " " << apvts.getParameter(AzIds::flavour)->getCurrentValueAsText() << " " << juce::String::charToString((juce::juce_wchar) ('A' + p->option));
+juce::String PryzmAudioProcessor::suggestedName(int o) const {
+    const Progression* p = juce::isPositiveAndBelow(o, (int) progressions.size()) ? &progressions[(size_t) o] : current();
+    juce::String name = sourceName.isNotEmpty() ? sourceName : juce::String("PRYZM");
+    if (p != nullptr) name << " - " << juce::String(p->key.name()) << " " << apvts.getParameter(PzIds::flavour)->getCurrentValueAsText() << " " << juce::String::charToString((juce::juce_wchar) ('A' + p->option));
     return juce::File::createLegalFileName(name);
 }
 
-juce::File AsterizmAudioProcessor::exportMidi() {
-    const auto* p = current();
+juce::File PryzmAudioProcessor::exportMidi(int o) {
+    const Progression* p = juce::isPositiveAndBelow(o, (int) progressions.size()) ? &progressions[(size_t) o] : current();
     if (p == nullptr) return {};
     const auto folder = juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile(kExportFolder);
     if (!folder.createDirectory()) return {};
-    auto file = folder.getChildFile(suggestedName() + ".mid");
-    const auto rhythm = (Rhythm) juce::jlimit(0, (int) Rhythm::Count - 1, juce::roundToInt(apvts.getRawParameterValue(AzIds::rhythm)->load()));
+    auto file = folder.getChildFile(suggestedName(p->option) + ".mid");
+    const auto rhythm = (Rhythm) juce::jlimit(0, (int) Rhythm::Count - 1, juce::roundToInt(apvts.getRawParameterValue(PzIds::rhythm)->load()));
     const auto events = renderEvents(*p, rhythm, true);
     constexpr int tpq = 960;
     juce::MidiMessageSequence seq;
-    seq.addEvent(juce::MidiMessage::textMetaEvent(3, "ASTERIZM " + juce::String(p->key.name())), 0);
+    seq.addEvent(juce::MidiMessage::textMetaEvent(3, "PRYZM " + juce::String(p->key.name())), 0);
     const double b = analysis != nullptr ? analysis->bpm : bpm.load();
     seq.addEvent(juce::MidiMessage::tempoMetaEvent(juce::roundToInt(60000000.0 / juce::jmax(20.0, b))), 0);
     seq.addEvent(juce::MidiMessage::timeSignatureMetaEvent(4, 4), 0);
@@ -702,12 +728,13 @@ juce::File AsterizmAudioProcessor::exportMidi() {
 
 // ------------------------------------------------------------------------------------ state
 
-void AsterizmAudioProcessor::storeMaterial(juce::ValueTree& state) const {
+void PryzmAudioProcessor::storeMaterial(juce::ValueTree& state) const {
     state.setProperty("seed", (juce::int64) seed, nullptr);
     state.setProperty("option", option, nullptr);
     juce::String ov;
-    for (const auto& o : overrides) ov << o.first << ":" << chordToString(o.second) << "|";
+    for (const auto& o : overrides) ov << o.first.first << "." << o.first.second << ":" << chordToString(o.second) << "|";
     state.setProperty("overrides", ov, nullptr);
+    state.setProperty("fitReason", fitReason, nullptr);
     state.removeChild(state.getChildWithName("material"), nullptr);
     if (analysis == nullptr) return;
     juce::ValueTree m("material");
@@ -731,7 +758,7 @@ void AsterizmAudioProcessor::storeMaterial(juce::ValueTree& state) const {
     state.appendChild(m, nullptr);
 }
 
-void AsterizmAudioProcessor::restoreMaterial(const juce::ValueTree& state) {
+void PryzmAudioProcessor::restoreMaterial(const juce::ValueTree& state) {
     seed = (uint32_t) (juce::int64) state.getProperty("seed", (juce::int64) seed);
     if (seed == 0) seed = 1;
     option = (int) state.getProperty("option", 0);
@@ -739,8 +766,13 @@ void AsterizmAudioProcessor::restoreMaterial(const juce::ValueTree& state) {
     for (const auto& item : juce::StringArray::fromTokens(state.getProperty("overrides").toString(), "|", "")) {
         const int colon = item.indexOfChar(':');
         Chord c;
-        if (colon > 0 && chordFromString(item.substring(colon + 1), c)) pendingOverrides[item.substring(0, colon).getIntValue()] = c;
+        if (colon <= 0 || !chordFromString(item.substring(colon + 1), c)) continue;
+        const auto where = item.substring(0, colon);
+        const int dot = where.indexOfChar('.');
+        if (dot > 0) pendingOverrides[{ where.substring(0, dot).getIntValue(), where.substring(dot + 1).getIntValue() }] = c;
+        else pendingOverrides[{ option, where.getIntValue() }] = c;
     }
+    fitReason = state.getProperty("fitReason").toString();
     const auto m = state.getChildWithName("material");
     if (!m.isValid()) { analysis.reset(); clip.reset(); guesses.clear(); sourceName.clear(); sourcePath.clear(); return; }
     auto a = std::make_shared<Analysis>();
@@ -768,18 +800,18 @@ void AsterizmAudioProcessor::restoreMaterial(const juce::ValueTree& state) {
     guesses = detectKey(*analysis, hintedKey ? &hint : nullptr);
 }
 
-void AsterizmAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
+void PryzmAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState(); // hosts may call this off the message thread: never write the live state
     presets->storeInto(state);
     storeMaterial(state);
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, destData);
 }
 
-void AsterizmAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
+void PryzmAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
         if (xml->hasTagName(apvts.state.getType())) {
             const auto tree = juce::ValueTree::fromXml(*xml);
-            auto restore = [self = juce::WeakReference<AsterizmAudioProcessor>(this), tree] {
+            auto restore = [self = juce::WeakReference<PryzmAudioProcessor>(this), tree] {
                 auto* p = self.get();
                 if (p == nullptr) return;
                 p->apvts.replaceState(tree);
@@ -796,6 +828,6 @@ void AsterizmAudioProcessor::setStateInformation(const void* data, int sizeInByt
         }
 }
 
-juce::AudioProcessorEditor* AsterizmAudioProcessor::createEditor() { return new AsterizmEditor(*this); }
+juce::AudioProcessorEditor* PryzmAudioProcessor::createEditor() { return new PryzmEditor(*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AsterizmAudioProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PryzmAudioProcessor(); }

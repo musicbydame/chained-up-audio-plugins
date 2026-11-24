@@ -5,7 +5,7 @@
 #include <cmath>
 #include <numeric>
 
-namespace asterizm {
+namespace pryzm {
 
 namespace {
 
@@ -541,4 +541,4 @@ std::vector<KeyGuess> detectKey(const Analysis& a, const Key* hint) {
     return out;
 }
 
-} // namespace asterizm
+} // namespace pryzm

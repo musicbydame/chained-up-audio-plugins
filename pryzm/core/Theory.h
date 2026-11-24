@@ -1,5 +1,5 @@
 #pragma once
-// ASTERIZM's music theory: keys and modes, chord qualities, correctly spelled note and chord
+// PRYZM's music theory: keys and modes, chord qualities, correctly spelled note and chord
 // names (Bb in F major, never A#), and Roman numerals relative to the key's own scale.
 //
 // No JUCE: the plug-in, the tools and the tests share it.
@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace asterizm {
+namespace pryzm {
 
 inline int pcOf(int midi) { return ((midi % 12) + 12) % 12; }
 inline int wrap12(int v) { return ((v % 12) + 12) % 12; }
@@ -99,4 +99,4 @@ bool bpmFromName(const std::string& name, double& out);
 
 std::string pcName(int pc, bool preferFlats); // plain names for UI lists
 
-} // namespace asterizm
+} // namespace pryzm

@@ -16,7 +16,7 @@ VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three h
 | [**QUAZAR**](#quazar) | Pitch-tracking bass enhancer |
 | [**FUZION**](#fuzion) | Glue compressor that makes a sub and a mid/top bass one sound |
 | [**IMPLOZION**](#implozion) | Reverse-reverb risers that land exactly on the hit |
-| [**ASTERIZM**](#asterizm) | Chord progressions written under a vocal, lead or sample |
+| [**PRYZM**](#pryzm) | Chord progressions written under a vocal, lead or sample |
 
 ---
 
@@ -64,8 +64,8 @@ Reverse-reverb risers that end exactly on the hit. In live mode it delays the tr
 
 ![IMPLOZION](docs/images/implozion.png)
 
-### ASTERIZM
-Writes chord progressions under a vocal, a lead or a sample. Drop a file (WAV, AIFF, FLAC, MP3 or a MIDI clip), or capture the track in time with Live. ASTERIZM hears the notes (it measures the recording's tuning first, so a slightly flat vocal still reads right) and the key. It then writes four different progressions. Pick one, click any chord to swap it for another that fits, and drag the result into Live as a MIDI clip.
+### PRYZM
+Writes chord progressions under a vocal, a lead or a sample. Drop a file (WAV, AIFF, FLAC, MP3 or a MIDI clip), or capture the track in time with Live. PRYZM hears the notes (it measures the recording's tuning first, so a slightly flat vocal still reads right) and the key. It then fits its own settings to the material (tempo, mode, how busy the melody is, its range) unless you've picked a preset, and writes eight different progressions, all shown at once as cards. Drag any card straight onto a MIDI track in Live, or pick one to hear it and click any chord to swap it for another that fits.
 
 - **Never a wrong note:** a note the melody holds is never a semitone (or a minor 9th) from a chord tone. Chords that would clash are ruled out, not just scored down. Notes are spelled for the key (Bb in F major, never A#), and every chord shows its Roman numeral.
 - **Density:** from simple (triads, a chord a bar) to dense (7ths, 9ths, 11ths and 13ths, more voices, faster changes and passing chords).
@@ -76,7 +76,7 @@ Writes chord progressions under a vocal, a lead or a sample. Drop a file (WAV, A
 - **Rhythm:** hold, off-beat stabs, 1/8 pulse, 3-3-2 or arpeggio, for both the preview and the MIDI.
 - **Preview:** a pad, keys or pluck plays along with Live's transport, or press play to hear the chords with the material.
 
-![ASTERIZM](docs/images/asterizm.png)
+![PRYZM](docs/images/pryzm.png)
 
 ---
 
@@ -95,15 +95,15 @@ This builds all seven plug-ins and copies them to `~/Library/Audio/Plug-Ins/VST3
 - Each plug-in has core tests: `build/release/<name>_tests`.
 - Each has a snapshot tool that renders its UI to a PNG: `build/release/<Name>Snapshot_artefacts/Release/<Name>Snapshot out.png`.
 - `--fps 4` on a snapshot tool measures the frame rate the editor draws at on your fastest display.
-- All seven pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 (ASTERIZM: the VST3; its AU is checked once installed).
-- `build/release/asterizm-cli` prints the progressions ASTERIZM writes for a WAV (or for built-in melodies).
+- All seven pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 (PRYZM: the VST3; its AU is checked once installed).
+- `build/release/pryzm-cli` prints the progressions PRYZM writes for a WAV (or for built-in melodies).
 
 ## Layout
 
 ```
 shared/       theme, presets, state restore, frame-rate cap (used by every plug-in)
 core/ plugin/ UMBRA            (details: docs/umbra.md)
-tranzit/  eclipze/  quazar/  fuzion/  implozion/  asterizm/   each: core/ (DSP / music theory, no JUCE)  plugin/  tests/  tools/
+tranzit/  eclipze/  quazar/  fuzion/  implozion/  pryzm/   each: core/ (DSP / music theory, no JUCE)  plugin/  tests/  tools/
 ```
 
 © Chained Up Audio

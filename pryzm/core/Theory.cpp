@@ -4,7 +4,7 @@
 #include <cctype>
 #include <cstdlib>
 
-namespace asterizm {
+namespace pryzm {
 
 namespace {
 
@@ -434,4 +434,4 @@ std::string pcName(int pc, bool preferFlats) {
     return preferFlats ? flats[wrap12(pc)] : sharps[wrap12(pc)];
 }
 
-} // namespace asterizm
+} // namespace pryzm

@@ -1,72 +1,72 @@
 #pragma once
 
-#include "AsterizmProcessor.h"
+#include "PryzmProcessor.h"
 #include "ChainedUpFrameRate.h"
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-using AzAPVTS = juce::AudioProcessorValueTreeState;
+using PzAPVTS = juce::AudioProcessorValueTreeState;
 
-namespace AzColours {
+namespace PzColours {
 // dominants (secondary, tritone sub) and chromatic mediants: a warm amber that stays apart from the
 // accent and the pink in every finish (Frost's complement is the same pink as its alt colour)
 inline juce::Colour dominant() { return juce::Colour(0xfff2b65a); }
-inline juce::Colour forSource(asterizm::Source s) {
+inline juce::Colour forSource(pryzm::Source s) {
     switch (s) {
-        case asterizm::Source::Diatonic: return Cua::purple;
-        case asterizm::Source::Borrowed: return Cua::alt;   // pink in every finish
-        case asterizm::Source::Secondary:
-        case asterizm::Source::TritoneSub:
-        case asterizm::Source::Chromatic: return dominant();
+        case pryzm::Source::Diatonic: return Cua::purple;
+        case pryzm::Source::Borrowed: return Cua::alt;   // pink in every finish
+        case pryzm::Source::Secondary:
+        case pryzm::Source::TritoneSub:
+        case pryzm::Source::Chromatic: return dominant();
     }
     return Cua::purple;
 }
 inline const juce::Colour& melody() { return Cua::ink; }   // the material: bone white, apart from every chord colour
-} // namespace AzColours
+} // namespace PzColours
 
-struct AzKnob : juce::Component {
-    AzKnob(const juce::String& caption, AzAPVTS& state, const char* id, const juce::String& tip);
+struct PzKnob : juce::Component {
+    PzKnob(const juce::String& caption, PzAPVTS& state, const char* id, const juce::String& tip);
     void resized() override;
     juce::Slider slider;
     juce::Label label;
-    AzAPVTS::SliderAttachment attachment;
+    PzAPVTS::SliderAttachment attachment;
 };
 
-struct AzField : juce::Component {
-    AzField(const juce::String& caption, AzAPVTS& state, const char* id, const juce::String& tip, int captionWidth);
+struct PzField : juce::Component {
+    PzField(const juce::String& caption, PzAPVTS& state, const char* id, const juce::String& tip, int captionWidth);
     void resized() override;
     int captionW;
     juce::Slider slider;
     juce::Label label;
-    AzAPVTS::SliderAttachment attachment;
+    PzAPVTS::SliderAttachment attachment;
 };
 
-struct AzToggle : juce::TextButton {
-    AzToggle(const juce::String& text, AzAPVTS& state, const char* id, const juce::String& tip);
-    AzAPVTS::ButtonAttachment attachment;
+struct PzToggle : juce::TextButton {
+    PzToggle(const juce::String& text, PzAPVTS& state, const char* id, const juce::String& tip);
+    PzAPVTS::ButtonAttachment attachment;
 };
 
-class AzTabs : public juce::Component {
+class PzTabs : public juce::Component {
 public:
-    AzTabs(AzAPVTS& state, const char* id, const juce::StringArray& labels, const juce::String& tip);
+    PzTabs(PzAPVTS& state, const char* id, const juce::StringArray& labels, const juce::String& tip);
     void resized() override;
 private:
     juce::OwnedArray<juce::TextButton> tabs;
     juce::ParameterAttachment attachment;
 };
 
-struct AzCombo : juce::Component {
-    AzCombo(AzAPVTS& state, const char* id, const juce::String& tip);
+struct PzCombo : juce::Component {
+    PzCombo(PzAPVTS& state, const char* id, const juce::String& tip);
     void resized() override { box.setBounds(getLocalBounds()); }
     juce::ComboBox box;
-    AzAPVTS::ComboBoxAttachment attachment;
+    PzAPVTS::ComboBoxAttachment attachment;
 };
 
-class AzCard : public juce::Component {
+class PzCard : public juce::Component {
 public:
-    explicit AzCard(const juce::String& title);
+    explicit PzCard(const juce::String& title);
     void setHeader(juce::Component* c, int width) { header = c; headerW = width; addAndMakeVisible(c); }
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -79,13 +79,31 @@ private:
 // Drag this into Live to get the progression as a MIDI clip.
 class MidiDragHandle : public juce::Component, public juce::SettableTooltipClient {
 public:
-    explicit MidiDragHandle(AsterizmAudioProcessor& p) : proc(p) { setMouseCursor(juce::MouseCursor::DraggingHandCursor); }
+    explicit MidiDragHandle(PryzmAudioProcessor& p) : proc(p) { setMouseCursor(juce::MouseCursor::DraggingHandCursor); }
     void paint(juce::Graphics&) override;
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override { dragging = false; repaint(); }
 private:
-    AsterizmAudioProcessor& proc;
+    PryzmAudioProcessor& proc;
     bool dragging = false;
+};
+
+// One option as a card: its chords, a mini piano roll, and where it comes from. Click to pick it
+// (the detail view below shows it, the preview plays it); drag it onto a MIDI track in Live.
+class MidiCard : public juce::Component, public juce::TooltipClient {
+public:
+    MidiCard(PryzmAudioProcessor&, int index);
+    void paint(juce::Graphics&) override;
+    void mouseEnter(const juce::MouseEvent&) override { hover = true; repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { hover = false; repaint(); }
+    void mouseDown(const juce::MouseEvent&) override { dragged = false; }
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    juce::String getTooltip() override;
+private:
+    PryzmAudioProcessor& proc;
+    int index;
+    bool hover = false, dragged = false;
 };
 
 // The progression: chord blocks (symbol, numeral, colour by where the chord comes from) over a
@@ -93,7 +111,7 @@ private:
 // pages 8 bars at a time (the overview strip at the bottom picks the page).
 class ProgressionView : public juce::Component, public juce::TooltipClient {
 public:
-    explicit ProgressionView(AsterizmAudioProcessor&);
+    explicit ProgressionView(PryzmAudioProcessor&);
     void paint(juce::Graphics&) override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseMove(const juce::MouseEvent&) override;
@@ -102,7 +120,6 @@ public:
     void tick();
     void setDragHover(bool h) { dropHover = h; repaint(); }
     std::function<void()> onEmptyClick;
-    static constexpr int kHeaderH = 44; // the option tabs sit here (children of the panel)
 
 private:
     juce::Rectangle<float> strip() const;     // chord blocks
@@ -113,22 +130,22 @@ private:
     float xOf(double beat) const;
     int chordAt(juce::Point<float>) const;
     void showAlternatives(int index);
-    AsterizmAudioProcessor& proc;
+    PryzmAudioProcessor& proc;
     int page = 0, hovered = -1, lastSerial = -1;
     double lastBeat = -2.0;
     bool dropHover = false;
     juce::VBlankAttachment vblank { this, cua::capFps([this](double) { tick(); }) };
 };
 
-class AsterizmPanel : public juce::Component,
+class PryzmPanel : public juce::Component,
                       public juce::DragAndDropContainer,
                       public juce::FileDragAndDropTarget,
                       private juce::ChangeListener,
                       private juce::Timer {
 public:
-    static constexpr int kWidth = 1000, kHeight = 640;
-    explicit AsterizmPanel(AsterizmAudioProcessor&);
-    ~AsterizmPanel() override;
+    static constexpr int kWidth = 1200, kHeight = 760; // like UMBRA: room for all eight options at once
+    explicit PryzmPanel(PryzmAudioProcessor&);
+    ~PryzmPanel() override;
     void paint(juce::Graphics&) override;
     void paintOverChildren(juce::Graphics&) override;
     void resized() override;
@@ -145,35 +162,35 @@ private:
     void browse();
     void caption(juce::Graphics&, const juce::String&, int x, int y, int w = 200) const;
 
-    AsterizmAudioProcessor& proc;
+    PryzmAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
     cua::FinishPicker finishPicker;
     juce::TooltipWindow tooltips { this, 600 };
     cua::PresetBar presets;
-    AzCard keyCard, shapeCard, sourceCard, midiCard, voiceCard;
-    AzCombo keyBox, scaleBox, flavourBox, rateBox, phraseBox, captureBars, rhythmBox, voicingBox, soundBox;
-    AzKnob density, colour;
-    AzTabs materialTabs, bassTabs;
-    AzField registerField, level, output;
+    PzCard keyCard, shapeCard, sourceCard, midiCard, voiceCard, fitCard;
+    PzCombo keyBox, scaleBox, flavourBox, rateBox, phraseBox, captureBars, rhythmBox, voicingBox, soundBox;
+    PzKnob density, colour;
+    PzTabs materialTabs, bassTabs;
+    PzField registerField, level, output;
     ProgressionView view;
-    juce::OwnedArray<juce::TextButton> optionTabs;
-    juce::TextButton newIdeas { "new ideas" }, load { "load..." }, capture { "capture" }, save { "save .mid" }, play { "play" };
+    juce::OwnedArray<MidiCard> cards;
+    juce::TextButton fit { "fit" }, newIdeas { "new ideas" }, load { "load..." }, capture { "capture" }, save { "save .mid" }, play { "play" };
     MidiDragHandle drag;
     juce::Label status;
-    AzToggle bypass, preview;
+    PzToggle bypass, preview;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String note;
     double noteAt = 0.0;
     int lastUndoCount = 0, quietTicks = 0;
 };
 
-class AsterizmEditor : public juce::AudioProcessorEditor {
+class PryzmEditor : public juce::AudioProcessorEditor {
 public:
-    explicit AsterizmEditor(AsterizmAudioProcessor&);
+    explicit PryzmEditor(PryzmAudioProcessor&);
     void resized() override;
     void refresh() { panel.refresh(); }
 private:
-    AsterizmAudioProcessor& proc;
-    AsterizmPanel panel;
+    PryzmAudioProcessor& proc;
+    PryzmPanel panel;
     bool constructed = false;
 };

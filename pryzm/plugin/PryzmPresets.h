@@ -1,5 +1,5 @@
 #pragma once
-// ASTERIZM's factory presets. Each lists only what differs from the defaults (Init: Deep, density
+// PRYZM's factory presets. Each lists only what differs from the defaults (Init: Deep, density
 // 45, colour 40, auto rate, 4-bar phrases, open voicing, root bass, hold, pad).
 // Flavour: 0 Deep, 1 Soul, 2 Cinematic, 3 Dark, 4 Dreamy, 5 Pop Art. Rate: 0 Auto, 1 2 bars,
 // 2 1 bar, 3 1/2 bar, 4 1 beat. Phrase: 0 off, 1, 2, 4, 8 bars. Voicing: 0 close, 1 open, 2 wide.
@@ -7,13 +7,13 @@
 // Sound: 0 pad, 1 keys, 2 pluck.
 // Presets never change the key, scale, material type, capture length, preview, level or output.
 
-#include "AsterizmProcessor.h"
+#include "PryzmProcessor.h"
 #include "ChainedUpPresets.h"
 
-namespace asterizm_presets {
+namespace pryzm_presets {
 
 inline std::vector<cua::FactoryPreset> factory() {
-    using namespace AzIds;
+    using namespace PzIds;
     return {
         // ---- Basics
         { "Init", "Basics", {} },
@@ -55,4 +55,4 @@ inline std::vector<cua::FactoryPreset> factory() {
     };
 }
 
-} // namespace asterizm_presets
+} // namespace pryzm_presets

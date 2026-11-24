@@ -1,4 +1,4 @@
-// ASTERIZM core tests: theory and spelling, file-name hints, key detection, listening to audio,
+// PRYZM core tests: theory and spelling, file-name hints, key detection, listening to audio,
 // and the generator's promises (never a clash, never out of key unless marked, distinct options,
 // density that means something, no stock four-chord loops).
 
@@ -12,7 +12,7 @@
 #include <cmath>
 #include <set>
 
-using namespace asterizm;
+using namespace pryzm;
 
 namespace {
 
@@ -433,4 +433,69 @@ TEST(player_plays_in_time) {
     for (float v : l) second = std::max(second, std::abs(v));
     CHECK(second > 0.01f);
     for (float v : l) CHECK(std::isfinite(v));
+}
+
+// ------------------------------------------------------------------------------------ auto fit
+
+#include "Fit.h"
+
+TEST(eight_distinct_options) {
+    qt::Rng rng(77);
+    for (int trial = 0; trial < 20; ++trial) {
+        const Key k { (int) (rng.next() * 12), rng.next() < 0.5 ? Mode::Major : Mode::Minor };
+        const auto a = randomMelody(rng, k, 4);
+        Settings s;
+        s.density = (float) rng.next();
+        s.colour = (float) rng.next();
+        s.seed = (uint32_t) trial + 9u;
+        const auto ps = generate(a, k, s, 8);
+        CHECK(ps.size() == 8);
+        for (size_t i = 0; i < ps.size(); ++i) {
+            CHECK(findClash(ps[i], a).empty());
+            for (size_t j = i + 1; j < ps.size(); ++j) CHECK_MSG(!sameChords(ps[i], ps[j]), "options %d and %d are the same", (int) i, (int) j);
+        }
+    }
+}
+
+TEST(auto_fit_reads_the_material) {
+    // a sparse minor hook at 124 bpm: deep house, stabs
+    {
+        auto a = melody({ { 69, 2 }, { 72, 1 }, { 74, 1 }, { 72, 2 }, { 69, 2 }, { 67, 2 }, { 69, 6 } }, 124.0);
+        const auto f = suggestSettings(a, Key { 9, Mode::Minor });
+        NOTE("%s | %s", f.name.c_str(), f.reason.c_str());
+        CHECK(f.flavour == Flavour::Deep);
+        CHECK(f.rhythm == Rhythm::Stabs);
+    }
+    // a busy major line at 92 bpm: soul, keys, chords that leave it room
+    {
+        std::vector<std::pair<int, double>> line;
+        for (int i = 0; i < 32; ++i) line.push_back({ 72 + (i * 5 % 7 == 0 ? 0 : (i % 3) * 2), 0.5 });
+        auto a = melody(line, 92.0);
+        const auto f = suggestSettings(a, Key { 0, Mode::Major });
+        NOTE("%s | %s", f.name.c_str(), f.reason.c_str());
+        CHECK(f.flavour == Flavour::Soul);
+        CHECK(f.sound == 1);
+        CHECK(f.density < 0.75f);
+    }
+    // lydian goes dreamy, phrygian goes dark, whatever the tempo
+    {
+        auto a = melody({ { 60, 2 }, { 66, 2 }, { 67, 2 }, { 64, 2 } }, 128.0);
+        CHECK(suggestSettings(a, Key { 0, Mode::Lydian }).flavour == Flavour::Dreamy);
+        CHECK(suggestSettings(a, Key { 0, Mode::Phrygian }).flavour == Flavour::Dark);
+    }
+    // a low male vocal moves the chords down; values always in range
+    {
+        auto a = melody({ { 50, 2 }, { 53, 2 }, { 55, 4 } }, 100.0);
+        const auto f = suggestSettings(a, Key { 2, Mode::Minor });
+        CHECK(f.registerShift < 0 && f.registerShift >= -12);
+        CHECK(f.density >= 0.0f && f.density <= 1.0f && f.colour >= 0.0f && f.colour <= 1.0f);
+        CHECK(f.phraseBars == 0 || f.phraseBars == 1 || f.phraseBars == 2 || f.phraseBars == 4 || f.phraseBars == 8);
+    }
+    // a repeating 4-bar line is phrased in 2-bar halves
+    {
+        std::vector<std::pair<int, double>> line;
+        for (int r = 0; r < 2; ++r) for (auto n : { 69, 72, 76, 74 }) line.push_back({ n, 2.0 });
+        auto a = melody(line, 124.0);
+        CHECK(suggestSettings(a, Key { 9, Mode::Minor }).phraseBars == 2);
+    }
 }

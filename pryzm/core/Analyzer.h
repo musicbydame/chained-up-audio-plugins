@@ -1,5 +1,5 @@
 #pragma once
-// ASTERIZM's listening: what the vocal / lead / sample plays, on the song's beat grid.
+// PRYZM's listening: what the vocal / lead / sample plays, on the song's beat grid.
 //
 // Melodies (vocals, leads): YIN pitch tracking on an 11 kHz copy, the recording's own tuning
 // measured and taken out (a sample 30 cents flat still reads as the right notes), then notes cut
@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace asterizm {
+namespace pryzm {
 
 struct Note {
     double start = 0.0, length = 0.0; // beats
@@ -60,4 +60,4 @@ std::vector<KeyGuess> detectKey(const Analysis&, const Key* hint = nullptr);
 // Duration-weighted pitch-class profile of the material (notes and chroma), summing to 1.
 std::array<float, 12> pitchProfile(const Analysis&);
 
-} // namespace asterizm
+} // namespace pryzm

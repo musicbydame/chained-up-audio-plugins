@@ -9,7 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace asterizm {
+namespace pryzm {
 
 namespace {
 
@@ -770,7 +770,7 @@ void voiceOne(VoicedChord& vc, const Analysis& a, const Settings& s, const Key& 
             pcs.erase(pcs.begin() + drop);
         }
     }
-    if (best.empty() && std::getenv("ASTERIZM_DEBUG")) {
+    if (best.empty() && std::getenv("PRYZM_DEBUG")) {
         std::fprintf(stderr, "empty voicing %s bass %d lo %d hi %d held:", vc.chord.symbol().c_str(), vc.bass, lo, hi);
         for (int h : held) std::fprintf(stderr, " %d", h);
         std::fprintf(stderr, " strict:");
@@ -1067,4 +1067,4 @@ std::vector<NoteEvent> renderEvents(const Progression& p, Rhythm rhythm, bool wi
     return ev;
 }
 
-} // namespace asterizm
+} // namespace pryzm
