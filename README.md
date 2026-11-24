@@ -67,12 +67,12 @@ Reverse-reverb risers that end exactly on the hit. In live mode it delays the tr
 ### PRYZM
 Writes chord progressions under a vocal, a lead or a sample. Drop a file (WAV, AIFF, FLAC, MP3 or a MIDI clip), or capture the track in time with Live. PRYZM hears the notes (it measures the recording's tuning first, so a slightly flat vocal still reads right) and the key. It then fits its own settings to the material (tempo, mode, how busy the melody is, its range) unless you've picked a preset, and writes eight different progressions, all shown at once as cards. Drag any card straight onto a MIDI track in Live, or pick one to hear it and click any chord to swap it for another that fits.
 
-- **Never a wrong note:** a note the melody holds is never a semitone (or a minor 9th) from a chord tone. Chords that would clash are ruled out, not just scored down. Notes are spelled for the key (Bb in F major, never A#), and every chord shows its Roman numeral.
+- **Never a wrong note:** a note the melody holds is never a semitone (or a minor 9th) from a chord tone. Chords that would clash are ruled out, not just scored down. Notes are spelled for the key (B♭ in F major, never A♯).
 - **Density:** from simple (triads, a chord a bar) to dense (7ths, 9ths, 11ths and 13ths, more voices, faster changes and passing chords).
 - **Colour:** from strictly in key to chords borrowed from the parallel modes, secondary dominants, tritone substitutions and chromatic mediants.
 - **Six flavours:** Deep (minor 9ths, 11ths, sus), Soul, Cinematic, Dark, Dreamy and Pop Art.
 - **No stock loops:** I-V-vi-IV, i-VI-III-VII and their rotations are avoided unless the melody really asks for them. Phrases repeat where the melody repeats, like a song.
-- **Voicing:** close, open or wide, with voice leading from chord to chord. The bass can play roots, glide through inversions, or hold a tonic pedal.
+- **Voicing:** smooth voice leading from chord to chord, set by the auto fit or a preset.
 - **Rhythm:** hold, off-beat stabs, 1/8 pulse, 3-3-2 or arpeggio, for both the preview and the MIDI.
 - **Preview:** a pad, keys or pluck plays along with Live's transport, or press play to hear the chords with the material.
 

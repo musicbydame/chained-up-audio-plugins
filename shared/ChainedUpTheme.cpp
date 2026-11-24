@@ -261,16 +261,21 @@ Image pluginIcon(const String& name) {
     if (n == "QUAZAR") return ImageCache::getFromMemory(quazar, (int) quazarSize);
     if (n == "FUZION") return ImageCache::getFromMemory(fuzion, (int) fuzionSize);
     if (n == "IMPLOZION") return ImageCache::getFromMemory(implozion, (int) implozionSize);
+    if (n == "PRYZM") return ImageCache::getFromMemory(pryzm, (int) pryzmSize);
     return ImageCache::getFromMemory(cuMonogram, (int) cuMonogramSize);
 }
 
 void paintBrand(Graphics& g, const String& name, const String& subtitle, float y, int sideW) {
     const auto ir = Rectangle<float>(22, y - 1, 44, 44);
+    const auto n = name.toUpperCase();
+    const bool hasTileIcon = n == "UMBRA" || n == "TRANZIT" || n == "ECLIPZE" || n == "QUAZAR" || n == "FUZION" || n == "IMPLOZION" || n == "PRYZM";
     const auto icon = pluginIcon(name);
     if (icon.isValid()) {
-        // a soft drop shadow so the tile sits on the plate like the finish marks
-        g.setColour(Colours::black.withAlpha(0.45f));
-        g.fillRoundedRectangle(ir.translated(0, 2).reduced(1), 10.0f);
+        if (hasTileIcon) {
+            // a soft drop shadow only for opaque square tile icons, never behind the freeform CU monogram
+            g.setColour(Colours::black.withAlpha(0.45f));
+            g.fillRoundedRectangle(ir.translated(0, 2).reduced(1), 10.0f);
+        }
         g.setOpacity(1.0f); // drawImage takes the current colour's alpha
         g.setImageResamplingQuality(Graphics::highResamplingQuality);
         g.drawImage(icon, ir, RectanglePlacement::centred);
@@ -285,43 +290,55 @@ void paintBrand(Graphics& g, const String& name, const String& subtitle, float y
     g.drawFittedText(subtitle, Rectangle<float>(tx, y + 27, tw, 15).toNearestInt(), Justification::centredLeft, 1, 0.8f);
 }
 
-// DAME x [seal] CHAINED UP AUDIO; the words, then DAME, are dropped as the stretch narrows.
+// CHAINED UP AUDIO x [DAME 4-point star], centred in the maker-mark slot.
 void paintMakerMark(Graphics& g, Rectangle<float> gap) {
-    static const Image seal = ImageCache::getFromMemory(cua::brand::seal, (int) cua::brand::sealSize);
-    static const Path dame = Drawable::parseSVGPath(umbra_brand::kDameLogoPath);
-    if (!seal.isValid()) return;
-    const float sw = jmin(28.0f, gap.getHeight());
-    // The logo's box includes the star above the wordmark; the wordmark (lower 48 % of the box, its
-    // middle at 75.7 %) is what sits on the line with the seal and the words.
-    const float dh = 24.0f, dw = dh * umbra_brand::kDameLogoWidth / umbra_brand::kDameLogoHeight;
-    constexpr float kWordmarkMid = 0.757f;
-    const float xw = 20.0f; // the "x" between DAME and the seal, with its spacing
-    const String words = "CHAINED UP AUDIO";
-    const auto font = mono(10.5f).withExtraKerningFactor(0.18f);
-    const float ww = GlyphArrangement::getStringWidth(font, words) + 2.0f;
-    const float collab = dw + xw + sw, full = collab + 10.0f + ww;
+    static const Path star = Drawable::parseSVGPath(
+        "M680.0 20.0L709.4 561.3C712.1 609.5 750.5 647.9 798.7 650.6L1340.0 680.0"
+        "L798.7 709.4C750.5 712.1 712.1 750.5 709.4 798.7L680.0 1340.0"
+        "L650.6 798.7C647.9 750.5 609.5 712.1 561.3 709.4L20.0 680.0"
+        "L561.3 650.6C609.5 647.9 647.9 609.5 650.6 561.3Z");
     const float avail = gap.getWidth() - 8.0f;
-    if (avail < sw) return;
-    const bool withDame = avail >= collab, withWords = avail >= full;
-    auto r = Rectangle<float>(withWords ? full : withDame ? collab : sw, sw).withCentre(gap.getCentre());
-    if (withDame) {
-        const auto col = r.removeFromLeft(dw);
-        const auto dr = Rectangle<float>(col.getX(), col.getCentreY() - kWordmarkMid * dh, dw, dh);
-        g.setColour(ink.withAlpha(0.9f));
-        g.fillPath(dame, dame.getTransformToScaleToFit(dr, true));
-        const auto xr = r.removeFromLeft(xw).withSizeKeepingCentre(7.0f, 7.0f);
-        g.setColour(dim);
-        g.drawLine(Line<float>(xr.getTopLeft(), xr.getBottomRight()), 1.3f);
-        g.drawLine(Line<float>(xr.getBottomLeft(), xr.getTopRight()), 1.3f);
+    const float starSize = jmin(30.0f, jmax(22.0f, gap.getHeight()));
+    if (avail < starSize) return;
+
+    const String words = "CHAINED UP AUDIO";
+    float textH = 18.5f;
+    auto font = display(textH);
+    float ww = GlyphArrangement::getStringWidth(font, words);
+    const float xSpan = 22.0f;
+    float total = ww + xSpan + starSize;
+    if (total > avail && avail >= starSize + 60.0f) {
+        const float scale = (avail - xSpan - starSize) / jmax(1.0f, ww);
+        textH = jmax(12.0f, textH * scale);
+        font = display(textH);
+        ww = GlyphArrangement::getStringWidth(font, words);
+        total = ww + xSpan + starSize;
     }
-    g.setOpacity(1.0f);
-    g.setImageResamplingQuality(Graphics::highResamplingQuality);
-    g.drawImage(seal, r.removeFromLeft(sw), RectanglePlacement::centred);
+    const bool withWords = avail >= total;
+    auto r = Rectangle<float>(withWords ? total : starSize, starSize).withCentre(gap.getCentre());
+    const float cy = r.getCentreY();
+
     if (withWords) {
-        g.setColour(dim);
+        const auto wr = r.removeFromLeft(ww);
+        g.setColour(ink.withAlpha(0.86f));
         g.setFont(font);
-        g.drawText(words, r.withTrimmedLeft(10.0f), Justification::centredLeft, false);
+        g.drawText(words, wr.withHeight(textH + 4.0f).withCentre({ wr.getCentreX(), cy }), Justification::centredLeft, false);
+
+        const auto xSlot = r.removeFromLeft(xSpan);
+        const auto xr = xSlot.withSizeKeepingCentre(8.0f, 8.0f);
+        g.setColour(ink.withAlpha(0.75f));
+        g.drawLine(Line<float>(xr.getTopLeft(), xr.getBottomRight()), 1.7f);
+        g.drawLine(Line<float>(xr.getBottomLeft(), xr.getTopRight()), 1.7f);
     }
+
+    const auto sr = r.removeFromLeft(starSize).withSizeKeepingCentre(starSize, starSize);
+    // subtle radial gleam behind the star core matching the Chained Up Audio x DAME mark
+    ColourGradient glow(ink.withAlpha(0.22f), sr.getCentreX(), sr.getCentreY(),
+                        ink.withAlpha(0.0f), sr.getCentreX() + starSize * 0.48f, sr.getCentreY(), true);
+    g.setGradientFill(glow);
+    g.fillEllipse(sr);
+    g.setColour(ink.withAlpha(0.95f));
+    g.fillPath(star, star.getTransformToScaleToFit(sr, true));
 }
 
 void paintCard(Graphics& g, Rectangle<float> r, bool tick) {
