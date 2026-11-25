@@ -823,12 +823,15 @@ void PryzmAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
         if (xml->hasTagName(apvts.state.getType())) {
             const auto tree = juce::ValueTree::fromXml(*xml);
+            // Parameters are restored right away, on whatever thread the host calls from (as in the
+            // other plug-ins): a host or validator may read them back before the message loop runs.
+            // Only the heavy part (material, generation, audition audio, undo) waits for the message thread.
+            apvts.replaceState(tree);
+            cua::restoreExactParameterValues(apvts);
+            presets->restoreFromState();
             auto restore = [self = juce::WeakReference<PryzmAudioProcessor>(this), tree] {
                 auto* p = self.get();
                 if (p == nullptr) return;
-                p->apvts.replaceState(tree);
-                cua::restoreExactParameterValues(p->apvts);
-                p->presets->restoreFromState();
                 p->undo.clearUndoHistory();
                 p->restoreMaterial(tree);
                 p->startGeneration();
