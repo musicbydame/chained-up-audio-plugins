@@ -68,8 +68,8 @@ void paintChassis(juce::Graphics&, juce::Rectangle<int> bounds, int sideW);
 void paintBrand(juce::Graphics&, const juce::String& name, const juce::String& subtitle, float y = 20.0f, int sideW = 250);
 // The plug-in's icon (UMBRA, TRANZIT, ...), or the CU monogram for an unknown name.
 juce::Image pluginIcon(const juce::String& name);
-// DAME x the Chained Up Audio seal + "CHAINED UP AUDIO", centred in the free stretch of a bottom bar;
-// the words, then DAME, are dropped when the stretch is too narrow.
+// "CHAINED UP AUDIO" (Bolden Display) x the DAME star, centred in the free stretch of a bottom bar;
+// the words are dropped if the stretch is too narrow.
 void paintMakerMark(juce::Graphics&, juce::Rectangle<float> gap);
 // Section card: raised plate, hairline edge and the accent tick on its top-left corner.
 void paintCard(juce::Graphics&, juce::Rectangle<float>, bool tick = true);

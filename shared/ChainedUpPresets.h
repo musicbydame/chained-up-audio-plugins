@@ -28,6 +28,9 @@ public:
     int numFactory() const { return (int) factory.size(); }
     const FactoryPreset& factoryPreset(int i) const { return factory[(size_t) i]; }
     void loadFactory(int index);
+    // Loads values the plug-in worked out itself (e.g. fitted to its input) as a named preset:
+    // listed values set, everything else (not excluded) back to default. Not a factory or user preset.
+    void loadValues(const juce::String& name, const std::vector<std::pair<juce::String, float>>& values);
     bool loadUser(const juce::File&);
     bool saveUser(const juce::String& name);
     juce::File userFolder() const;
