@@ -262,13 +262,14 @@ Image pluginIcon(const String& name) {
     if (n == "FUZION") return ImageCache::getFromMemory(fuzion, (int) fuzionSize);
     if (n == "IMPLOZION") return ImageCache::getFromMemory(implozion, (int) implozionSize);
     if (n == "PRYZM") return ImageCache::getFromMemory(pryzm, (int) pryzmSize);
+    if (n == "STARBURZT") return ImageCache::getFromMemory(starburzt, (int) starburztSize);
     return ImageCache::getFromMemory(cuMonogram, (int) cuMonogramSize);
 }
 
 void paintBrand(Graphics& g, const String& name, const String& subtitle, float y, int sideW) {
     const auto ir = Rectangle<float>(22, y - 1, 44, 44);
     const auto n = name.toUpperCase();
-    const bool hasTileIcon = n == "UMBRA" || n == "TRANZIT" || n == "ECLIPZE" || n == "QUAZAR" || n == "FUZION" || n == "IMPLOZION" || n == "PRYZM";
+    const bool hasTileIcon = n == "UMBRA" || n == "TRANZIT" || n == "ECLIPZE" || n == "QUAZAR" || n == "FUZION" || n == "IMPLOZION" || n == "PRYZM" || n == "STARBURZT";
     const auto icon = pluginIcon(name);
     if (icon.isValid()) {
         if (hasTileIcon) {
@@ -290,55 +291,35 @@ void paintBrand(Graphics& g, const String& name, const String& subtitle, float y
     g.drawFittedText(subtitle, Rectangle<float>(tx, y + 27, tw, 15).toNearestInt(), Justification::centredLeft, 1, 0.8f);
 }
 
-// CHAINED UP AUDIO x [DAME 4-point star], centred in the maker-mark slot.
+// CHAINED UP AUDIO (Bolden Display) x [DAME star]; drops words if the stretch is too narrow.
 void paintMakerMark(Graphics& g, Rectangle<float> gap) {
-    static const Path star = Drawable::parseSVGPath(
-        "M680.0 20.0L709.4 561.3C712.1 609.5 750.5 647.9 798.7 650.6L1340.0 680.0"
-        "L798.7 709.4C750.5 712.1 712.1 750.5 709.4 798.7L680.0 1340.0"
-        "L650.6 798.7C647.9 750.5 609.5 712.1 561.3 709.4L20.0 680.0"
-        "L561.3 650.6C609.5 647.9 647.9 609.5 650.6 561.3Z");
-    const float avail = gap.getWidth() - 8.0f;
-    const float starSize = jmin(30.0f, jmax(22.0f, gap.getHeight()));
-    if (avail < starSize) return;
-
+    static const Path star = Drawable::parseSVGPath(umbra_brand::kDameStarPath);
+    const float h = jmin(28.0f, gap.getHeight());
+    const float starSize = jmin(26.0f, gap.getHeight() - 2.0f);
+    const float xw = 20.0f; // the "x" between CHAINED UP AUDIO and the DAME star, with its spacing
     const String words = "CHAINED UP AUDIO";
-    float textH = 18.5f;
-    auto font = display(textH);
-    float ww = GlyphArrangement::getStringWidth(font, words);
-    const float xSpan = 22.0f;
-    float total = ww + xSpan + starSize;
-    if (total > avail && avail >= starSize + 60.0f) {
-        const float scale = (avail - xSpan - starSize) / jmax(1.0f, ww);
-        textH = jmax(12.0f, textH * scale);
-        font = display(textH);
-        ww = GlyphArrangement::getStringWidth(font, words);
-        total = ww + xSpan + starSize;
-    }
-    const bool withWords = avail >= total;
-    auto r = Rectangle<float>(withWords ? total : starSize, starSize).withCentre(gap.getCentre());
-    const float cy = r.getCentreY();
-
+    const auto font = display(16.0f);
+    const float ww = GlyphArrangement::getStringWidth(font, words) + 2.0f;
+    const float full = ww + xw + starSize;
+    const float avail = gap.getWidth() - 4.0f;
+    if (avail < starSize) return;
+    const bool withWords = avail >= full;
+    auto r = Rectangle<float>(withWords ? full : starSize, h).withCentre(gap.getCentre());
     if (withWords) {
-        const auto wr = r.removeFromLeft(ww);
-        g.setColour(ink.withAlpha(0.86f));
+        g.setColour(dim);
         g.setFont(font);
-        g.drawText(words, wr.withHeight(textH + 4.0f).withCentre({ wr.getCentreX(), cy }), Justification::centredLeft, false);
-
-        const auto xSlot = r.removeFromLeft(xSpan);
-        const auto xr = xSlot.withSizeKeepingCentre(8.0f, 8.0f);
-        g.setColour(ink.withAlpha(0.75f));
-        g.drawLine(Line<float>(xr.getTopLeft(), xr.getBottomRight()), 1.7f);
-        g.drawLine(Line<float>(xr.getBottomLeft(), xr.getTopRight()), 1.7f);
+        g.drawText(words, r.removeFromLeft(ww), Justification::centredLeft, false);
+        const auto xr = r.removeFromLeft(xw).withSizeKeepingCentre(7.5f, 7.5f);
+        g.setColour(dim);
+        g.drawLine(Line<float>(xr.getTopLeft(), xr.getBottomRight()), 1.5f);
+        g.drawLine(Line<float>(xr.getBottomLeft(), xr.getTopRight()), 1.5f);
     }
-
     const auto sr = r.removeFromLeft(starSize).withSizeKeepingCentre(starSize, starSize);
-    // subtle radial gleam behind the star core matching the Chained Up Audio x DAME mark
-    ColourGradient glow(ink.withAlpha(0.22f), sr.getCentreX(), sr.getCentreY(),
-                        ink.withAlpha(0.0f), sr.getCentreX() + starSize * 0.48f, sr.getCentreY(), true);
-    g.setGradientFill(glow);
-    g.fillEllipse(sr);
+    const auto tx = star.getTransformToScaleToFit(sr, true);
     g.setColour(ink.withAlpha(0.95f));
-    g.fillPath(star, star.getTransformToScaleToFit(sr, true));
+    g.fillPath(star, tx);
+    g.setColour(ink.withAlpha(0.45f));
+    g.strokePath(star, PathStrokeType(0.55f), tx);
 }
 
 void paintCard(Graphics& g, Rectangle<float> r, bool tick) {

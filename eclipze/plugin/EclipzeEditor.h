@@ -131,8 +131,8 @@ private:
     void paintMatch(juce::Graphics&, juce::Rectangle<float>);
     void paintMeters(juce::Graphics&, juce::Rectangle<float>);
     void frame(double now); // once per screen refresh
-    juce::Rectangle<float> matchArea() const { return { 20.0f, 196.0f, 210.0f, 66.0f }; }
-    juce::Rectangle<float> metersArea() const { return { 20.0f, (float) getHeight() - 120.0f, 210.0f, 104.0f }; }
+    juce::Rectangle<float> matchArea() const { return { 20.0f, 176.0f, 210.0f, 66.0f }; }
+    juce::Rectangle<float> metersArea() const { return { 20.0f, (float) getHeight() - 172.0f, 210.0f, 104.0f }; }
 
     EclipzeAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;

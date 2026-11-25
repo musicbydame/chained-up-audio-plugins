@@ -719,7 +719,7 @@ void PryzmPanel::paintOverChildren(Graphics& g) {
     g.setFont(ChainedUpLookAndFeel::font(13.5f));
     g.drawSingleLineText(mode, roundToInt(mx + 8.0f), roundToInt(baseY));
     caption(g, "length", sourceCard.getX() + 14, captureBars.getY() + 4);
-    Cua::paintMakerMark(g, Rectangle<float>(14.0f, (float) bypass.getY(), 222.0f, (float) bypass.getHeight()));
+    Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, 250.0f - 32.0f, 30.0f));
 }
 
 void PryzmPanel::resized() {

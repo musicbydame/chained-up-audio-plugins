@@ -5,7 +5,7 @@
 
 # Chained Up Audio Plugins
 
-Seven plug-ins by Chained Up Audio, made for bass-heavy electronic music: six for mixing and one for writing.
+Eight plug-ins by Chained Up Audio, made for bass-heavy electronic music: seven for mixing and one for writing.
 VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three hardware finishes (Chrome, Frost and Lime: pick one with the swatches at the top of any plug-in's sidebar and every plug-in follows), a preset browser, and the same resizing: drag to any size and the whole window scales, keeping its proportions.
 
 | Plug-in | What it does |
@@ -17,6 +17,7 @@ VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three h
 | [**FUZION**](#fuzion) | Glue compressor that makes a sub and a mid/top bass one sound |
 | [**IMPLOZION**](#implozion) | Reverse-reverb risers that land exactly on the hit |
 | [**PRYZM**](#pryzm) | Chord progressions written under a vocal, lead or sample |
+| [**STARBURZT**](#starburzt) | Adaptive transient processor: cut or boost the attacks, per band |
 
 ---
 
@@ -78,6 +79,11 @@ Writes chord progressions under a vocal, a lead or a sample. Drop a file (WAV, A
 
 ![PRYZM](docs/images/pryzm.png)
 
+### STARBURZT
+An adaptive transient processor. It finds the attacks in each frequency band as they happen and cuts them to soften harsh or clicky hits, or boosts them for more punch, with a sensitivity curve that sets how strongly each part of the spectrum reacts.
+
+![STARBURZT](docs/images/starburzt.png)
+
 ---
 
 ## Build
@@ -89,13 +95,13 @@ cmake -S . -B build/release -G Ninja
 cmake --build build/release
 ```
 
-This builds all seven plug-ins and copies them to `~/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/Components`. To skip the copy, add `-DUMBRA_INSTALL_PLUGIN=OFF`. In Ableton Live, rescan your plug-ins afterwards.
+This builds all eight plug-ins and copies them to `~/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/Components`. To skip the copy, add `-DUMBRA_INSTALL_PLUGIN=OFF`. In Ableton Live, rescan your plug-ins afterwards.
 
 **Checks**
 - Each plug-in has core tests: `build/release/<name>_tests`.
 - Each has a snapshot tool that renders its UI to a PNG: `build/release/<Name>Snapshot_artefacts/Release/<Name>Snapshot out.png`.
 - `--fps 4` on a snapshot tool measures the frame rate the editor draws at on your fastest display.
-- All seven pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 (PRYZM: the VST3; its AU is checked once installed).
+- All eight AUs pass `auval`. UMBRA, TRANZIT, ECLIPZE, QUAZAR, FUZION and IMPLOZION pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10; PRYZM (VST3 only so far) and STARBURZT still need a full pluginval run.
 - `build/release/pryzm-cli` prints the progressions PRYZM writes for a WAV (or for built-in melodies).
 
 ## Layout
@@ -103,7 +109,7 @@ This builds all seven plug-ins and copies them to `~/Library/Audio/Plug-Ins/VST3
 ```
 shared/       theme, presets, state restore, frame-rate cap (used by every plug-in)
 core/ plugin/ UMBRA            (details: docs/umbra.md)
-tranzit/  eclipze/  quazar/  fuzion/  implozion/  pryzm/   each: core/ (DSP / music theory, no JUCE)  plugin/  tests/  tools/
+tranzit/  eclipze/  quazar/  fuzion/  implozion/  pryzm/  starburzt/   each: core/ (DSP / music theory, no JUCE)  plugin/  tests/  tools/
 ```
 
 © Chained Up Audio

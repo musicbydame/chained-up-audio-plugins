@@ -158,6 +158,23 @@ if(UMBRA_BUILD_TESTS)
   target_link_libraries(pryzm-cli PRIVATE pryzm_core)
 endif()
 
+# ---------------------------------------------------------------- STARBURZT core + tests
+add_library(starburzt_core STATIC starburzt/core/TransientEngine.cpp core/Fft.cpp)
+target_include_directories(starburzt_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/starburzt/core ${CMAKE_CURRENT_SOURCE_DIR}/core)
+set_target_properties(starburzt_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(starburzt_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(APPLE)
+  target_link_libraries(starburzt_core PUBLIC "-framework Accelerate")
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(starburzt_tests tests/main.cpp starburzt/tests/test_starburzt.cpp)
+  target_include_directories(starburzt_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(starburzt_tests PRIVATE starburzt_core)
+  add_test(NAME starburzt_tests COMMAND starburzt_tests)
+endif()
+
 # ---------------------------------------------------------------- plug-in
 if(UMBRA_BUILD_PLUGIN)
   include(FetchContent)
@@ -477,6 +494,46 @@ if(UMBRA_BUILD_PLUGIN)
   target_compile_definitions(PryzmSnapshot PRIVATE ${PRYZM_DEFS} JucePlugin_Name="PRYZM" JUCE_MODAL_LOOPS_PERMITTED=1)
   target_link_libraries(PryzmSnapshot PRIVATE
     pryzm_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+
+  # ---------------------------------------------------------------- STARBURZT plug-in
+  juce_add_plugin(Starburzt
+    PRODUCT_NAME "STARBURZT"
+    COMPANY_NAME "Chained Up Audio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/starburzt.png"
+    BUNDLE_ID "com.chainedupaudio.starburzt"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Sbzt
+    FORMATS ${UMBRA_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx Dynamics
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  set(STARBURZT_UI_SOURCES starburzt/plugin/StarburztProcessor.cpp starburzt/plugin/StarburztEditor.cpp starburzt/plugin/StarburztDisplay.cpp
+      shared/ChainedUpTheme.cpp shared/ChainedUpPresets.cpp)
+  target_sources(Starburzt PRIVATE ${STARBURZT_UI_SOURCES})
+  target_include_directories(Starburzt PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(Starburzt PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(Starburzt
+    PRIVATE
+      starburzt_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(StarburztSnapshot PRODUCT_NAME "starburzt-snapshot")
+  target_sources(StarburztSnapshot PRIVATE starburzt/tools/starburzt-snapshot.cpp ${STARBURZT_UI_SOURCES})
+  target_include_directories(StarburztSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(StarburztSnapshot PRIVATE JucePlugin_Name="STARBURZT" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+  target_link_libraries(StarburztSnapshot PRIVATE
+    starburzt_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 endif()

@@ -649,8 +649,8 @@ void EclipzePanel::filesDropped(const StringArray& files, int, int) {
 void EclipzePanel::paint(Graphics& g) {
     Cua::paintChassis(g, getLocalBounds(), 250);
     Cua::paintBrand(g, "ECLIPZE", "reference A/B checker", 20.0f, 250);
-    // maker mark in the free stretch of the bottom bar
-    Cua::paintMakerMark(g, Rectangle<int>(mono.getRight() + 8, mono.getY(), trim.getX() - 8 - (mono.getRight() + 8), mono.getHeight()).toFloat());
+    // maker mark at the bottom of the sidebar
+    Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, 250.0f - 32.0f, 30.0f));
 
     paintMatch(g, matchArea());
     paintMeters(g, metersArea()); // pinned to the bottom, like the bottom bar
@@ -737,10 +737,10 @@ void EclipzePanel::paintMeters(Graphics& g, Rectangle<float> r) {
 void EclipzePanel::resized() {
     finishPicker.setBounds(cua::FinishPicker::boundsFor(250));
     const int W = getWidth(), H = getHeight();
-    abSwitch.setBounds(20, 80, 210, 104);
-    matchToggle.setBounds(20 + 210 - 12 - 64, 196 + 7, 64, 24);
-    demaster.setBounds(20, 280, 210, 30);
-    amount.setBounds(55, 324, 140, 170);
+    abSwitch.setBounds(20, 76, 210, 92);
+    matchToggle.setBounds(20 + 210 - 12 - 64, 176 + 7, 64, 24);
+    demaster.setBounds(20, 250, 210, 28);
+    amount.setBounds(55, 288, 140, 160);
 
     int x = 448;
     for (auto& b : slotTabs) { b.setBounds(x, 16, 30, 28); x += 36; }
