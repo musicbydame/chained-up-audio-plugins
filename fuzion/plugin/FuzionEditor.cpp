@@ -670,8 +670,8 @@ void FuzionPanel::paint(Graphics& g) {
     const int rx = getWidth() - 16 - 212;
     g.setColour(Cua::side);
     g.fillRoundedRectangle(Rectangle<float>((float) rx - 8, 60, 228, (float) getHeight() - 60 - 16), Cua::kR);
-    // maker mark: the bottom bar is full here, so it sits in the right column's free bottom row
-    Cua::paintMakerMark(g, Rectangle<float>((float) getWidth() - 16 - 212, (float) autoGain.getY(), 212, (float) autoGain.getHeight()));
+    // maker mark at the bottom of the sidebar
+    Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, 250.0f - 32.0f, 30.0f));
 
     g.setColour(Cua::dim);
     g.setFont(ChainedUpLookAndFeel::caption());

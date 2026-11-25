@@ -62,6 +62,15 @@ void PresetManager::loadFactory(int index) {
     setCurrent(pr.name, index);
 }
 
+void PresetManager::loadValues(const String& presetName, const std::vector<std::pair<String, float>>& values) {
+    apply([&values](RangedAudioParameter& r) {
+        for (const auto& [id, v] : values)
+            if (r.getParameterID() == id) return v;
+        return r.convertFrom0to1(r.getDefaultValue());
+    });
+    setCurrent(presetName, -1);
+}
+
 File PresetManager::userFolder() const {
 #if JUCE_MAC
     return File::getSpecialLocation(File::userHomeDirectory).getChildFile("Library/Audio/Presets/Chained Up Audio/" + folderName);
