@@ -6,10 +6,10 @@
 #include <memory>
 
 // Small filter-shape icons (the response each EQ type draws): bell, low / high shelf, low / high
-// cut and notch. Order matches umbra::BandType and UMBRA's "type" parameter.
+// cut and notch (order matches umbra::BandType and UMBRA's "type" parameter), plus tilt (STARBURZT).
 namespace cua::eq {
 
-enum Shape { Bell = 0, LowShelf, HighShelf, LowCut, HighCut, Notch, NumShapes };
+enum Shape { Bell = 0, LowShelf, HighShelf, LowCut, HighCut, Notch, Tilt, NumShapes };
 
 // The response for u = 0..1 across the icon, in -1..1 (0 = unity, up = boost).
 inline float response(int type, float u) {
@@ -21,6 +21,7 @@ inline float response(int type, float u) {
         case LowCut: return -std::pow(1.0f - smooth(0.06f, 0.5f, u), 1.6f);
         case HighCut: return -std::pow(smooth(0.5f, 0.94f, u), 1.6f);
         case Notch: return -1.0f * std::exp(-std::pow((u - 0.5f) / 0.07f, 2.0f));
+        case Tilt: return 0.7f * (2.0f * smooth(0.12f, 0.88f, u) - 1.0f);
         default: return 0.0f;
     }
 }
