@@ -101,7 +101,7 @@ This builds all eight plug-ins and copies them to `~/Library/Audio/Plug-Ins/VST3
 - Each plug-in has core tests: `build/release/<name>_tests`.
 - Each has a snapshot tool that renders its UI to a PNG: `build/release/<Name>Snapshot_artefacts/Release/<Name>Snapshot out.png`.
 - `--fps 4` on a snapshot tool measures the frame rate the editor draws at on your fastest display.
-- All eight AUs pass `auval`. UMBRA, TRANZIT, ECLIPZE, QUAZAR, FUZION and IMPLOZION pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10; PRYZM (VST3 only so far) and STARBURZT still need a full pluginval run.
+- All eight pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 (VST3 and AU) and `auval`.
 - `build/release/pryzm-cli` prints the progressions PRYZM writes for a WAV (or for built-in melodies).
 
 ## Layout
