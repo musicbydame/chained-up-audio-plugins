@@ -350,8 +350,9 @@ void EclipzeAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
 void EclipzeAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
     auto xml = getXmlFromBinary(data, sizeInBytes);
     if (xml == nullptr || !xml->hasTagName(apvts.state.getType())) return;
-    apvts.replaceState(juce::ValueTree::fromXml(*xml));
-    cua::restoreExactParameterValues(apvts);
+    const auto tree = juce::ValueTree::fromXml(*xml);
+    apvts.replaceState(tree);
+    cua::restoreExactParameterValues(apvts, tree);
     // Reload the references the session used (the files, not their audio, are saved).
     auto restore = [self = juce::WeakReference<EclipzeAudioProcessor>(this)] {
         auto* p = self.get();

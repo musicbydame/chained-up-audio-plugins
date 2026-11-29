@@ -5,6 +5,7 @@
 #include "ChainedUpMarks.h"
 #include "ChainedUpEqIcons.h"
 
+#include <juce_audio_processors/juce_audio_processors.h>
 #include <cstdlib>
 #include <fstream>
 #include <string>
@@ -86,8 +87,13 @@ void apply(Cua::Finish f) {
 }
 
 std::string settingsPath() {
-    const char* home = std::getenv("HOME");
-    return std::string(home != nullptr ? home : "") + "/Library/Application Support/Chained Up Audio/finish.txt";
+#if JUCE_MAC
+    return File::getSpecialLocation(File::userHomeDirectory)
+        .getChildFile("Library/Application Support/Chained Up Audio/finish.txt").getFullPathName().toStdString();
+#else
+    return File::getSpecialLocation(File::userApplicationDataDirectory)
+        .getChildFile("Chained Up Audio/finish.txt").getFullPathName().toStdString();
+#endif
 }
 
 bool parse(const std::string& s, Cua::Finish& out) {
@@ -537,6 +543,7 @@ FinishPicker::FinishPicker() {
 }
 
 FinishPicker::~FinishPicker() {
+    stopTimer();
     Cua::removeListener(this);
     menu.reset();
 }
@@ -605,7 +612,8 @@ void FinishPicker::timerCallback() {
 
 void FinishPicker::finishChanged() {
     lastSeen = File(String(settingsPath())).getLastModificationTime();
-    if (auto* top = getTopLevelComponent()) Cua::refreshTree(*top);
+    if (auto* ed = findParentComponentOfClass<AudioProcessorEditor>()) Cua::refreshTree(*ed);
+    else if (auto* top = getTopLevelComponent()) Cua::refreshTree(*top);
     else repaint();
 }
 
@@ -851,7 +859,6 @@ void ChainedUpLookAndFeel::drawButtonBackground(Graphics& g, Button& b, const Co
             }
         }
     } else if (on) {
-        DropShadow(accent.withAlpha(0.45f), 12, {}).drawForRectangle(g, r.toNearestInt());
         g.setColour(down ? accent.darker(0.15f) : hi ? accent.brighter(0.08f) : accent);
         g.fillRect(r);
         g.setColour(Colours::white.withAlpha(0.35f));

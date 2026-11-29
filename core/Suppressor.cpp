@@ -23,7 +23,7 @@ void Suppressor::prepare(double sampleRate, int numChannels, Quality quality) {
         ch.im.assign((size_t) maxK + 1, 0.0f);
         for (auto* v : { &ch.P, &ch.Pl, &ch.G }) v->assign((size_t) maxK + 1, 0.0);
     }
-    for (auto* v : { &sx_.E1, &sx_.Pc, &sx_.E, &sx_.Gt, &sx_.Gm, &sx_.Gs }) v->assign((size_t) maxK + 1, 0.0);
+    for (auto* v : { &sx_.envelope, &sx_.targetGain }) v->assign((size_t) maxK + 1, 0.0);
     window_.assign((size_t) maxN_, 0.0f);
     frame_.assign((size_t) maxN_, 0.0f);
     scRe_.assign((size_t) maxK + 1, 0.0f);
@@ -185,16 +185,16 @@ void Suppressor::computeTarget(Channel& ch) {
     const int K = K_;
     const double* P = ch.Pl.data();
     auto& x = sx_;
-    logBox(P, x.E1.data(), K, envWin_.data(), prefix_.data());
+    logBox(P, x.envelope.data(), K, envWin_.data(), prefix_.data());
     const double cm = std::pow(10.0, MappedParams::clipMargin / 10.0);
-    for (int k = 0; k <= K; ++k) x.Pc[(size_t) k] = std::min(P[k], x.E1[(size_t) k] * cm);
-    logBox(x.Pc.data(), x.E.data(), K, envWin_.data(), prefix_.data());
+    for (int k = 0; k <= K; ++k) x.envelope[(size_t) k] = std::min(P[k], x.envelope[(size_t) k] * cm);
+    logBox(x.envelope.data(), x.targetGain.data(), K, envWin_.data(), prefix_.data());
     for (int k = 0; k <= K; ++k) {
-        const double ex = powToDb(P[k]) - powToDb(x.E[(size_t) k]) - mp_.theta;
-        x.Gt[(size_t) k] = gainCurve(ex, mp_.depth, mp_.knee) * focus_[(size_t) k];
+        const double ex = powToDb(P[k]) - powToDb(x.targetGain[(size_t) k]) - mp_.theta;
+        x.targetGain[(size_t) k] = gainCurve(ex, mp_.depth, mp_.knee) * focus_[(size_t) k];
     }
-    logMin(x.Gt.data(), x.Gm.data(), K, maskWin_.data(), deque_.data());
-    logBox(x.Gm.data(), x.Gs.data(), K, maskWin_.data(), prefix_.data());
+    logMin(x.targetGain.data(), x.envelope.data(), K, maskWin_.data(), deque_.data());
+    logBox(x.envelope.data(), x.targetGain.data(), K, maskWin_.data(), prefix_.data());
 }
 
 void Suppressor::processFrame() {
@@ -255,11 +255,11 @@ void Suppressor::processFrame() {
         // 3. target gain mask into the shared scratch (inactive channels release toward 0 dB =
         //    perfect reconstruction)
         if (active[c]) computeTarget(ch);
-        else std::fill(sx_.Gs.begin(), sx_.Gs.begin() + K + 1, 0.0);
+        else std::fill(sx_.targetGain.begin(), sx_.targetGain.begin() + K + 1, 0.0);
 
         // 4. per-bin attack/release, 5. apply real zero-phase gains
         for (int k = 0; k <= K; ++k) {
-            const double gs = sx_.Gs[(size_t) k], gp = ch.G[(size_t) k];
+            const double gs = sx_.targetGain[(size_t) k], gp = ch.G[(size_t) k];
             const double a = gs < gp ? aAtt_ : aRel_;
             double g = a * gp + (1.0 - a) * gs;
             if (g > -1e-12) g = 0.0; // keep the smoothers out of denormal range on silence

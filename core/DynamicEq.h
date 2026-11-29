@@ -74,6 +74,7 @@ private:
     void controlTick(Band& b);
     void clearState(Band& b);
 
+    double shortRelease_ = 0, longRelease_ = 0;
     double fs_ = 48000.0, aSmooth_ = 0, aAmt_ = 0;
     int numCh_ = 2, ctrl_ = 0;
     Band bands_[kNumBands];

@@ -40,12 +40,9 @@ public:
     int factoryIndex() const { return currentFactory.load(); } // -1 for a user preset
     bool edited() const { return isEdited.load(); }
 
-    // getStateInformation: storeInto(the copy it saves). Hosts may call that off the message
-    // thread, so it writes the copy, never the live state. setStateInformation: restoreFromState()
-    // after restoring it.
+    // Serialize preset metadata into the host snapshot and restore it from the supplied tree.
     void storeInto(juce::ValueTree& state) const;
-    void restoreFromState();
-    void storeInState() { storeInto(apvts.state); } // message thread only
+    void restoreFromState(const juce::ValueTree& state);
 
 private:
     void parameterChanged(const juce::String&, float) override;
@@ -68,6 +65,7 @@ private:
 class PresetBar : public juce::Component, private juce::Timer {
 public:
     explicit PresetBar(PresetManager&, juce::UndoManager* undo = nullptr);
+    ~PresetBar() override { stopTimer(); saveDialog.reset(); }
     void resized() override;
     int preferredWidth() const { return undo != nullptr ? 444 : 324; }
 

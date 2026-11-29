@@ -827,8 +827,8 @@ void PryzmAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
             // other plug-ins): a host or validator may read them back before the message loop runs.
             // Only the heavy part (material, generation, audition audio, undo) waits for the message thread.
             apvts.replaceState(tree);
-            cua::restoreExactParameterValues(apvts);
-            presets->restoreFromState();
+            cua::restoreExactParameterValues(apvts, tree);
+            presets->restoreFromState(tree);
             auto restore = [self = juce::WeakReference<PryzmAudioProcessor>(this), tree] {
                 auto* p = self.get();
                 if (p == nullptr) return;

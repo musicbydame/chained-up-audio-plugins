@@ -422,8 +422,9 @@ void QuazarAudioProcessor::setStateInformation(const void* data, int sizeInBytes
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
         if (xml->hasTagName(apvts.state.getType())) {
             applyingPreset = true;
-            apvts.replaceState(juce::ValueTree::fromXml(*xml));
-            cua::restoreExactParameterValues(apvts);
+            const auto tree = juce::ValueTree::fromXml(*xml);
+            apvts.replaceState(tree);
+            cua::restoreExactParameterValues(apvts, tree);
             applyingPreset = false;
             currentName = apvts.state.getProperty("presetName", "Init").toString();
             factoryIndex = (int) apvts.state.getProperty("presetFactory", 0);

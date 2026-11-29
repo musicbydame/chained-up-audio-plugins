@@ -48,7 +48,7 @@ private:
     // Intermediate mask buffers, fully rewritten for each channel inside processFrame(), so one
     // set is shared by all channels.
     struct Scratch {
-        std::vector<double> E1, Pc, E, Gt, Gm, Gs;
+        std::vector<double> envelope, targetGain;
     };
 
     struct Smoother {
