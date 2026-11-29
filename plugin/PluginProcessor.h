@@ -29,13 +29,13 @@ inline constexpr const char* bypass = "bypass";
 inline juce::String band(int index, const char* name) { return "b" + juce::String(index + 1) + "_" + name; }
 } // namespace ParamIDs
 
-class UmbraAudioProcessor : public juce::AudioProcessor {
+class UmbraAudioProcessor : public juce::AudioProcessor, private juce::Timer {
 public:
     UmbraAudioProcessor();
-    ~UmbraAudioProcessor() override = default;
+    ~UmbraAudioProcessor() override { stopTimer(); }
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override {}
+    void releaseResources() override { stopTimer(); }
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -79,6 +79,9 @@ private:
     void processChunk(float* const* io, int numCh, const float* const* sc, int numSc, int n, bool bypassed);
     umbra::SuppressorParams readSuppressor() const;
     void applyQuality();
+    void timerCallback() override;
+    std::atomic<int> pendingLatency { -1 };
+    juce::CriticalSection latencyReportLock; // only prepareToPlay and the message thread
 
     umbra::Suppressor suppressor;
     umbra::DynamicEq eq;

@@ -149,7 +149,17 @@ void UmbraAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) 
     bypassPos = 0;
     bypassMix = p[pBypass]->load() > 0.5f ? 1.0 : 0.0;
     bypassStep = 1.0 / juce::jmax(1.0, 0.02 * sampleRate);
+    const juce::ScopedLock lock(latencyReportLock);
+    pendingLatency.store(-1);
     setLatencySamples(suppressor.latencySamples());
+    startTimerHz(60);
+}
+
+void UmbraAudioProcessor::timerCallback() {
+    if (pendingLatency.load() < 0) return;
+    const juce::ScopedLock lock(latencyReportLock);
+    const int latency = pendingLatency.exchange(-1);
+    if (latency >= 0) setLatencySamples(latency);
 }
 
 void UmbraAudioProcessor::reset() {
@@ -203,7 +213,7 @@ void UmbraAudioProcessor::applyQuality() {
     suppressor.setQuality(q);           // no allocation: buffers are sized for High
     std::for_each(bypassRing.begin(), bypassRing.end(), [](auto& r) { std::fill(r.begin(), r.end(), 0.0f); });
     bypassPos = 0;
-    setLatencySamples(suppressor.latencySamples()); // the VST3 wrapper forwards this to the host asynchronously
+    pendingLatency.store(suppressor.latencySamples());
 }
 
 void UmbraAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, false); }
