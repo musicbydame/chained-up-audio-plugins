@@ -246,9 +246,10 @@ void StarburztProcessor::getStateInformation(juce::MemoryBlock& destData) {
 void StarburztProcessor::setStateInformation(const void* data, int sizeInBytes) {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
         if (xml->hasTagName(apvts.state.getType())) {
-            apvts.replaceState(juce::ValueTree::fromXml(*xml));
-            cua::restoreExactParameterValues(apvts);
-            presets->restoreFromState();
+            const auto tree = juce::ValueTree::fromXml(*xml);
+            apvts.replaceState(tree);
+            cua::restoreExactParameterValues(apvts, tree);
+            presets->restoreFromState(tree);
             undo.clearUndoHistory();
         }
 }

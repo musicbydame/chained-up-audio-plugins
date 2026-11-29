@@ -18,7 +18,7 @@ namespace cua {
 
 // A ring of recent samples the audio thread writes and the editor reads.
 struct AudioRing {
-    static constexpr int kSize = 32768, kMask = kSize - 1; // ~0.7 s at 48 kHz
+    static constexpr int kSize = 16384, kMask = kSize - 1; // ~0.34 s at 48 kHz (4x RingSpectrum::kFft)
     std::vector<float> data = std::vector<float>(kSize);
     void put(long long pos, float v) noexcept { data[(size_t) (pos & kMask)] = v; }
 };
@@ -74,7 +74,7 @@ private:
                 m.interp = true;
                 m.k0 = juce::jlimit(0, kFft / 2 - 1, (int) b);
                 m.k1 = juce::jmin(kFft / 2, m.k0 + 1);
-                m.frac = (float) (b - (double) m.k0);
+                m.frac = juce::jlimit(0.0f, 1.0f, (float) (b - (double) m.k0));
             } else {
                 m.interp = false;
                 m.k0 = juce::jlimit(0, kFft / 2, (int) std::ceil(lo));
@@ -103,11 +103,15 @@ public:
     SpectroImage(int columns, int rows) : cols(columns), numRows(rows), cells((size_t) (columns * rows)) {}
 
     void push(const float* db, int n, float dbMin = -92.0f, float dbMax = -10.0f) {
+        if (cols <= 1 || numRows <= 0 || n <= 0 || db == nullptr || dbMax <= dbMin) return;
         head = (head + 1) % numRows;
         auto* dst = cells.data() + (size_t) head * (size_t) cols;
+        const float invSpan = 1.0f / (dbMax - dbMin);
+        const float scale = (float) (n - 1) / (float) (cols - 1);
         for (int i = 0; i < cols; ++i) {
-            const int k = juce::jlimit(0, n - 1, (int) ((float) i / (float) (cols - 1) * (float) (n - 1)));
-            const float v = juce::jlimit(0.0f, 1.0f, (db[k] - dbMin) / (dbMax - dbMin));
+            const int k = juce::jlimit(0, n - 1, (int) ((float) i * scale));
+            const float d = std::isfinite(db[k]) ? db[k] : dbMin;
+            const float v = juce::jlimit(0.0f, 1.0f, (d - dbMin) * invSpan);
             dst[i] = (juce::uint8) (std::pow(v, 1.55f) * 255.0f);
         }
         dirty = true;

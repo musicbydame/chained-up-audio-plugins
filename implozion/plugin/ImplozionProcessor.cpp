@@ -409,9 +409,10 @@ void ImplozionAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
 void ImplozionAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
         if (xml->hasTagName(apvts.state.getType())) {
-            apvts.replaceState(juce::ValueTree::fromXml(*xml));
-            cua::restoreExactParameterValues(apvts);
-            presets->restoreFromState();
+            const auto tree = juce::ValueTree::fromXml(*xml);
+            apvts.replaceState(tree);
+            cua::restoreExactParameterValues(apvts, tree);
+            presets->restoreFromState(tree);
             undo.clearUndoHistory();
             // reload the sample the session used (the file, not its audio, is saved)
             auto restore = [self = juce::WeakReference<ImplozionAudioProcessor>(this)] {

@@ -235,8 +235,9 @@ void TranzitAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
 void TranzitAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
         if (xml->hasTagName(apvts.state.getType())) {
-            apvts.replaceState(juce::ValueTree::fromXml(*xml));
-            cua::restoreExactParameterValues(apvts);
+            const auto tree = juce::ValueTree::fromXml(*xml);
+            apvts.replaceState(tree);
+            cua::restoreExactParameterValues(apvts, tree);
             CurveShape drawn;
             // a state with no drawn curve gets the default one back, not whatever this instance had
             if (CurveShape::fromString(apvts.state.getProperty("curvePoints").toString().toStdString(), drawn)) storeCustom(drawn);

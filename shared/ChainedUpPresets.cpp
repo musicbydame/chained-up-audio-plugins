@@ -32,7 +32,6 @@ void PresetManager::setCurrent(const String& n, int index) {
     }
     currentFactory.store(index);
     isEdited.store(false);
-    storeInState();
 }
 
 void PresetManager::apply(const std::function<float(RangedAudioParameter&)>& valueFor) {
@@ -124,14 +123,14 @@ void PresetManager::storeInto(ValueTree& state) const {
     state.setProperty("presetEdited", isEdited.load(), nullptr);
 }
 
-void PresetManager::restoreFromState() {
-    const auto n = apvts.state.getProperty("presetName", factory.empty() ? String("Init") : factory.front().name).toString();
+void PresetManager::restoreFromState(const ValueTree& state) {
+    const auto n = state.getProperty("presetName", factory.empty() ? String("Init") : factory.front().name).toString();
     {
         const SpinLock::ScopedLockType l(nameLock);
         currentName = n;
     }
-    currentFactory.store((int) apvts.state.getProperty("presetFactory", 0));
-    isEdited.store((bool) apvts.state.getProperty("presetEdited", false));
+    currentFactory.store((int) state.getProperty("presetFactory", 0));
+    isEdited.store((bool) state.getProperty("presetEdited", false));
 }
 
 // ------------------------------------------------------------------------------------ bar
@@ -223,18 +222,20 @@ void PresetBar::step(int delta) {
 }
 
 void PresetBar::save() {
+    if (saveDialog != nullptr) return;
     saveDialog = std::make_unique<AlertWindow>("Save preset", "Name your preset. It will appear under \"Your presets\".", MessageBoxIconType::NoIcon, this);
+    auto* dlg = saveDialog.get();
     saveDialog->setLookAndFeel(&getLookAndFeel());
     saveDialog->addTextEditor("name", presets.factoryIndex() > 0 ? presets.name() + " (mine)" : presets.name());
     saveDialog->addButton("Save", 1, KeyPress(KeyPress::returnKey));
     saveDialog->addButton("Cancel", 0, KeyPress(KeyPress::escapeKey));
     // Deleting the bar deletes the dialog, and JUCE still calls back afterwards (with 0), so the
     // callback must not touch `this` unless the bar is still alive.
-    saveDialog->enterModalState(true, ModalCallbackFunction::create([this, safe = Component::SafePointer<PresetBar>(this)](int result) {
+    saveDialog->enterModalState(true, ModalCallbackFunction::create([this, dlg, safe = Component::SafePointer<PresetBar>(this)](int result) {
         if (safe == nullptr) return;
-        if (result == 1 && saveDialog != nullptr && !presets.saveUser(saveDialog->getTextEditorContents("name")))
+        if (result == 1 && saveDialog.get() == dlg && !presets.saveUser(saveDialog->getTextEditorContents("name")))
             AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon, "Couldn't save", "Check the name and try again.");
-        MessageManager::callAsync([safe] { if (safe) safe->saveDialog.reset(); });
+        MessageManager::callAsync([safe, dlg] { if (safe != nullptr && safe->saveDialog.get() == dlg) safe->saveDialog.reset(); });
         timerCallback();
     }));
 }

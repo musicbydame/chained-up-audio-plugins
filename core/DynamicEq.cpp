@@ -90,6 +90,8 @@ double DynamicEq::dynamicCurve(double levelDb, double thresholdDb, double rangeD
 
 void DynamicEq::prepare(double sampleRate, int numChannels) {
     fs_ = sampleRate;
+    shortRelease_ = std::exp(-1.0 / (fs_ * 0.040));
+    longRelease_ = std::exp(-1.0 / (fs_ * (0.040 + 0.560)));
     numCh_ = std::clamp(numChannels, 1, kMaxChannels);
     const double ctrlRate = fs_ / kControlInterval;
     aSmooth_ = std::exp(-1.0 / (ctrlRate * 0.03)); // parameter glide, 30 ms
@@ -145,18 +147,21 @@ void DynamicEq::controlTick(Band& b) {
     const double lf = std::log(std::clamp((double) t.freqHz, 10.0, 0.49 * fs_));
     const double lq = std::log(std::clamp((double) t.q, 0.025, 40.0));
     const double gn = t.gainDb;
+    const bool stableShape = b.primed && b.lf == lf && b.lq == lq && b.gain == gn;
     if (!b.primed) { b.lf = lf; b.lq = lq; b.gain = gn; b.primed = true; }
     else {
         b.lf = lf + (b.lf - lf) * aSmooth_;
         b.lq = lq + (b.lq - lq) * aSmooth_;
         b.gain = gn + (b.gain - gn) * aSmooth_;
     }
-    const double freq = std::exp(b.lf), q = std::exp(b.lq);
 
     const bool hasGain = bandHasGain(b.activeType);
     const double wantDyn = (hasGain && t.dynamic) ? 1.0 : 0.0;
+    const bool wasStatic = b.dynAmt == 0.0;
     b.dynAmt = wantDyn + (b.dynAmt - wantDyn) * aAmt_;
     if (wantDyn == 0.0 && b.dynAmt < 1e-4) { b.dynAmt = 0.0; b.env = b.sustain = 0.0; }
+    if (stableShape && wasStatic && wantDyn == 0.0) return;
+    const double freq = std::exp(b.lf), q = std::exp(b.lq);
     double dynDb = 0.0;
     if (b.dynAmt > 0.0) {
         const double levelDb = 20.0 * std::log10(b.env + 1e-12);
@@ -211,7 +216,11 @@ void DynamicEq::process(float* const* io, int numChannels, int numSamples) {
                     double a = lvl > b.env ? aA : aR;
                     if (autoRel) {
                         b.sustain = b.env > thrLin ? std::min(0.5, b.sustain + dt) : std::max(0.0, b.sustain - dt);
-                        if (lvl <= b.env) a = std::exp(-1.0 / (fs_ * (0.040 + 0.560 * b.sustain / 0.5)));
+                        if (lvl <= b.env) {
+                            if (b.sustain == 0.0) a = shortRelease_;
+                            else if (b.sustain == 0.5) a = longRelease_;
+                            else a = std::exp(-1.0 / (fs_ * (0.040 + 0.560 * b.sustain / 0.5)));
+                        }
                     }
                     b.env = a * b.env + (1.0 - a) * lvl;
                 }
