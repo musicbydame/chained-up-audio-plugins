@@ -11,6 +11,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <functional>
+#include <utility>
+#include <vector>
 
 using GzAPVTS = juce::AudioProcessorValueTreeState;
 
@@ -37,13 +39,45 @@ struct GzToggle : juce::TextButton {
     GzAPVTS::ButtonAttachment attachment;
 };
 
+// Caption beside a value bar you drag (the bottom-bar fields in PRYZM and IMPLOZION).
+struct GzField : juce::Component {
+    GzField(const juce::String& caption, GzAPVTS& state, const char* id, const juce::String& tip, int captionWidth);
+    void resized() override;
+
+    const int captionW;
+    juce::Slider slider;
+    juce::Label label;
+    GzAPVTS::SliderAttachment attachment;
+};
+
+// Takes the style menu's place in FROM MIDI mode: the imported clip's name.
+struct GzSource : juce::Component, juce::SettableTooltipClient {
+    void setText(const juce::String& t);
+    void paint(juce::Graphics&) override;
+
+    juce::String text;
+};
+
+// Solid accent means "do this" (ROLL, drag MIDI out); an accent outline means "this is on".
+//  - "primary" property: solid, in the display face
+//  - "grip" property: solid, with the drag dots
+struct GzLookAndFeel : ChainedUpLookAndFeel {
+    void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;
+    void drawButtonText(juce::Graphics&, juce::TextButton&, bool highlighted, bool down) override;
+};
+
+// Cards draw their own captions: painted over the panel's children, they would show through the
+// finish menu when it slides over the sidebar.
 class GzCard : public juce::Component {
 public:
     explicit GzCard(const juce::String& title = {});
+    void setTitleText(const juce::String& text);
+    void addCaption(const juce::String& text, int x, int y) { captions.push_back({ text, { x, y } }); }
     void paint(juce::Graphics&) override;
 
 private:
     juce::String title;
+    std::vector<std::pair<juce::String, juce::Point<int>>> captions;
 };
 
 // Interactive 16th-note piano-roll bassline grid:
@@ -69,6 +103,9 @@ public:
 
     void tick();
     void setDropHover(bool h) { dropHover = h; repaint(); }
+    // What the mouse can do right now, in one line.
+    juce::String hint() const;
+    std::function<void()> onHintChanged;
 
     std::function<void()> onRequestExternalMidiDrag;
 
@@ -96,16 +133,22 @@ private:
     GridMetrics computeMetrics() const;
     int findNoteAt(juce::Point<float> pt, bool* onRightEdge = nullptr) const;
     int findSuppressedStepAt(juce::Point<float> pt) const;
+    bool stepHasNote(int step) const;
+    void updateHover(juce::Point<float> pt);
+    void hintMayHaveChanged() { if (onHintChanged) onHintChanged(); }
 
     GyzeAudioProcessor& proc;
     int lastSerial = -1;
     double lastBeat = -2.0;
+    int lastBpm = 0;
     bool dropHover = false;
 
     int hoverNoteIdx = -1;
     bool hoverEdge = false;
     int hoverCellStep = -1;
     int hoverCellMidi = -1;
+    bool hoverSuppressed = false;
+    juce::Point<float> hoverPt;
 
     // Active drag state
     DragKind dragKind = DragKind::None;
@@ -132,7 +175,6 @@ public:
     ~GyzePanel() override;
 
     void paint(juce::Graphics&) override;
-    void paintOverChildren(juce::Graphics&) override;
     void resized() override;
     bool keyPressed(const juce::KeyPress& key) override;
     void mouseDown(const juce::MouseEvent& e) override;
@@ -154,55 +196,55 @@ private:
     void showFavoritesMenu();
     void commitSeedText();
     void showToast(const juce::String& text);
-    void paintSidebarCaption(juce::Graphics& g, const juce::String& text, int x, int y, int w) const;
+    void importClip(const juce::File& file);
+    void paintLegend(juce::Graphics&) const;
+    void paintFxStatus(juce::Graphics&) const;
+    int legendY() const { return patternView.getBottom() + 4; }
+    juce::Rectangle<int> hintArea() const { return { 744, legendY(), 358, 28 }; }
+    juce::Rectangle<int> fxArea() const { return { 352, 606, 750, 60 }; }
 
     GyzeAudioProcessor& proc;
-    ChainedUpLookAndFeel lnf;
+    GzLookAndFeel lnf;
     cua::FinishPicker finishPicker;
     juce::TooltipWindow tooltips { this, 600 };
     cua::PresetBar presets;
 
-    // Sidebar cards & controls
+    // Sidebar, in the order you use it: pick a style and roll, shape the groove, export
     GzCard styleCard { "STYLE" };
-    GzCard pitchCard { "PITCH & GRID" };
-    GzCard exportCard { "EXPORT" };
-
     GzCombo styleBox;
+    GzSource sourceName;
     juce::TextButton rollBtn { "ROLL" };
-    juce::TextButton importClearBtn { "IMPORT" };
-
-    GzCombo keyBox, scaleBox, octaveBox, rangeBox, dragOctaveBox;
-    juce::TextButton bars1Btn { "1 BAR" }, bars2Btn { "2 BARS" }, bars4Btn { "4 BARS" };
-
-    juce::TextButton dragMidiBtn { "DRAG MIDI OUT" };
-    juce::TextButton saveMidiBtn { "SAVE .MID" };
-    GzToggle bypassBtn;
-
-    // Seed & history toolbar card
-    GzCard seedCard;
     juce::TextEditor seedEditor;
     juce::TextButton histBackBtn { "<" }, histFwdBtn { ">" };
-    juce::TextButton starBtn { "STAR" };
-    juce::TextButton savedBtn { "SAVED" };
-    juce::TextButton clearLocksBtn { "CLEAR LOCKS" };
-    juce::TextButton muteBtn { "MUTE" };
 
-    // Center interactive piano roll
-    PatternView patternView;
-
-    // Bottom row cards
     GzCard grooveCard { "GROOVE" };
     GzKnob densityKnob, lengthKnob, slideKnob, swingKnob, varyKnob;
 
-    GzCard previewCard { "PREVIEW" };
-    juce::TextButton previewBtn { "PREVIEW" };
+    GzCard exportCard { "EXPORT" };
+    juce::TextButton dragMidiBtn { "Drag MIDI to your DAW" };
+    juce::TextButton saveMidiBtn { "SAVE .MID" };
+    GzCombo dragOctaveBox;
+
+    // Top bar, right of the presets
+    juce::TextButton importClearBtn { "IMPORT MIDI" };
+    juce::TextButton starBtn { "FAVORITE" };
+    juce::TextButton savedBtn { "LIBRARY" };
+
+    // Pitch and length strip above the piano roll
+    GzCard pitchCard;
+    GzCombo keyBox, scaleBox, octaveBox, rangeBox;
+    juce::TextButton bars1Btn { "1 BAR" }, bars2Btn { "2 BARS" }, bars4Btn { "4 BARS" };
+
+    PatternView patternView;
+    juce::TextButton clearLocksBtn { "RESET NOTES" };
+
+    // Bottom bar (GYZE FX shows the host's state and routing help instead of the preview controls)
+    GzToggle bypassBtn;
+    juce::TextButton previewBtn { "PLAY" };
     GzToggle drumsBtn;
+    juce::TextButton muteBtn { "MUTE" };
     GzCombo soundBox;
-
-    GzCard levelsCard { "LEVELS" };
-    GzKnob bassLevelKnob, drumsLevelKnob;
-
-    GzCard fxInfoCard { "LIVE MIDI FX" };
+    GzField bassLevel, drumsLevel;
 
     // Drag-out self-drop guard (prevents SPIT v1.2 self-reimport bug)
     bool isDraggingOut = false;
@@ -212,6 +254,7 @@ private:
     // Toast feedback & async file chooser
     juce::String toastMsg;
     double toastUntilMs = 0.0;
+    juce::String shownError; // so one failed import doesn't hide the hints for good
     std::unique_ptr<juce::FileChooser> chooser;
 };
 

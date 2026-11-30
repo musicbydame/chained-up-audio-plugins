@@ -48,8 +48,101 @@ GzToggle::GzToggle(const juce::String& text, GzAPVTS& state, const char* id, con
     setTooltip(tip);
 }
 
+GzField::GzField(const juce::String& caption, GzAPVTS& state, const char* id, const juce::String& tip, int captionWidth)
+    : captionW(captionWidth), slider(juce::Slider::LinearBar, juce::Slider::TextBoxLeft), attachment(state, id, slider) {
+    slider.setTooltip(tip);
+    if (auto* p = state.getParameter(id))
+        slider.setDoubleClickReturnValue(true, p->convertFrom0to1(p->getDefaultValue()));
+    slider.setColour(juce::Slider::textBoxTextColourId, Cua::ink);
+    slider.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+    slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    label.setText(caption, juce::dontSendNotification);
+    label.setFont(ChainedUpLookAndFeel::caption());
+    label.setColour(juce::Label::textColourId, Cua::dim);
+    label.setJustificationType(juce::Justification::centredLeft);
+    addAndMakeVisible(label);
+    addAndMakeVisible(slider);
+}
+
+void GzField::resized() {
+    auto r = getLocalBounds();
+    label.setBounds(r.removeFromLeft(captionW));
+    slider.setBounds(r);
+}
+
+void GzSource::setText(const juce::String& t) {
+    if (text == t) return;
+    text = t;
+    setTooltip("Making variations of " + t);
+    repaint();
+}
+
+void GzSource::paint(juce::Graphics& g) {
+    const auto r = getLocalBounds().toFloat().reduced(0.5f);
+    g.setColour(Cua::well);
+    g.fillRect(r);
+    g.setColour(Cua::refTone.withAlpha(0.6f));
+    g.drawRect(r, 1.0f);
+    g.setColour(Cua::refTone);
+    g.setFont(ChainedUpLookAndFeel::font(13.0f));
+    g.drawText(text, getLocalBounds().reduced(10, 0), juce::Justification::centredLeft, true);
+}
+
+void GzLookAndFeel::drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour& c, bool hi, bool down) {
+    const bool solid = b.getProperties().contains("primary") || b.getProperties().contains("grip");
+    if (!solid && !b.getToggleState()) {
+        ChainedUpLookAndFeel::drawButtonBackground(g, b, c, hi, down);
+        return;
+    }
+    const auto r = b.getLocalBounds().toFloat().reduced(0.5f);
+    const auto accent = b.findColour(juce::TextButton::buttonOnColourId).withMultipliedAlpha(b.isEnabled() ? 1.0f : 0.4f);
+    if (solid) {
+        g.setColour(down ? accent.darker(0.15f) : hi ? accent.brighter(0.08f) : accent);
+        g.fillRect(r);
+        g.setColour(juce::Colours::white.withAlpha(0.35f));
+        g.fillRect(r.withHeight(1.0f));
+        return;
+    }
+    g.setColour(down ? Cua::bg : Cua::well);
+    g.fillRect(r);
+    g.setColour(accent.withMultipliedAlpha(hi ? 0.24f : 0.14f));
+    g.fillRect(r);
+    g.setColour(accent);
+    g.drawRect(r, 1.0f);
+}
+
+void GzLookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& b, bool hi, bool down) {
+    const auto area = b.getLocalBounds();
+    const float alpha = b.isEnabled() ? 1.0f : 0.5f;
+    if (b.getProperties().contains("primary")) {
+        g.setColour(Cua::onAccent.withMultipliedAlpha(alpha));
+        g.setFont(Cua::display(24.0f));
+        g.drawText(b.getButtonText(), area, juce::Justification::centred, false);
+    } else if (b.getProperties().contains("grip")) {
+        g.setColour(Cua::onAccent.withMultipliedAlpha(alpha));
+        for (int row = 0; row < 3; ++row)
+            for (int col = 0; col < 2; ++col)
+                g.fillEllipse(13.0f + (float) col * 6.0f, (float) area.getCentreY() - 7.5f + (float) row * 6.0f, 3.0f, 3.0f);
+        g.setFont(ChainedUpLookAndFeel::font(13.0f, true));
+        g.drawFittedText(b.getButtonText(), area.withTrimmedLeft(30).withTrimmedRight(6), juce::Justification::centredLeft, 1, 0.85f);
+    } else if (b.getToggleState()) {
+        const auto accent = b.findColour(juce::TextButton::buttonOnColourId);
+        g.setColour(accent.interpolatedWith(juce::Colours::white, 0.35f).withMultipliedAlpha(alpha));
+        g.setFont(Cua::mono(10.5f).withExtraKerningFactor(0.12f));
+        g.drawFittedText(b.getButtonText().toUpperCase(), area.reduced(4, 0), juce::Justification::centred, 1, 0.8f);
+    } else {
+        ChainedUpLookAndFeel::drawButtonText(g, b, hi, down);
+    }
+}
+
 GzCard::GzCard(const juce::String& t) : title(t) {
     setInterceptsMouseClicks(false, true);
+}
+
+void GzCard::setTitleText(const juce::String& text) {
+    if (title == text) return;
+    title = text;
+    repaint();
 }
 
 void GzCard::paint(juce::Graphics& g) {
@@ -57,6 +150,10 @@ void GzCard::paint(juce::Graphics& g) {
     if (title.isNotEmpty())
         Cua::paintHeading(g, title, juce::Rectangle<float>(12.0f, 6.0f, (float) getWidth() - 24.0f, 22.0f),
                           juce::Justification::centredLeft, 15.5f);
+    g.setFont(ChainedUpLookAndFeel::caption());
+    g.setColour(Cua::dim);
+    for (const auto& [text, at] : captions)
+        g.drawText(text, at.x, at.y, getWidth() - at.x, 14, juce::Justification::centredLeft, false);
 }
 
 // ------------------------------------------------------------------------------------ PatternView
@@ -147,11 +244,44 @@ int PatternView::findSuppressedStepAt(juce::Point<float> pt) const {
     return -1;
 }
 
+bool PatternView::stepHasNote(int step) const {
+    for (const auto& n : proc.pattern().notes)
+        if (n.step == step) return true;
+    return false;
+}
+
+juce::String PatternView::hint() const {
+   #if JUCE_MAC
+    const juce::String alt("Option");
+   #else
+    const juce::String alt("Alt");
+   #endif
+    if (dragKind == DragKind::PitchDrag) return "Hold Shift to use notes outside the scale";
+    if (dragKind == DragKind::LengthDrag) return "Let go to set this note's length";
+    const auto& notes = proc.pattern().notes;
+    if (hoverNoteIdx >= 0 && hoverNoteIdx < (int) notes.size()) {
+        if (hoverEdge) return "Drag to change this note's length";
+        return juce::String(notes[(size_t) hoverNoteIdx].locked ? "Click: unlock" : "Click: lock")
+             + ", drag: pitch, " + alt + "-click: slide, right-click: delete";
+    }
+    if (hoverSuppressed) return "Right-click to bring back the deleted note";
+    if (hoverCellStep >= 0)
+        return stepHasNote(hoverCellStep) ? "Double-click to replace this step's note"
+                                          : "Double-click to add a note, or drag to export the MIDI";
+    if (notes.empty()) return "No notes yet: roll, or double-click the grid to add one";
+    return "Click a note to lock it, so it stays when you roll";
+}
+
 void PatternView::tick() {
     const int ser = proc.serial();
     const double beat = proc.playBeat();
-    if (ser != lastSerial || std::abs(beat - lastBeat) > 0.01) {
+    const int bpm = juce::roundToInt(proc.bpmNow());
+    if (ser != lastSerial || bpm != lastBpm || std::abs(beat - lastBeat) > 0.01) {
+        // a deleted or re-rolled note may have been the one under the mouse
+        if (ser != lastSerial && dragKind == DragKind::None && (hoverNoteIdx >= 0 || hoverCellStep >= 0))
+            updateHover(hoverPt);
         lastSerial = ser;
+        lastBpm = bpm;
         lastBeat = beat;
         repaint();
     }
@@ -179,7 +309,7 @@ void PatternView::paint(juce::Graphics& g) {
 
     // Scale row shading + pitch rail labels
     const int keyPc = gp.key;
-    g.setFont(Cua::mono(10.0f));
+    g.setFont(Cua::mono(11.0f));
     for (int midi = m.loMidi; midi <= m.hiMidi; ++midi) {
         const float y = m.yForMidi(midi);
         const bool isRoot = (gyze::pcOf(midi) == keyPc);
@@ -189,7 +319,7 @@ void PatternView::paint(juce::Graphics& g) {
             g.setColour(Cua::purple.withAlpha(0.11f));
             g.fillRect(m.grid.getX(), y, m.grid.getWidth(), m.rowH);
         } else if (inScale) {
-            g.setColour(Cua::ink.withAlpha(0.025f));
+            g.setColour(Cua::ink.withAlpha(0.04f));
             g.fillRect(m.grid.getX(), y, m.grid.getWidth(), m.rowH);
         }
 
@@ -218,18 +348,18 @@ void PatternView::paint(juce::Graphics& g) {
         if (isBar && s < m.totalSteps) {
             const int barNum = s / 16 + 1;
             g.setColour(Cua::dim);
-            g.setFont(Cua::mono(10.5f));
-            g.drawText("BAR " + juce::String(barNum),
+            g.setFont(ChainedUpLookAndFeel::font(12.0f));
+            g.drawText("Bar " + juce::String(barNum),
                        juce::Rectangle<float>(x + 5.0f, m.header.getY(), 54.0f, m.header.getHeight()),
                        juce::Justification::centredLeft, false);
         }
 
-        // Kick-pocket highlight lane on beats 1, 2, 3, 4 (step % 4 == 0)
+        // Kick lane on every beat (step % 4 == 0). Neutral: pink is only for slides
         if (isBeat && s < m.totalSteps) {
-            g.setColour(Cua::alt.withAlpha(isBar ? 0.06f : 0.035f));
+            g.setColour(Cua::ink.withAlpha(isBar ? 0.05f : 0.03f));
             g.fillRect(x, m.grid.getY(), m.stepW, m.grid.getHeight());
-            // Small "K" kick marker on bottom rail
-            g.setColour(Cua::alt.withAlpha(0.55f));
+            // Kick marker under the grid
+            g.setColour(Cua::faint);
             g.fillRect(x + 1.0f, m.grid.getBottom() + 3.0f, std::max(3.0f, m.stepW * 0.45f), 3.0f);
         }
 
@@ -237,13 +367,28 @@ void PatternView::paint(juce::Graphics& g) {
         g.drawVerticalLine((int) std::round(x), isBar ? m.header.getY() + 1.0f : m.grid.getY(), m.grid.getBottom());
     }
 
-    // Top-right subtle editing legend inside header
-    g.setFont(Cua::mono(9.5f));
-    g.setColour(Cua::faint);
-    const auto dot = juce::String::fromUTF8("  \xc2\xb7  ");
-    g.drawText("CLICK: LOCK" + dot + "DBL-CLICK: ADD" + dot + "DRAG: PITCH/LEN" + dot + "ALT: SLIDE" + dot + "R-CLICK: DEL",
-               juce::Rectangle<float>(m.grid.getX() + 60.0f, m.header.getY(), m.grid.getWidth() - 64.0f, m.header.getHeight()),
-               juce::Justification::centredRight, false);
+    // Note count (and the preview's tempo; GYZE FX shows the host's in its status chip)
+    juce::String info = juce::String((int) pat.notes.size()) + (pat.notes.size() == 1 ? " note" : " notes");
+    if (!proc.isFxMode()) info << ", " << juce::roundToInt(proc.bpmNow()) << " BPM";
+    g.setFont(Cua::mono(11.5f));
+    g.setColour(Cua::dim);
+    g.drawText(info, m.header.withTrimmedRight(12.0f), juce::Justification::centredRight, false);
+
+    // Where a double-click would put a note (it snaps to the scale)
+    if (dragKind == DragKind::None && hoverNoteIdx < 0 && hoverCellStep >= 0 && hoverCellMidi >= 0 && !hoverSuppressed) {
+        const int ghostMidi = gyze::snapToScale(hoverCellMidi, gp.key, gp.scale, 24, 96);
+        if (ghostMidi >= m.loMidi && ghostMidi <= m.hiMidi) {
+            const auto ghost = juce::Rectangle<float>(m.grid.getX() + (float) hoverCellStep * m.stepW, m.yForMidi(ghostMidi),
+                                                      m.stepW, m.rowH).reduced(1.0f);
+            g.setColour(Cua::ink.withAlpha(0.10f));
+            g.fillRoundedRectangle(ghost, Cua::kR);
+            g.setColour(Cua::ink.withAlpha(0.55f));
+            g.drawRoundedRectangle(ghost, Cua::kR, 1.0f);
+        }
+    }
+
+    const double playBeat = proc.playBeat();
+    const double loopBeat = playBeat >= 0.0 && pat.loopBeats > 0.0 ? std::fmod(playBeat, pat.loopBeats) : -1.0;
 
     // Draw suppressed steps as subtle X markers on bottom rail
     const auto kept = proc.keptNotesCopy();
@@ -287,7 +432,13 @@ void PatternView::paint(juce::Graphics& g) {
         }
 
         const bool hovered = (i == hoverNoteIdx) || isDragged;
-        const float velAlpha = 0.72f + 0.28f * juce::jlimit(0.0f, 1.0f, n.velocity);
+        const bool sounding = loopBeat >= n.startBeat && loopBeat < n.startBeat + n.lengthBeats;
+        // quieter notes are darker, but never too dark for the name on them
+        const float velAlpha = 0.82f + 0.18f * juce::jlimit(0.0f, 1.0f, n.velocity);
+        if (sounding) {
+            g.setColour(Cua::purpleHi.withAlpha(0.3f));
+            g.fillRoundedRectangle(nr.expanded(3.0f), Cua::kR + 3.0f);
+        }
 
         if (n.locked || isDragged) {
             // Kept / user-edited note: crisp bone white fill + glowing accent rim
@@ -299,13 +450,11 @@ void PatternView::paint(juce::Graphics& g) {
             g.setColour(Cua::purple);
             g.fillRect(nr.getX() + 2.0f, nr.getY() + 2.0f, 3.0f, std::max(2.0f, nr.getHeight() - 4.0f));
         } else {
-            // Generated note: finish accent gradient
-            juce::ColourGradient grad(Cua::purpleHi.withAlpha(velAlpha), nr.getTopLeft(),
-                                      Cua::purpleLo.withAlpha(velAlpha), nr.getBottomLeft(), false);
-            g.setGradientFill(grad);
-            g.fillRoundedRectangle(nr, 2.5f);
-            g.setColour(hovered ? Cua::ink.withAlpha(0.9f) : Cua::purpleHi.withAlpha(0.75f));
-            g.drawRoundedRectangle(nr, 2.5f, hovered ? 1.4f : 0.8f);
+            // Generated note: flat accent, so its name stays readable
+            g.setColour(sounding ? Cua::purpleHi : Cua::well.interpolatedWith(Cua::purple, velAlpha));
+            g.fillRoundedRectangle(nr, Cua::kR);
+            g.setColour(hovered ? Cua::ink : Cua::purpleHi.withAlpha(0.75f));
+            g.drawRoundedRectangle(nr, Cua::kR, hovered ? 1.4f : 0.8f);
         }
 
         // Slide badge tick on leading edge
@@ -316,15 +465,15 @@ void PatternView::paint(juce::Graphics& g) {
 
         // Right-edge resize handle affordance on hover
         if (hovered && nr.getWidth() >= 14.0f) {
-            g.setColour((hoverEdge || dragKind == DragKind::LengthDrag) ? Cua::alt : Cua::ink.withAlpha(0.55f));
+            g.setColour(Cua::onAccent.withAlpha(hoverEdge || dragKind == DragKind::LengthDrag ? 1.0f : 0.45f));
             g.fillRect(nr.getRight() - 3.5f, nr.getY() + 2.0f, 2.0f, std::max(2.0f, nr.getHeight() - 4.0f));
         }
 
         // Note pitch text inside wide-enough notes
-        if (nr.getWidth() >= 28.0f && nr.getHeight() >= 10.0f) {
-            g.setFont(Cua::mono(9.0f));
+        if (nr.getWidth() >= 26.0f && nr.getHeight() >= 11.0f) {
+            g.setFont(Cua::captionFace(10.0f));
             g.setColour((n.locked || isDragged) ? Cua::well : Cua::onAccent);
-            g.drawText(gyze::midiNoteName(n.midi), nr.reduced(5.0f, 0.0f), juce::Justification::centredLeft, false);
+            g.drawText(gyze::midiNoteName(n.midi), nr.withTrimmedLeft(n.locked || isDragged ? 8.0f : 5.0f), juce::Justification::centredLeft, false);
         }
     }
 
@@ -332,9 +481,9 @@ void PatternView::paint(juce::Graphics& g) {
     if (dragKind == DragKind::PitchDrag || dragKind == DragKind::LengthDrag) {
         juce::String pill;
         if (dragKind == DragKind::PitchDrag)
-            pill = "PITCH  " + juce::String(gyze::midiNoteName(dragPreviewMidi)) + "  (MIDI " + juce::String(dragPreviewMidi) + ")";
+            pill = "Pitch " + juce::String(gyze::midiNoteName(dragPreviewMidi)) + " (MIDI " + juce::String(dragPreviewMidi) + ")";
         else
-            pill = "GATE  " + juce::String(dragPreviewLen * 4.0, 2) + " STEPS";
+            pill = "Length " + juce::String(dragPreviewLen * 4.0, 2) + " steps";
 
         const auto pr = juce::Rectangle<float>(m.grid.getX() + 10.0f, m.grid.getY() + 8.0f, 168.0f, 22.0f);
         g.setColour(Cua::side.withAlpha(0.95f));
@@ -371,27 +520,33 @@ void PatternView::paint(juce::Graphics& g) {
         g.drawRoundedRectangle(m.well.reduced(2.0f), Cua::kR, 2.0f);
         g.setFont(Cua::display(24.0f));
         g.setColour(Cua::ink);
-        g.drawText("DROP .MID FOR FROM MIDI MODE", m.grid, juce::Justification::centred, false);
+        g.drawText("DROP TO MAKE VARIATIONS", m.grid, juce::Justification::centred, false);
     }
 }
 
-void PatternView::mouseMove(const juce::MouseEvent& e) {
-    const auto pt = e.position;
+void PatternView::mouseMove(const juce::MouseEvent& e) { updateHover(e.position); }
+
+void PatternView::updateHover(juce::Point<float> pt) {
+    hoverPt = pt;
     bool edge = false;
     const int idx = findNoteAt(pt, &edge);
     const auto m = computeMetrics();
     const int cStep = m.grid.contains(pt) ? m.stepAtX(pt.x) : -1;
     const int cMidi = m.grid.contains(pt) ? m.midiAtY(pt.y) : -1;
 
-    if (idx != hoverNoteIdx || edge != hoverEdge || cStep != hoverCellStep || cMidi != hoverCellMidi) {
+    const bool suppressed = idx < 0 && findSuppressedStepAt(pt) >= 0;
+
+    if (idx != hoverNoteIdx || edge != hoverEdge || cStep != hoverCellStep || cMidi != hoverCellMidi || suppressed != hoverSuppressed) {
         hoverNoteIdx = idx;
         hoverEdge = edge;
         hoverCellStep = cStep;
         hoverCellMidi = cMidi;
+        hoverSuppressed = suppressed;
         if (idx >= 0 && edge) setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
         else if (idx >= 0) setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
         else setMouseCursor(juce::MouseCursor::PointingHandCursor);
         repaint();
+        hintMayHaveChanged();
     }
 }
 
@@ -400,8 +555,10 @@ void PatternView::mouseExit(const juce::MouseEvent&) {
     hoverEdge = false;
     hoverCellStep = -1;
     hoverCellMidi = -1;
+    hoverSuppressed = false;
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
     repaint();
+    hintMayHaveChanged();
 }
 
 void PatternView::mouseDown(const juce::MouseEvent& e) {
@@ -450,6 +607,7 @@ void PatternView::mouseDrag(const juce::MouseEvent& e) {
         } else if (std::abs(delta.x) > 8.0f) {
             dragKind = DragKind::LengthDrag;
         }
+        hintMayHaveChanged();
     }
 
     if (dragKind == DragKind::PitchDrag) {
@@ -496,6 +654,7 @@ void PatternView::mouseUp(const juce::MouseEvent&) {
     }
     dragKind = DragKind::None;
     repaint();
+    hintMayHaveChanged();
 }
 
 void PatternView::mouseDoubleClick(const juce::MouseEvent& e) {
@@ -517,13 +676,13 @@ juce::String PatternView::getTooltip() {
         const auto& n = proc.pattern().notes[(size_t) hoverNoteIdx];
         juce::String t = juce::String(gyze::midiNoteName(n.midi))
                        + "  (Step " + juce::String(n.step + 1)
-                       + ", Gate " + juce::String(n.lengthBeats * 4.0, 1) + " steps";
-        if (n.slide) t << ", Slide";
-        if (n.locked) t << ", LOCKED";
-        t << ") — Click to lock, drag vertically for pitch (Shift=chromatic), drag right edge for gate, Alt+Click for slide, Right-Click to delete.";
+                               + ", length " + juce::String(n.lengthBeats * 4.0, 1) + " steps";
+        if (n.slide) t << ", slide";
+        if (n.locked) t << ", locked";
+        t << "). Drag its right edge to change the length. Hold Shift while dragging up or down for notes outside the scale.";
         return t;
     }
-    return "Double-click empty grid to add a locked note. Drag background to export .mid to your DAW, or drop any .mid file here for FROM MIDI mode.";
+    return "Double-click an empty spot to add a note. Drag an empty spot into your DAW to export the MIDI, or drop a .mid here to make variations of it.";
 }
 
 // ------------------------------------------------------------------------------------ GyzePanel
@@ -531,23 +690,23 @@ juce::String PatternView::getTooltip() {
 GyzePanel::GyzePanel(GyzeAudioProcessor& processor)
     : proc(processor),
       presets(proc.presetManager(), &proc.undo),
-      styleBox(proc.apvts, GzIds::style, "Bassline genre style engine (changes rhythm, pitch pool, and phrasing)."),
-      keyBox(proc.apvts, GzIds::key, "Musical key root."),
-      scaleBox(proc.apvts, GzIds::scale, "Musical scale (Minor, Phrygian, Dorian, Harmonic Minor, Pentatonic, Major)."),
-      octaveBox(proc.apvts, GzIds::octave, "Base generation octave (Ableton/Yamaha standard: C3 = MIDI 60)."),
-      rangeBox(proc.apvts, GzIds::range, "Pitch range above the base octave (1, 2, or 3 octaves)."),
-      dragOctaveBox(proc.apvts, GzIds::dragOctave, "Output octave applied when exporting or dragging .mid clips (Ableton C3 = MIDI 60)."),
-      bypassBtn("BYPASS", proc.apvts, GzIds::bypass, "Bypass GYZE output."),
+      styleBox(proc.apvts, GzIds::style, "The kind of house bassline to write. Changes its rhythm, notes and phrasing."),
+      densityKnob("DENSITY", proc.apvts, GzIds::density, "How many notes play. Adds or removes notes without moving the rest."),
+      lengthKnob("LENGTH", proc.apvts, GzIds::length, "How long notes last, from short plucks to held notes."),
+      slideKnob("SLIDE", proc.apvts, GzIds::slide, "How often one note glides into the next."),
+      swingKnob("SWING", proc.apvts, GzIds::swing, "Delays every other 16th note, up to a full triplet shuffle (66.7%)."),
+      varyKnob("VARY", proc.apvts, GzIds::vary, "How far to move from the imported clip: 0% keeps it, 100% reworks it."),
+      dragOctaveBox(proc.apvts, GzIds::dragOctave, "Octave of the MIDI you drag out or save (C3 = MIDI 60). The preview doesn't change."),
+      keyBox(proc.apvts, GzIds::key, "Root note of the bassline."),
+      scaleBox(proc.apvts, GzIds::scale, "Scale the notes come from."),
+      octaveBox(proc.apvts, GzIds::octave, "Lowest octave of the bassline (C3 = MIDI 60)."),
+      rangeBox(proc.apvts, GzIds::range, "How many octaves the notes can cover."),
       patternView(proc),
-      densityKnob("DENSITY", proc.apvts, GzIds::density, "Notes per bar — smoothly adds/removes notes without changing existing placements."),
-      lengthKnob("LENGTH", proc.apvts, GzIds::length, "Note gate duration from punchy staccato plucks to full legato holds."),
-      slideKnob("SLIDE", proc.apvts, GzIds::slide, "Probability of overlapping mono-legato slides between consecutive notes."),
-      swingKnob("SWING", proc.apvts, GzIds::swing, "16th-note swing shuffle applied to odd 16th slots (up to 66.7% triplet)."),
-      varyKnob("VARY", proc.apvts, GzIds::vary, "FROM MIDI variation intensity: 0% = original clip, 100% = bold re-interpretation."),
-      drumsBtn("DRUMS", proc.apvts, GzIds::drums, "Toggle built-in 909-style house drum reference groove during preview."),
-      soundBox(proc.apvts, GzIds::sound, "Internal preview bass voice (mono legato with true portamento glide)."),
-      bassLevelKnob("BASS", proc.apvts, GzIds::bassLevel, "Internal preview bass synth volume."),
-      drumsLevelKnob("DRUMS", proc.apvts, GzIds::drumsLevel, "Internal preview reference drum groove volume.") {
+      bypassBtn("BYPASS", proc.apvts, GzIds::bypass, "Bypass GYZE output."),
+      drumsBtn("DRUMS", proc.apvts, GzIds::drums, "Play a 909-style house beat with the preview."),
+      soundBox(proc.apvts, GzIds::sound, "Bass sound for the preview."),
+      bassLevel("BASS", proc.apvts, GzIds::bassLevel, "Preview bass volume. Double-click to reset.", 44),
+      drumsLevel("DRUMS", proc.apvts, GzIds::drumsLevel, "Preview drum volume. Double-click to reset.", 54) {
 
     setLookAndFeel(&lnf);
     setWantsKeyboardFocus(proc.wantsSpacebar());
@@ -555,31 +714,97 @@ GyzePanel::GyzePanel(GyzeAudioProcessor& processor)
     addAndMakeVisible(finishPicker);
     addAndMakeVisible(presets);
 
-    // Sidebar cards
+    // ---- Style: pick, roll, step back through rolls
     addAndMakeVisible(styleCard);
-    addAndMakeVisible(pitchCard);
-    addAndMakeVisible(exportCard);
-
     styleCard.addAndMakeVisible(styleBox);
+    styleCard.addChildComponent(sourceName);
     styleCard.addAndMakeVisible(rollBtn);
-    styleCard.addAndMakeVisible(importClearBtn);
+    styleCard.addCaption("SEED", 12, 123);
 
-    rollBtn.setClickingTogglesState(false);
-    rollBtn.setToggleState(true, juce::dontSendNotification);
-    rollBtn.setTooltip("Roll a fresh bassline seed (locked notes stay pinned).");
+    rollBtn.getProperties().set("primary", true);
+    rollBtn.setTooltip("Write a new bassline. Locked notes stay.");
     rollBtn.onClick = [this] { proc.rollNewSeed(); };
 
-    importClearBtn.setTooltip("Import a .mid bassline clip for FROM MIDI mode (or clear active import).");
+    seedEditor.setMultiLine(false);
+    seedEditor.setReturnKeyStartsNewLine(false);
+    seedEditor.setInputRestrictions(6, "0123456789");
+    seedEditor.setJustification(juce::Justification::centred);
+    seedEditor.setFont(Cua::mono(13.0f));
+    seedEditor.setIndents(4, 0); // the default top indent pushes centred text down
+    seedEditor.setColour(juce::TextEditor::backgroundColourId, Cua::well);
+    seedEditor.setColour(juce::TextEditor::textColourId, Cua::ink);
+    seedEditor.setColour(juce::TextEditor::outlineColourId, Cua::lineHi);
+    seedEditor.setColour(juce::TextEditor::focusedOutlineColourId, Cua::purpleHi);
+    seedEditor.setTooltip("Each number makes its own bassline. Type one (1 to 999999) and press Enter to get it back.");
+    seedEditor.onReturnKey = [this] { commitSeedText(); unfocusAllComponents(); };
+    seedEditor.onFocusLost = [this] { commitSeedText(); };
+    seedEditor.onEscapeKey = [this] {
+        seedEditor.setText(juce::String(proc.currentSeed()), juce::dontSendNotification);
+        unfocusAllComponents();
+    };
+    styleCard.addAndMakeVisible(seedEditor);
+
+    histBackBtn.onClick = [this] { proc.historyBack(); };
+    histFwdBtn.onClick = [this] { proc.historyForward(); };
+    styleCard.addAndMakeVisible(histBackBtn);
+    styleCard.addAndMakeVisible(histFwdBtn);
+
+    // ---- Groove
+    addAndMakeVisible(grooveCard);
+    grooveCard.addAndMakeVisible(densityKnob);
+    grooveCard.addAndMakeVisible(varyKnob);
+    grooveCard.addAndMakeVisible(lengthKnob);
+    grooveCard.addAndMakeVisible(slideKnob);
+    grooveCard.addAndMakeVisible(swingKnob);
+
+    // ---- Export
+    addAndMakeVisible(exportCard);
+    exportCard.addAndMakeVisible(dragMidiBtn);
+    exportCard.addAndMakeVisible(saveMidiBtn);
+    exportCard.addAndMakeVisible(dragOctaveBox);
+    exportCard.addCaption("OCTAVE", 98, 83);
+
+    dragMidiBtn.getProperties().set("grip", true);
+    dragMidiBtn.getProperties().set("noCaps", true);
+    dragMidiBtn.setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+    dragMidiBtn.setTooltip("Drag this onto a MIDI track in your DAW.");
+    dragMidiBtn.addMouseListener(this, false);
+
+    saveMidiBtn.setTooltip("Save the bassline to ~/Music/Chained Up Audio/GYZE/.");
+    saveMidiBtn.onClick = [this] {
+        const auto f = proc.exportMidi(false);
+        if (f.existsAsFile()) showToast("Saved " + f.getFileName());
+        else showToast("Couldn't export the MIDI");
+    };
+
+    // ---- Top bar
     importClearBtn.onClick = [this] {
         if (proc.isFromMidi()) proc.clearImportedMidi();
         else browseImportMidi();
     };
+    addAndMakeVisible(importClearBtn);
 
+    starBtn.onClick = [this] {
+        const bool on = proc.toggleStarCurrent();
+        showToast(on ? "Added to your library" : "Removed from your library");
+    };
+    addAndMakeVisible(starBtn);
+
+    savedBtn.setTooltip("Open your favorite basslines. They're saved on this computer.");
+    savedBtn.onClick = [this] { showFavoritesMenu(); };
+    addAndMakeVisible(savedBtn);
+
+    // ---- Pitch and length strip (caption x matches the control under it in resized())
+    addAndMakeVisible(pitchCard);
     pitchCard.addAndMakeVisible(keyBox);
     pitchCard.addAndMakeVisible(scaleBox);
     pitchCard.addAndMakeVisible(octaveBox);
     pitchCard.addAndMakeVisible(rangeBox);
-    pitchCard.addAndMakeVisible(dragOctaveBox);
+    pitchCard.addCaption("KEY", 12, 8);
+    pitchCard.addCaption("SCALE", 108, 8);
+    pitchCard.addCaption("OCTAVE", 310, 8);
+    pitchCard.addCaption("RANGE", 432, 8);
+    pitchCard.addCaption("LOOP LENGTH", 564, 8);
 
     auto setupBarBtn = [this](juce::TextButton& b, int choiceIdx, const char* tip) {
         b.setClickingTogglesState(false);
@@ -590,98 +815,36 @@ GyzePanel::GyzePanel(GyzeAudioProcessor& processor)
         };
         pitchCard.addAndMakeVisible(b);
     };
-    setupBarBtn(bars1Btn, 0, "1-bar bassline loop (16 steps).");
-    setupBarBtn(bars2Btn, 1, "2-bar bassline loop with A-B turnaround (32 steps).");
-    setupBarBtn(bars4Btn, 2, "4-bar bassline loop with A-A-A-B phrasing (64 steps).");
+    setupBarBtn(bars1Btn, 0, "1-bar loop (16 steps).");
+    setupBarBtn(bars2Btn, 1, "2-bar loop (32 steps) that changes in the second bar.");
+    setupBarBtn(bars4Btn, 2, "4-bar loop (64 steps) that changes in the last bar.");
 
-    exportCard.addAndMakeVisible(dragMidiBtn);
-    exportCard.addAndMakeVisible(saveMidiBtn);
-    exportCard.addAndMakeVisible(bypassBtn);
-
-    dragMidiBtn.setTooltip("Drag this button directly onto an Ableton / DAW MIDI track to drop the clip.");
-    dragMidiBtn.addMouseListener(this, false);
-
-    saveMidiBtn.setTooltip("Save the current bassline to ~/Music/Chained Up Audio/GYZE/.");
-    saveMidiBtn.onClick = [this] {
-        const auto f = proc.exportMidi(false);
-        if (f.existsAsFile()) showToast("SAVED  " + f.getFileName());
-        else showToast("MIDI EXPORT FAILED");
-    };
-
-    // Seed toolbar strip
-    addAndMakeVisible(seedCard);
-    seedEditor.setMultiLine(false);
-    seedEditor.setReturnKeyStartsNewLine(false);
-    seedEditor.setInputRestrictions(6, "0123456789");
-    seedEditor.setJustification(juce::Justification::centred);
-    seedEditor.setFont(Cua::mono(13.0f));
-    seedEditor.setColour(juce::TextEditor::backgroundColourId, Cua::well);
-    seedEditor.setColour(juce::TextEditor::textColourId, Cua::ink);
-    seedEditor.setColour(juce::TextEditor::outlineColourId, Cua::lineHi);
-    seedEditor.setColour(juce::TextEditor::focusedOutlineColourId, Cua::purpleHi);
-    seedEditor.setTooltip("Deterministic pattern seed (1..999999). Type any number and press Enter.");
-    seedEditor.onReturnKey = [this] { commitSeedText(); unfocusAllComponents(); };
-    seedEditor.onFocusLost = [this] { commitSeedText(); };
-    seedEditor.onEscapeKey = [this] {
-        seedEditor.setText(juce::String(proc.currentSeed()), juce::dontSendNotification);
-        unfocusAllComponents();
-    };
-    seedCard.addAndMakeVisible(seedEditor);
-
-    histBackBtn.setTooltip("Previous rolled bassline in this session.");
-    histBackBtn.onClick = [this] { proc.historyBack(); };
-    histFwdBtn.setTooltip("Next rolled bassline in this session.");
-    histFwdBtn.onClick = [this] { proc.historyForward(); };
-    seedCard.addAndMakeVisible(histBackBtn);
-    seedCard.addAndMakeVisible(histFwdBtn);
-
-    starBtn.setTooltip("Save or remove current bassline from per-machine Favorites.");
-    starBtn.onClick = [this] {
-        const bool on = proc.toggleStarCurrent();
-        showToast(on ? "SAVED TO FAVORITES" : "REMOVED FROM FAVORITES");
-    };
-    seedCard.addAndMakeVisible(starBtn);
-
-    savedBtn.setTooltip("Open your per-machine saved favorite basslines.");
-    savedBtn.onClick = [this] { showFavoritesMenu(); };
-    seedCard.addAndMakeVisible(savedBtn);
-
-    clearLocksBtn.setTooltip("Clear all locked/edited/deleted notes on the grid.");
-    clearLocksBtn.onClick = [this] { proc.clearAllLocks(); };
-    seedCard.addAndMakeVisible(clearLocksBtn);
-
-    if (!proc.isFxMode()) {
-        muteBtn.setClickingTogglesState(false);
-        muteBtn.setTooltip("Mute preview audio without resetting the preview clock.");
-        muteBtn.onClick = [this] { proc.togglePreviewMuted(); };
-        seedCard.addAndMakeVisible(muteBtn);
-    }
-
-    // Center interactive piano roll
+    // ---- Piano roll
     patternView.onRequestExternalMidiDrag = [this] { startExternalMidiDrag(); };
+    patternView.onHintChanged = [this] { repaint(hintArea()); };
     addAndMakeVisible(patternView);
 
-    // Bottom Groove Card
-    addAndMakeVisible(grooveCard);
-    grooveCard.addAndMakeVisible(densityKnob);
-    grooveCard.addAndMakeVisible(varyKnob);
-    grooveCard.addAndMakeVisible(lengthKnob);
-    grooveCard.addAndMakeVisible(slideKnob);
-    grooveCard.addAndMakeVisible(swingKnob);
+    clearLocksBtn.setTooltip("Undo every note you've locked, edited, added or deleted.");
+    clearLocksBtn.onClick = [this] { proc.clearAllLocks(); };
+    addChildComponent(clearLocksBtn);
 
+    // ---- Bottom bar
+    addAndMakeVisible(bypassBtn);
     if (!proc.isFxMode()) {
-        addAndMakeVisible(previewCard);
-        previewBtn.setTooltip("Toggle built-in preview playback (Spacebar). Restarts at Bar 1 Beat 1.");
+        previewBtn.setTooltip(proc.wantsSpacebar() ? "Play or stop the preview (Spacebar). Starts from bar 1."
+                                                   : "Play or stop the preview. Starts from bar 1.");
         previewBtn.onClick = [this] { proc.togglePreviewPlaying(); };
-        previewCard.addAndMakeVisible(previewBtn);
-        previewCard.addAndMakeVisible(drumsBtn);
-        previewCard.addAndMakeVisible(soundBox);
+        addAndMakeVisible(previewBtn);
+        addAndMakeVisible(drumsBtn);
 
-        addAndMakeVisible(levelsCard);
-        levelsCard.addAndMakeVisible(bassLevelKnob);
-        levelsCard.addAndMakeVisible(drumsLevelKnob);
-    } else {
-        addAndMakeVisible(fxInfoCard);
+        muteBtn.setClickingTogglesState(false);
+        muteBtn.setTooltip("Silence the preview while it keeps playing.");
+        muteBtn.onClick = [this] { proc.togglePreviewMuted(); };
+        addAndMakeVisible(muteBtn);
+
+        addAndMakeVisible(soundBox);
+        addAndMakeVisible(bassLevel);
+        addAndMakeVisible(drumsLevel);
     }
 
     proc.changed.addChangeListener(this);
@@ -697,171 +860,123 @@ GyzePanel::~GyzePanel() {
     setLookAndFeel(nullptr);
 }
 
-void GyzePanel::paintSidebarCaption(juce::Graphics& g, const juce::String& text, int x, int y, int w) const {
-    g.setFont(ChainedUpLookAndFeel::caption());
-    g.setColour(Cua::dim);
-    g.drawText(text, x, y, w, 14, juce::Justification::centredLeft, false);
-}
-
 void GyzePanel::paint(juce::Graphics& g) {
     Cua::paintChassis(g, getLocalBounds(), kSideW);
-    Cua::paintBrand(g, proc.isFxMode() ? "GYZE FX" : "GYZE", "HOUSE BASSLINE GENERATOR", 20.0f, kSideW);
+    Cua::paintBrand(g, proc.isFxMode() ? "GYZE FX" : "GYZE", "house bassline generator", 20.0f, kSideW);
+    Cua::paintMakerMark(g, juce::Rectangle<float>(16.0f, (float) getHeight() - 46.0f, (float) kSideW - 32.0f, 30.0f));
 
-    // Top bar status summary left of PresetBar
-    const auto dot = juce::String::fromUTF8("  \xc2\xb7  ");
-    const auto gp = proc.currentGenParams();
-    const auto& pat = proc.pattern();
-    juce::String topLine;
-    if (proc.isFromMidi()) {
-        topLine << "FROM MIDI" << dot << proc.importedMidiName().toUpperCase();
-    } else {
-        topLine << gyze::styleInfo(gp.style).name << dot
-                << gyze::keyName(gp.key) << " " << gyze::scaleName(gp.scale)
-                << dot << (int) pat.notes.size() << " NOTES";
-    }
-    g.setFont(Cua::mono(11.5f));
-    g.setColour(proc.isFromMidi() ? Cua::refTone : Cua::dim);
-    g.drawText(topLine, juce::Rectangle<int>(268, 16, 380, 28), juce::Justification::centredLeft, true);
+    paintLegend(g);
 
-    // Bottom maker mark & optional toast message
-    if (toastMsg.isNotEmpty() && juce::Time::getMillisecondCounterHiRes() < toastUntilMs) {
-        g.setFont(Cua::mono(11.0f));
-        g.setColour(Cua::purpleHi);
-        g.drawText(toastMsg, juce::Rectangle<int>(268, 638, 300, 22), juce::Justification::centredLeft, true);
-        Cua::paintMakerMark(g, juce::Rectangle<float>(580.0f, 636.0f, 522.0f, 26.0f));
-    } else {
-        Cua::paintMakerMark(g, juce::Rectangle<float>(268.0f, 636.0f, 834.0f, 26.0f));
-    }
+    // One line of help for whatever the mouse is over; short-lived messages take its place
+    const bool toast = toastMsg.isNotEmpty() && juce::Time::getMillisecondCounterHiRes() < toastUntilMs;
+    g.setFont(ChainedUpLookAndFeel::font(11.5f));
+    g.setColour(toast ? Cua::purpleHi : Cua::dim);
+    g.drawFittedText(toast ? toastMsg : patternView.hint(), hintArea(), juce::Justification::centredRight, 1, 0.85f);
+
+    if (proc.isFxMode()) paintFxStatus(g);
 }
 
-void GyzePanel::paintOverChildren(juce::Graphics& g) {
-    const auto dot = juce::String::fromUTF8("  \xc2\xb7  ");
-    const auto sdot = juce::String::fromUTF8(" \xc2\xb7 ");
-
-    // Sidebar card micro-captions (painted crisply above combos)
-    const auto pc = pitchCard.getBounds();
-    paintSidebarCaption(g, "KEY", pc.getX() + 12, pc.getY() + 32, 68);
-    paintSidebarCaption(g, "SCALE", pc.getX() + 86, pc.getY() + 32, 116);
-    paintSidebarCaption(g, "OCTAVE", pc.getX() + 12, pc.getY() + 86, 92);
-    paintSidebarCaption(g, "RANGE", pc.getX() + 110, pc.getY() + 86, 92);
-    paintSidebarCaption(g, "BARS", pc.getX() + 12, pc.getY() + 140, 190);
-    paintSidebarCaption(g, "DRAG OCTAVE", pc.getX() + 12, pc.getY() + 194, 190);
-
-    const auto ec = exportCard.getBounds();
-    g.setFont(Cua::mono(9.5f));
-    g.setColour(Cua::faint);
-    g.drawText("DRAG TO DAW" + sdot + "DROP .MID ON GRID",
-               juce::Rectangle<int>(ec.getX() + 10, ec.getY() + 102, ec.getWidth() - 20, 16),
-               juce::Justification::centred, false);
-
-    // Seed card left label & middle info / FX host lamp
-    const auto sc = seedCard.getBounds();
-    g.setFont(ChainedUpLookAndFeel::caption());
-    g.setColour(Cua::dim);
-    g.drawText("SEED", sc.getX() + 12, sc.getY() + 10, 42, 28, juce::Justification::centredLeft, false);
-
-    const int histTotal = proc.historySize();
-    const int histPos = proc.historyPosition();
-    const juce::String histText = "HIST " + juce::String(histPos) + "/" + juce::String(histTotal)
-                                + dot + juce::String(juce::roundToInt(proc.bpmNow())) + " BPM";
-    g.setFont(Cua::mono(10.5f));
-    g.setColour(Cua::faint);
-    g.drawText(histText, juce::Rectangle<int>(sc.getX() + 332, sc.getY() + 10, 220, 28), juce::Justification::centredLeft, false);
-
-    if (proc.isFxMode()) {
-        const bool playing = proc.isHostPlaying();
-        Cua::paintChip(g, juce::Rectangle<float>((float) (sc.getRight() - 148), (float) (sc.getY() + 10), 136.0f, 28.0f),
-                       playing ? Cua::ok : Cua::dim,
-                       playing ? "HOST PLAYING" : "HOST STOPPED");
-
-        // FX routing info card contents
-        const auto fx = fxInfoCard.getBounds();
-        Cua::paintChip(g, juce::Rectangle<float>((float) (fx.getX() + 14), (float) (fx.getY() + 36), (float) (fx.getWidth() - 28), 28.0f),
-                       playing ? Cua::ok : Cua::purple,
-                       playing ? ("SYNCED TO DAW TRANSPORT" + dot + juce::String(proc.bpmNow(), 1) + " BPM")
-                               : "READY - PRESS PLAY IN DAW TO STREAM MIDI");
-
-        g.setFont(Cua::mono(11.0f));
-        g.setColour(Cua::ink);
-        g.drawText("ABLETON LIVE:  Track 2 MIDI From -> GYZE FX (Post FX)",
-                   juce::Rectangle<int>(fx.getX() + 14, fx.getY() + 74, fx.getWidth() - 28, 18),
-                   juce::Justification::centredLeft, true);
+// What the piano roll's colours mean.
+void GyzePanel::paintLegend(juce::Graphics& g) const {
+    const auto font = ChainedUpLookAndFeel::font(11.5f);
+    const float cy = (float) legendY() + 14.0f;
+    float x = 268.0f;
+    g.setFont(font);
+    auto item = [&](const char* text, auto&& drawSwatch) {
+        drawSwatch(juce::Rectangle<float>(x, cy - 4.0f, 12.0f, 8.0f));
+        const float w = juce::GlyphArrangement::getStringWidth(font, text) + 2.0f;
         g.setColour(Cua::dim);
-        g.drawText("LOGIC PRO:     Insert GYZE FX in MIDI FX slot above synth",
-                   juce::Rectangle<int>(fx.getX() + 14, fx.getY() + 96, fx.getWidth() - 28, 18),
-                   juce::Justification::centredLeft, true);
-        g.setFont(Cua::mono(10.0f));
-        g.setColour(Cua::faint);
-        g.drawText("MANUAL MIDI PASS-THROUGH ACTIVE" + dot + "OUT CH 1" + dot + "SPACEBAR UNCAPTURED",
-                   juce::Rectangle<int>(fx.getX() + 14, fx.getY() + 124, fx.getWidth() - 28, 18),
-                   juce::Justification::centredLeft, true);
-    }
+        g.drawText(text, juce::Rectangle<float>(x + 18.0f, cy - 8.0f, w, 16.0f), juce::Justification::centredLeft, false);
+        x += 18.0f + w + 12.0f;
+    };
+    auto block = [&g](juce::Colour col) {
+        return [&g, col](juce::Rectangle<float> r) { g.setColour(col); g.fillRoundedRectangle(r, Cua::kR); };
+    };
+    item("Generated", block(Cua::purple));
+    item("Locked", [&g](juce::Rectangle<float> r) { // with its stripe: in Frost the two colours are close
+        g.setColour(Cua::ink);
+        g.fillRoundedRectangle(r, Cua::kR);
+        g.setColour(Cua::purple);
+        g.fillRect(r.reduced(2.0f, 1.5f).withWidth(3.0f));
+    });
+    item("Slide", [&g](juce::Rectangle<float> r) { g.setColour(Cua::alt); g.drawLine({ r.getBottomLeft(), r.getTopRight() }, 2.0f); });
+    item("Kick", [&g](juce::Rectangle<float> r) { g.setColour(Cua::faint); g.fillRect(r.withSizeKeepingCentre(12.0f, 3.0f)); });
+
+    const auto kept = proc.keptNotesCopy();
+    if (std::any_of(kept.begin(), kept.end(), [](const auto& k) { return k.suppressed; }))
+        item("Deleted", [&g](juce::Rectangle<float> r) {
+            const auto s = r.withSizeKeepingCentre(6.0f, 6.0f);
+            g.setColour(Cua::warn);
+            g.drawLine({ s.getTopLeft(), s.getBottomRight() }, 1.3f);
+            g.drawLine({ s.getBottomLeft(), s.getTopRight() }, 1.3f);
+        });
+}
+
+void GyzePanel::paintFxStatus(juce::Graphics& g) const {
+    const bool playing = proc.isHostPlaying();
+    Cua::paintChip(g, { 352.0f, 634.0f, 220.0f, 28.0f }, playing ? Cua::ok : Cua::dim,
+                   playing ? "Synced to your DAW, " + juce::String(proc.bpmNow(), 1) + " BPM" : juce::String("Press play in your DAW"));
+
+    const char* lines[] = { "Ableton Live: on your synth's track, set MIDI From to GYZE FX (Post FX).",
+                            "Logic Pro: put GYZE FX in the MIDI FX slot above your synth.",
+                            "Notes go out on channel 1, MIDI you play passes through, and the spacebar stays with your DAW." };
+    g.setFont(ChainedUpLookAndFeel::font(11.5f));
+    g.setColour(Cua::dim);
+    for (int i = 0; i < 3; ++i)
+        g.drawFittedText(lines[i], juce::Rectangle<int>(588, 610 + i * 18, 514, 16), juce::Justification::centredLeft, 1, 0.85f);
 }
 
 void GyzePanel::resized() {
     finishPicker.setBounds(cua::FinishPicker::boundsFor(kSideW, 20));
-    presets.setBounds(1102 - presets.preferredWidth(), 16, presets.preferredWidth(), 28);
 
-    // ---- Sidebar (x = 18..232, w = 214)
-    styleCard.setBounds(18, 78, 214, 112);
+    // ---- Sidebar (x = 18..232)
+    styleCard.setBounds(18, 76, 214, 156);
     styleBox.setBounds(12, 34, 190, 28);
-    rollBtn.setBounds(12, 70, 110, 28);
-    importClearBtn.setBounds(128, 70, 74, 28);
+    sourceName.setBounds(styleBox.getBounds());
+    rollBtn.setBounds(12, 70, 190, 38);
+    seedEditor.setBounds(54, 116, 80, 28);
+    histBackBtn.setBounds(140, 116, 28, 28);
+    histFwdBtn.setBounds(174, 116, 28, 28);
 
-    pitchCard.setBounds(18, 202, 214, 260);
-    keyBox.setBounds(12, 48, 68, 28);
-    scaleBox.setBounds(86, 48, 116, 28);
-    octaveBox.setBounds(12, 102, 92, 28);
-    rangeBox.setBounds(110, 102, 92, 28);
-    bars1Btn.setBounds(12, 156, 60, 28);
-    bars2Btn.setBounds(77, 156, 60, 28);
-    bars4Btn.setBounds(142, 156, 60, 28);
-    dragOctaveBox.setBounds(12, 210, 190, 28);
+    grooveCard.setBounds(18, 240, 214, 262);
+    const int kW = 86, kH = 106;
+    densityKnob.setBounds(15, 34, kW, kH);
+    varyKnob.setBounds(densityKnob.getBounds());
+    lengthKnob.setBounds(113, 34, kW, kH);
+    slideKnob.setBounds(15, 146, kW, kH);
+    swingKnob.setBounds(113, 146, kW, kH);
 
-    exportCard.setBounds(18, 474, 214, 128);
-    dragMidiBtn.setBounds(12, 34, 190, 28);
-    saveMidiBtn.setBounds(12, 68, 112, 28);
-    bypassBtn.setBounds(130, 68, 72, 28);
+    exportCard.setBounds(18, 510, 214, 116);
+    dragMidiBtn.setBounds(12, 34, 190, 34);
+    saveMidiBtn.setBounds(12, 76, 80, 28);
+    dragOctaveBox.setBounds(144, 76, 58, 28);
 
-    // ---- Seed strip (x = 268..1102, w = 834, h = 48)
-    seedCard.setBounds(268, 56, 834, 48);
-    seedEditor.setBounds(56, 10, 86, 28);
-    histBackBtn.setBounds(148, 10, 28, 28);
-    histFwdBtn.setBounds(180, 10, 28, 28);
-    starBtn.setBounds(214, 10, 48, 28);
-    savedBtn.setBounds(268, 10, 58, 28);
+    // ---- Main column (x = 268..1102)
+    presets.setBounds(268, 16, presets.preferredWidth(), 28);
+    importClearBtn.setBounds(792, 16, 114, 28);
+    starBtn.setBounds(914, 16, 96, 28);
+    savedBtn.setBounds(1018, 16, 84, 28);
 
-    const int rightEdge = proc.isFxMode() ? (834 - 156) : (834 - 84);
-    clearLocksBtn.setBounds(rightEdge - 116, 10, 110, 28);
-    if (!proc.isFxMode())
-        muteBtn.setBounds(834 - 78, 10, 66, 28);
+    pitchCard.setBounds(268, 60, 834, 64);
+    keyBox.setBounds(12, 26, 84, 28);
+    scaleBox.setBounds(108, 26, 190, 28);
+    octaveBox.setBounds(310, 26, 110, 28);
+    rangeBox.setBounds(432, 26, 120, 28);
+    bars1Btn.setBounds(564, 26, 82, 28);
+    bars2Btn.setBounds(652, 26, 82, 28);
+    bars4Btn.setBounds(740, 26, 82, 28);
 
-    // ---- Interactive 16th-Grid Piano Roll
-    patternView.setBounds(268, 116, 834, 336);
+    // GYZE FX gives up a little height for its routing help
+    patternView.setBounds(268, 132, 834, proc.isFxMode() ? 438 : 452);
+    clearLocksBtn.setBounds(604, legendY(), 128, 28);
 
-    // ---- Bottom Row (y = 464..622, h = 158)
-    grooveCard.setBounds(268, 464, 420, 158);
-    // 4 uniform 86x106 knobs symmetrically centered in 420px (left=20, right=20, gap=12)
-    const int kW = 86, kH = 106, kGap = 12, kY = 38;
-    densityKnob.setBounds(20, kY, kW, kH);
-    varyKnob.setBounds(20, kY, kW, kH);
-    lengthKnob.setBounds(20 + (kW + kGap) * 1, kY, kW, kH);
-    slideKnob.setBounds(20 + (kW + kGap) * 2, kY, kW, kH);
-    swingKnob.setBounds(20 + (kW + kGap) * 3, kY, kW, kH);
-
-    if (!proc.isFxMode()) {
-        previewCard.setBounds(700, 464, 186, 158);
-        previewBtn.setBounds(12, 36, 162, 28);
-        drumsBtn.setBounds(12, 74, 162, 28);
-        soundBox.setBounds(12, 112, 162, 28);
-
-        levelsCard.setBounds(898, 464, 204, 158);
-        // 2 uniform 86x106 knobs symmetrically centered in 204px (left=10, right=10, gap=12)
-        bassLevelKnob.setBounds(10, kY, kW, kH);
-        drumsLevelKnob.setBounds(10 + kW + kGap, kY, kW, kH);
-    } else {
-        fxInfoCard.setBounds(700, 464, 402, 158);
-    }
+    bypassBtn.setBounds(268, 634, 76, 28);
+    previewBtn.setBounds(352, 634, 84, 28);
+    drumsBtn.setBounds(444, 634, 76, 28);
+    muteBtn.setBounds(528, 634, 72, 28);
+    soundBox.setBounds(608, 634, 130, 28);
+    bassLevel.setBounds(752, 634, 160, 28);
+    drumsLevel.setBounds(926, 634, 176, 28);
 }
 
 void GyzePanel::syncUiFromProcessor() {
@@ -869,8 +984,14 @@ void GyzePanel::syncUiFromProcessor() {
     densityKnob.setVisible(!fromMidi);
     varyKnob.setVisible(fromMidi);
 
-    styleBox.setEnabled(!fromMidi);
-    importClearBtn.setButtonText(fromMidi ? "CLEAR" : "IMPORT");
+    // an imported clip replaces the style, so show its name where the style was
+    styleCard.setTitleText(fromMidi ? "FROM MIDI" : "STYLE");
+    styleBox.setVisible(!fromMidi);
+    sourceName.setVisible(fromMidi);
+    if (fromMidi) sourceName.setText(proc.importedMidiName());
+    importClearBtn.setButtonText(fromMidi ? "CLEAR IMPORT" : "IMPORT MIDI");
+    importClearBtn.setTooltip(fromMidi ? "Stop using the imported clip and go back to the styles."
+                                       : "Make variations of a .mid bassline. You can also drop one on the grid.");
     importClearBtn.setToggleState(fromMidi, juce::dontSendNotification);
     if (fromMidi) importClearBtn.setColour(juce::TextButton::buttonOnColourId, Cua::warn);
     else importClearBtn.removeColour(juce::TextButton::buttonOnColourId);
@@ -884,15 +1005,19 @@ void GyzePanel::syncUiFromProcessor() {
 
     histBackBtn.setEnabled(proc.canHistoryBack());
     histFwdBtn.setEnabled(proc.canHistoryForward());
+    const auto place = " (now on " + juce::String(proc.historyPosition()) + " of " + juce::String(proc.historySize()) + ").";
+    histBackBtn.setTooltip("Previous bassline" + place);
+    histFwdBtn.setTooltip("Next bassline" + place);
 
     const bool starred = proc.isCurrentStarred();
-    starBtn.setButtonText(starred ? "STAR*" : "STAR");
+    starBtn.setButtonText(starred ? "FAVORITED" : "FAVORITE");
+    starBtn.setTooltip(starred ? "Remove this bassline from your library." : "Add this bassline to your library.");
     starBtn.setToggleState(starred, juce::dontSendNotification);
 
     const int nLocked = proc.lockedCount();
     clearLocksBtn.setVisible(nLocked > 0);
     if (nLocked > 0)
-        clearLocksBtn.setButtonText(juce::String(nLocked) + " LOCKED X");
+        clearLocksBtn.setButtonText("RESET " + juce::String(nLocked) + (nLocked == 1 ? " NOTE" : " NOTES"));
 
     // Bars segmented buttons use Chained Up finish accent via toggle state
     const int barsChoice = juce::roundToInt(proc.apvts.getRawParameterValue(GzIds::bars)->load());
@@ -902,7 +1027,7 @@ void GyzePanel::syncUiFromProcessor() {
 
     if (!proc.isFxMode()) {
         const bool playing = proc.isPreviewPlaying();
-        previewBtn.setButtonText(playing ? "STOP" : "PREVIEW");
+        previewBtn.setButtonText(playing ? "STOP" : "PLAY");
         previewBtn.setToggleState(playing, juce::dontSendNotification);
 
         const bool muted = proc.isPreviewMuted();
@@ -912,11 +1037,10 @@ void GyzePanel::syncUiFromProcessor() {
         else muteBtn.removeColour(juce::TextButton::buttonOnColourId);
     }
 
-    // Primary ROLL call-to-action always wears the active finish accent
-    rollBtn.setToggleState(true, juce::dontSendNotification);
-
-    if (proc.lastError().isNotEmpty())
-        showToast(proc.lastError().toUpperCase());
+    if (const auto error = proc.lastError(); error != shownError) {
+        shownError = error;
+        if (error.isNotEmpty()) showToast(error);
+    }
 }
 
 void GyzePanel::changeListenerCallback(juce::ChangeBroadcaster*) {
@@ -932,7 +1056,7 @@ void GyzePanel::timerCallback() {
         repaint();
     }
     if (proc.isFxMode())
-        repaint();
+        repaint(fxArea());
 }
 
 void GyzePanel::refresh() {
@@ -974,11 +1098,11 @@ void GyzePanel::showToast(const juce::String& text) {
 void GyzePanel::startExternalMidiDrag() {
     const auto f = proc.exportMidi(true);
     if (!f.existsAsFile()) {
-        showToast("MIDI EXPORT FAILED");
+        showToast("Couldn't export the MIDI");
         return;
     }
     isDraggingOut = true;
-    showToast("DRAGGING  " + f.getFileName());
+    showToast("Dragging " + f.getFileName());
     performExternalDragDropOfFiles(
         juce::StringArray { f.getFullPathName() }, false, this,
         [safe = juce::Component::SafePointer<GyzePanel>(this)] {
@@ -992,11 +1116,13 @@ void GyzePanel::browseImportMidi() {
                          [safe = juce::Component::SafePointer<GyzePanel>(this)](const juce::FileChooser& fc) {
                              if (safe == nullptr) return;
                              const auto res = fc.getResult();
-                             if (res.existsAsFile()) {
-                                 if (safe->proc.importMidiFile(res))
-                                     safe->showToast("LOADED  " + res.getFileName());
-                             }
+                             if (res.existsAsFile()) safe->importClip(res);
                          });
+}
+
+void GyzePanel::importClip(const juce::File& file) {
+    shownError.clear(); // the same error twice in a row should show twice
+    if (proc.importMidiFile(file)) showToast("Loaded " + file.getFileName());
 }
 
 void GyzePanel::showFavoritesMenu() {
@@ -1004,7 +1130,7 @@ void GyzePanel::showFavoritesMenu() {
     const auto& items = proc.favorites().entries();
     juce::PopupMenu menu;
     if (items.empty()) {
-        menu.addItem(9999, "No saved favorites yet — click STAR to save", false, false);
+        menu.addItem(9999, "No favorites yet. Click Favorite to add this bassline.", false, false);
     } else {
         for (int i = 0; i < (int) items.size(); ++i)
             menu.addItem(i + 1, items[(size_t) i].name);
@@ -1023,12 +1149,12 @@ void GyzePanel::showFavoritesMenu() {
                                safe->syncUiFromProcessor();
                            } else {
                                safe->proc.loadFavorite(choice - 1);
-                               safe->showToast("LOADED FAVORITE");
+                               safe->showToast("Loaded from your library");
                            }
                        });
 }
 
-// Mouse listener forwarding for DRAG MIDI OUT button
+// Mouse listener forwarding for the drag MIDI button
 void GyzePanel::mouseDown(const juce::MouseEvent& e) {
     if (e.eventComponent == &dragMidiBtn) {
         dragBtnStarted = false;
@@ -1047,7 +1173,7 @@ void GyzePanel::mouseDrag(const juce::MouseEvent& e) {
 
 void GyzePanel::mouseUp(const juce::MouseEvent& e) {
     if (e.eventComponent == &dragMidiBtn && !dragBtnStarted) {
-        showToast("DRAG BUTTON ONTO A DAW MIDI TRACK");
+        showToast("Drag this onto a MIDI track in your DAW");
     }
     dragBtnStarted = false;
 }
@@ -1072,8 +1198,7 @@ void GyzePanel::filesDropped(const juce::StringArray& files, int, int) {
         const juce::File f(path);
         const auto ext = f.getFileExtension().toLowerCase();
         if ((ext == ".mid" || ext == ".midi") && !GyzeAudioProcessor::isOwnExportFile(f)) {
-            if (proc.importMidiFile(f))
-                showToast("LOADED  " + f.getFileName());
+            importClip(f);
             return;
         }
     }
