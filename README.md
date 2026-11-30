@@ -92,7 +92,7 @@ House bassline generator and live DAW-synced MIDI FX, using the Ableton / Yamaha
 - **Non-destructive shaping:** `DENSITY`, `LENGTH`, `SLIDE`, and `SWING` sculpt the current bassline without re-rolling placements. Domain-separated PRNG streams guarantee every seed (`1..999999`) is reproducible across sessions and machines.
 - **Interactive in-grid note editing:** click any note to lock/keep across rolls, double-click an empty cell to add a scale-snapped note, drag vertically to transpose (`Shift` for chromatic), drag a note's right edge to resize gate length, `Alt/Option+Click` to toggle mono-legato slides, and right-click to delete/suppress a step — all integrated with full Undo/Redo.
 - **FROM MIDI mode:** drop any `.mid` bassline onto the grid to detect key, scale, octave, and bar length, then morph it with `VARY`.
-- **Two workflows in one:** **GYZE** (VST3, AU, Standalone) includes six built-in mono-legato preview bass voices + a 909-style house drum groove and drag-out 960 TPQ `.mid` export with independent `DRAG OCTAVE`. **GYZE FX** (Ableton-compatible VST3 + Logic Pro AU MIDI FX `aumi`) locks sample-accurately to your DAW transport, survives cycle-loop wraps with zero truncated or stuck notes, and passes manual MIDI through untouched.
+- **Two workflows in one:** **GYZE** (VST3, AU, Standalone) includes six built-in mono-legato preview bass voices + a 909-style house drum groove and drag-out 960 TPQ `.mid` export with its own export `OCTAVE`. **GYZE FX** (Ableton-compatible VST3 + Logic Pro AU MIDI FX `aumi`) locks sample-accurately to your DAW transport, survives cycle-loop wraps with zero truncated or stuck notes, and passes manual MIDI through untouched.
 
 ![GYZE](docs/images/gyze.png)
 

@@ -3,7 +3,9 @@
 //
 // Usage:
 //   gyze-snapshot out.png [--fx] [--finish chrome|frost|lime] [--style 0..5] [--seed N]
-//                         [--lock-demo] [--midi] [--verify-state] [--width N]
+//                         [--lock-demo] [--delete-demo] [--midi] [--verify-state] [--width N]
+//                         [--bars 0..2] [--import in.mid] [--stopped] [--menu]
+//                         [--hover x,y]   (a point in the piano roll, in its own pixels)
 
 #include "ChainedUpLayoutAudit.h"
 #include "ChainedUpTheme.h"
@@ -122,6 +124,16 @@ bool verifyStateRoundTrip(GyzeAudioProcessor& proc) {
     return true;
 }
 
+// The first component of type T under c, depth first.
+template <typename T>
+T* findChild(juce::Component& c) {
+    for (auto* ch : c.getChildren()) {
+        if (auto* t = dynamic_cast<T*>(ch)) return t;
+        if (auto* t = findChild<T>(*ch)) return t;
+    }
+    return nullptr;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -136,6 +148,9 @@ int main(int argc, char** argv) {
     int seedVal = 482913;
     int width = 0;
     juce::String finishStr = "chrome";
+    bool openMenu = false, stopped = false, deleteDemo = false;
+    int barsIdx = -1;
+    juce::String importPath, hoverAt;
 
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
@@ -143,6 +158,12 @@ int main(int argc, char** argv) {
         else if (a == "--midi") midiOut = true;
         else if (a == "--verify-state") verifyState = true;
         else if (a == "--lock-demo") lockDemo = true;
+        else if (a == "--delete-demo") deleteDemo = true;
+        else if (a == "--menu") openMenu = true;
+        else if (a == "--stopped") stopped = true;
+        else if (a == "--bars" && i + 1 < argc) barsIdx = juce::String(argv[++i]).getIntValue();
+        else if (a == "--import" && i + 1 < argc) importPath = argv[++i];
+        else if (a == "--hover" && i + 1 < argc) hoverAt = argv[++i];
         else if (a == "--style" && i + 1 < argc) styleIdx = juce::String(argv[++i]).getIntValue();
         else if (a == "--seed" && i + 1 < argc) seedVal = juce::String(argv[++i]).getIntValue();
         else if (a == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
@@ -156,8 +177,15 @@ int main(int argc, char** argv) {
     GyzeAudioProcessor proc(fxMode);
     if (auto* p = proc.apvts.getParameter(GzIds::style))
         p->setValueNotifyingHost(p->convertTo0to1((float) juce::jlimit(0, (int) gyze::Style::Count - 1, styleIdx)));
+    if (auto* p = proc.apvts.getParameter(GzIds::bars); p != nullptr && barsIdx >= 0)
+        p->setValueNotifyingHost(p->convertTo0to1((float) juce::jlimit(0, 2, barsIdx)));
     proc.setSeed((uint32_t) seedVal, true);
     proc.forceRegenerate();
+    if (importPath.isNotEmpty()
+        && !proc.importMidiFile(juce::File::getCurrentWorkingDirectory().getChildFile(importPath))) {
+        std::fprintf(stderr, "FAIL: import: %s\n", proc.lastError().toRawUTF8());
+        return 1;
+    }
 
     if (lockDemo && proc.pattern().notes.size() >= 3) {
         proc.toggleLockStep(proc.pattern().notes[0].step);
@@ -165,16 +193,19 @@ int main(int argc, char** argv) {
         proc.toggleSlideStep(proc.pattern().notes[1].step);
     }
 
+    if (deleteDemo && proc.pattern().notes.size() >= 5)
+        proc.suppressStep(proc.pattern().notes[4].step);
+
     const double fs = 48000.0;
     const int block = 512;
     proc.setRateAndBufferSizeDetails(fs, block);
     proc.prepareToPlay(fs, block);
     FakePlayHead head;
     head.fs = fs;
-    head.playing = true;
+    head.playing = !stopped;
     proc.setPlayHead(&head);
 
-    if (!fxMode)
+    if (!fxMode && !stopped)
         proc.setPreviewPlaying(true);
 
     // Run ~1.25 beats so playhead cursor is visibly positioned inside bar 1 and synth renders audio
@@ -196,6 +227,20 @@ int main(int argc, char** argv) {
     auto* gzEd = dynamic_cast<GyzeEditor*>(ed.get());
     if (width > 0) ed->setSize(width, width * GyzePanel::kHeight / GyzePanel::kWidth);
     if (gzEd != nullptr) gzEd->refresh();
+
+    if (hoverAt.isNotEmpty()) {
+        if (auto* view = findChild<PatternView>(*ed)) {
+            const juce::Point<float> pt(hoverAt.upToFirstOccurrenceOf(",", false, false).getFloatValue(),
+                                        hoverAt.fromFirstOccurrenceOf(",", false, false).getFloatValue());
+            const auto now = juce::Time::getCurrentTime();
+            view->mouseMove(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), pt, {}, 0.0f, 0.0f, 0.0f,
+                                             0.0f, 0.0f, view, view, now, pt, now, 0, false));
+        }
+    }
+    if (openMenu) {
+        if (auto* picker = findChild<cua::FinishPicker>(*ed)) picker->showMenu();
+        juce::Thread::sleep(300); // the menu's slide is timed from when it opened
+    }
 
     if (std::getenv("CUA_AUDIT") != nullptr)
         cua::audit::run(*ed, fxMode ? "GYZE FX" : "GYZE");
