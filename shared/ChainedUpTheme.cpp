@@ -269,13 +269,14 @@ Image pluginIcon(const String& name) {
     if (n == "IMPLOZION") return ImageCache::getFromMemory(implozion, (int) implozionSize);
     if (n == "PRYZM") return ImageCache::getFromMemory(pryzm, (int) pryzmSize);
     if (n == "STARBURZT") return ImageCache::getFromMemory(starburzt, (int) starburztSize);
+    if (n == "GYZE" || n == "GYZE FX") return ImageCache::getFromMemory(gyze, (int) gyzeSize);
     return ImageCache::getFromMemory(cuMonogram, (int) cuMonogramSize);
 }
 
 void paintBrand(Graphics& g, const String& name, const String& subtitle, float y, int sideW) {
     const auto ir = Rectangle<float>(22, y - 1, 44, 44);
     const auto n = name.toUpperCase();
-    const bool hasTileIcon = n == "UMBRA" || n == "TRANZIT" || n == "ECLIPZE" || n == "QUAZAR" || n == "FUZION" || n == "IMPLOZION" || n == "PRYZM" || n == "STARBURZT";
+    const bool hasTileIcon = n == "UMBRA" || n == "TRANZIT" || n == "ECLIPZE" || n == "QUAZAR" || n == "FUZION" || n == "IMPLOZION" || n == "PRYZM" || n == "STARBURZT" || n == "GYZE" || n == "GYZE FX";
     const auto icon = pluginIcon(name);
     if (icon.isValid()) {
         if (hasTileIcon) {
