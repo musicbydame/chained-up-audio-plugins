@@ -175,6 +175,27 @@ if(UMBRA_BUILD_TESTS)
   add_test(NAME starburzt_tests COMMAND starburzt_tests)
 endif()
 
+# ---------------------------------------------------------------- GYZE core + tests + CLI (no JUCE)
+add_library(gyze_core STATIC
+  gyze/core/BassTheory.cpp
+  gyze/core/Generator.cpp
+  gyze/core/BassSynth.cpp
+  gyze/core/MidiStream.cpp)
+target_include_directories(gyze_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/gyze/core)
+set_target_properties(gyze_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(gyze_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(UMBRA_BUILD_TESTS)
+  add_executable(gyze_tests tests/main.cpp gyze/tests/test_gyze.cpp)
+  target_include_directories(gyze_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(gyze_tests PRIVATE gyze_core)
+  add_test(NAME gyze_tests COMMAND gyze_tests)
+
+  add_executable(gyze-cli gyze/tools/gyze-cli.cpp)
+  target_link_libraries(gyze-cli PRIVATE gyze_core)
+endif()
+
 # ---------------------------------------------------------------- plug-in
 if(UMBRA_BUILD_PLUGIN)
   include(FetchContent)
@@ -536,5 +557,124 @@ if(UMBRA_BUILD_PLUGIN)
     starburzt_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
+
+  # ---------------------------------------------------------------- GYZE Main Instrument (VST3 + AU aumu + Standalone)
+  set(GYZE_MAIN_FORMATS ${UMBRA_FORMATS} Standalone)
+  set(GYZE_UI_SOURCES
+    gyze/plugin/GyzeFavorites.cpp
+    gyze/plugin/GyzeProcessor.cpp
+    gyze/plugin/GyzeEditor.cpp
+    shared/ChainedUpTheme.cpp
+    shared/ChainedUpPresets.cpp)
+  set(GYZE_COMMON_DEFS
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
+
+  juce_add_plugin(Gyze
+    PRODUCT_NAME "GYZE"
+    COMPANY_NAME "Chained Up Audio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/gyze.png"
+    BUNDLE_ID "com.chainedupaudio.gyze"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Gyze
+    FORMATS ${GYZE_MAIN_FORMATS}
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT TRUE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    VST3_CATEGORIES Instrument Synth
+    AU_MAIN_TYPE kAudioUnitType_MusicDevice
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  target_sources(Gyze PRIVATE ${GYZE_UI_SOURCES})
+  target_include_directories(Gyze PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gyze/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(Gyze PUBLIC ${GYZE_COMMON_DEFS} GYZE_IS_FX=0 GYZE_IS_AU_MIDIFX=0)
+  target_link_libraries(Gyze
+    PRIVATE
+      gyze_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  # ---------------------------------------------------------------- GYZE FX VST3 (Ableton Live / FL / Bitwig / Cubase / Reaper)
+  # Ableton Live requires VST3 MIDI generators to declare IS_SYNTH TRUE, IS_MIDI_EFFECT FALSE,
+  # and expose a dummy silent stereo output bus so it loads on a MIDI track and appears in Track MIDI From.
+  juce_add_plugin(GyzeFxVst3
+    PRODUCT_NAME "GYZE FX"
+    COMPANY_NAME "Chained Up Audio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/gyze.png"
+    BUNDLE_ID "com.chainedupaudio.gyze.fx.vst3"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Gyzx
+    FORMATS VST3
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT TRUE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Instrument Tools
+    COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+  target_sources(GyzeFxVst3 PRIVATE ${GYZE_UI_SOURCES})
+  target_include_directories(GyzeFxVst3 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gyze/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(GyzeFxVst3 PUBLIC ${GYZE_COMMON_DEFS} GYZE_IS_FX=1 GYZE_IS_AU_MIDIFX=0)
+  target_link_libraries(GyzeFxVst3
+    PRIVATE
+      gyze_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  # ---------------------------------------------------------------- GYZE FX AU (Logic Pro / MainStage MIDI FX aumi)
+  if(APPLE)
+    juce_add_plugin(GyzeFxAu
+      PRODUCT_NAME "GYZE FX"
+      COMPANY_NAME "Chained Up Audio"
+      ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/gyze.png"
+      BUNDLE_ID "com.chainedupaudio.gyze.fx.au"
+      PLUGIN_MANUFACTURER_CODE Chup
+      PLUGIN_CODE Gyzm
+      FORMATS AU
+      IS_SYNTH FALSE
+      NEEDS_MIDI_INPUT TRUE
+      NEEDS_MIDI_OUTPUT TRUE
+      IS_MIDI_EFFECT TRUE
+      EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+      AU_MAIN_TYPE kAudioUnitType_MIDIProcessor
+      COPY_PLUGIN_AFTER_BUILD ${UMBRA_INSTALL_PLUGIN})
+    target_sources(GyzeFxAu PRIVATE ${GYZE_UI_SOURCES})
+    target_include_directories(GyzeFxAu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gyze/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+    target_compile_definitions(GyzeFxAu PUBLIC ${GYZE_COMMON_DEFS} GYZE_IS_FX=1 GYZE_IS_AU_MIDIFX=1)
+    target_link_libraries(GyzeFxAu
+      PRIVATE
+        gyze_core
+        juce::juce_audio_utils
+      PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+  endif()
+
+  # ---------------------------------------------------------------- GYZE Snapshot / Audit Tool
+  juce_add_console_app(GyzeSnapshot PRODUCT_NAME "gyze-snapshot")
+  target_sources(GyzeSnapshot PRIVATE gyze/tools/gyze-snapshot.cpp ${GYZE_UI_SOURCES})
+  target_include_directories(GyzeSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/gyze/plugin ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+  target_compile_definitions(GyzeSnapshot PRIVATE
+    ${GYZE_COMMON_DEFS}
+    JucePlugin_Name="GYZE"
+    GYZE_IS_FX=0
+    GYZE_IS_AU_MIDIFX=0
+    GYZE_SNAPSHOT_BUILD=1
+    JUCE_MODAL_LOOPS_PERMITTED=1)
+  target_link_libraries(GyzeSnapshot PRIVATE
+    gyze_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
 endif()
+
 
