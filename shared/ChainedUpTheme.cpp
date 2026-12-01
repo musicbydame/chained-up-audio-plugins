@@ -273,18 +273,46 @@ void paintChassis(Graphics& g, Rectangle<int> bounds, int sideW) {
     rivet(r.getRight() - 10, r.getBottom() - 10);
 }
 
+static Image finishIcon(const unsigned char* data, int size) {
+    auto source = ImageCache::getFromMemory(data, size);
+    if (current == Finish::Chrome || !source.isValid()) return source;
+
+    // Each embedded PNG has a distinct address. Reserve one cache key per alternate finish.
+    const auto key = reinterpret_cast<intptr_t>(data + static_cast<int>(current));
+    auto tinted = ImageCache::getFromHashCode(key);
+    if (tinted.isValid()) return tinted;
+
+    tinted = source.createCopy();
+    const auto& spec = kSpecs[static_cast<int>(current)];
+    ColourGradient palette(Colour(spec.voidC), 0, 0, Colour(spec.knobHi), 1, 0, false);
+    palette.addColour(0.15, Colour(spec.edge));
+    palette.addColour(0.35, Colour(spec.acc2));
+    palette.addColour(0.60, Colour(spec.acc));
+    palette.addColour(0.85, Colour(current == Finish::Sunset ? spec.alt : spec.bone));
+    Image::BitmapData pixels(tinted, Image::BitmapData::readWrite);
+    for (int y = 0; y < pixels.height; ++y) {
+        for (int x = 0; x < pixels.width; ++x) {
+            const auto original = pixels.getPixelColour(x, y);
+            pixels.setPixelColour(x, y, palette.getColourAtPosition(original.getPerceivedBrightness())
+                                            .withAlpha(original.getAlpha()));
+        }
+    }
+    ImageCache::addImageToCache(tinted, key);
+    return tinted;
+}
+
 Image pluginIcon(const String& name) {
     using namespace cua::brand;
     const auto n = name.toUpperCase();
-    if (n == "UMBRA") return ImageCache::getFromMemory(umbra, (int) umbraSize);
-    if (n == "TRANZIT") return ImageCache::getFromMemory(tranzit, (int) tranzitSize);
-    if (n == "ECLIPZE") return ImageCache::getFromMemory(eclipze, (int) eclipzeSize);
-    if (n == "QUAZAR") return ImageCache::getFromMemory(quazar, (int) quazarSize);
-    if (n == "FUZION") return ImageCache::getFromMemory(fuzion, (int) fuzionSize);
-    if (n == "IMPLOZION") return ImageCache::getFromMemory(implozion, (int) implozionSize);
-    if (n == "PRYZM") return ImageCache::getFromMemory(pryzm, (int) pryzmSize);
-    if (n == "STARBURZT") return ImageCache::getFromMemory(starburzt, (int) starburztSize);
-    if (n == "SEIZMIC" || n == "SEIZMIC FX") return ImageCache::getFromMemory(seizmic, (int) seizmicSize);
+    if (n == "UMBRA") return finishIcon(umbra, (int) umbraSize);
+    if (n == "TRANZIT") return finishIcon(tranzit, (int) tranzitSize);
+    if (n == "ECLIPZE") return finishIcon(eclipze, (int) eclipzeSize);
+    if (n == "QUAZAR") return finishIcon(quazar, (int) quazarSize);
+    if (n == "FUZION") return finishIcon(fuzion, (int) fuzionSize);
+    if (n == "IMPLOZION") return finishIcon(implozion, (int) implozionSize);
+    if (n == "PRYZM") return finishIcon(pryzm, (int) pryzmSize);
+    if (n == "STARBURZT") return finishIcon(starburzt, (int) starburztSize);
+    if (n == "SEIZMIC" || n == "SEIZMIC FX") return finishIcon(seizmic, (int) seizmicSize);
     return ImageCache::getFromMemory(cuMonogram, (int) cuMonogramSize);
 }
 
