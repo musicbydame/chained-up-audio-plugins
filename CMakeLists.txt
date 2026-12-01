@@ -558,8 +558,7 @@ if(UMBRA_BUILD_PLUGIN)
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 
-  # ---------------------------------------------------------------- GYZE Main Instrument (VST3 + AU aumu + Standalone)
-  set(GYZE_MAIN_FORMATS ${UMBRA_FORMATS} Standalone)
+  # ---------------------------------------------------------------- GYZE Main Instrument (VST3 + AU aumu)
   set(GYZE_UI_SOURCES
     gyze/plugin/GyzeFavorites.cpp
     gyze/plugin/GyzeProcessor.cpp
@@ -579,7 +578,7 @@ if(UMBRA_BUILD_PLUGIN)
     BUNDLE_ID "com.chainedupaudio.gyze"
     PLUGIN_MANUFACTURER_CODE Chup
     PLUGIN_CODE Gyze
-    FORMATS ${GYZE_MAIN_FORMATS}
+    FORMATS ${UMBRA_FORMATS}
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT TRUE
