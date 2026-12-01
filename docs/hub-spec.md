@@ -63,7 +63,7 @@ Support the suite's 3 hardware finishes as CSS custom properties (`[data-finish=
 
 ## 3. Existing Codebase Inventory & macOS Paths
 
-**Repository:** `/Users/emad/Projects/chained-up-audio-plugins`
+**Repository:** this repository (`chained-up-audio-plugins`)
 **Build system:** CMake 3.22+, C++17, JUCE 8.0.15 (`FetchContent`), macOS deployment target 11.0.
 **Manufacturer metadata:** `COMPANY_NAME = "Chained Up Audio"`, `PLUGIN_MANUFACTURER_CODE = Chup`.
 
@@ -92,7 +92,7 @@ Support the suite's 3 hardware finishes as CSS custom properties (`[data-finish=
 - **License file (new):** `~/Library/Application Support/Chained Up Audio/license.cualic`
 
 ### Confirmed Local Machine Toolchain
-- `rustc` / `cargo`: installed (`/Users/emad/.cargo/bin/`)
+- `rustc` / `cargo`: installed (`~/.cargo/bin/`)
 - `node` / `npm`: installed (`/opt/homebrew/bin/`)
 - `cmake`: installed (`/opt/homebrew/bin/cmake`)
 - `auval`: installed (`/usr/bin/auval`)
