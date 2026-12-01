@@ -1,4 +1,5 @@
 #pragma once
+#include "ChainedUpLicense.h"
 
 #include "ChainedUpFrameRate.h"
 #include "ChainedUpPresets.h"
@@ -120,5 +121,6 @@ public:
 private:
     StarburztProcessor& proc;
     StarburztPanel panel;
+    cua::LicenseOverlay licenseOverlay { "starburzt", "STARBURZT" };
     bool constructed = false;
 };

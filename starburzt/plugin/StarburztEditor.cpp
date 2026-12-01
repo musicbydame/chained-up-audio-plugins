@@ -448,6 +448,8 @@ Rectangle<int> defaultEditorSize() {
 
 StarburztEditor::StarburztEditor(StarburztProcessor& p) : AudioProcessorEditor(&p), proc(p), panel(p) {
     addAndMakeVisible(panel);
+    addChildComponent(licenseOverlay);
+    licenseOverlay.refresh(true);
     auto size = defaultEditorSize();
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
     if (savedW >= kMinW && savedH > 0) size = { savedW, cua::heightFor(savedW, StarburztPanel::kWidth, StarburztPanel::kHeight) };
@@ -461,6 +463,7 @@ void StarburztEditor::resized() {
     panel.setTransform({});
     panel.setBounds(0, 0, roundToInt((float) getWidth() / scale), roundToInt((float) getHeight() / scale));
     panel.setTransform(AffineTransform::scale(scale));
+    licenseOverlay.setBounds(getLocalBounds());
     if (constructed) {
         proc.apvts.state.setProperty(kUiWidth, getWidth(), nullptr);
         proc.apvts.state.setProperty(kUiHeight, getHeight(), nullptr);

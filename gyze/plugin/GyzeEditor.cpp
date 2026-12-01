@@ -1209,6 +1209,8 @@ void GyzePanel::filesDropped(const juce::StringArray& files, int, int) {
 GyzeEditor::GyzeEditor(GyzeAudioProcessor& processor)
     : AudioProcessorEditor(&processor), proc(processor), panel(processor) {
     addAndMakeVisible(panel);
+    addChildComponent(licenseOverlay);
+    licenseOverlay.refresh(true);
     panel.setBounds(0, 0, GyzePanel::kWidth, GyzePanel::kHeight);
     cua::lockAspect(*this, GyzePanel::kWidth, GyzePanel::kHeight, 760);
     setSize(GyzePanel::kWidth, GyzePanel::kHeight);
@@ -1219,4 +1221,5 @@ void GyzeEditor::resized() {
     if (!constructed) return;
     const float scale = (float) getWidth() / (float) GyzePanel::kWidth;
     panel.setTransform(juce::AffineTransform::scale(scale));
+    licenseOverlay.setBounds(getLocalBounds());
 }

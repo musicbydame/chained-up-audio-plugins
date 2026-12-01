@@ -1,4 +1,5 @@
 #pragma once
+#include "ChainedUpLicense.h"
 
 #include "ChainedUpFrameRate.h"
 #include "ChainedUpTheme.h"
@@ -203,5 +204,6 @@ public:
 private:
     TranzitAudioProcessor& proc;
     TranzitPanel panel;
+    cua::LicenseOverlay licenseOverlay { "tranzit", "TRANZIT" };
     bool constructed = false;
 };

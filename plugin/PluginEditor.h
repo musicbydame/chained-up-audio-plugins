@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChainedUpFrameRate.h"
+#include "ChainedUpLicense.h"
 #include "ChainedUpPresets.h"
 #include "LookAndFeel.h"
 #include "PluginProcessor.h"
@@ -114,5 +115,6 @@ public:
 private:
     UmbraAudioProcessor& proc;
     UmbraPanel panel;
+    cua::LicenseOverlay licenseOverlay { "umbra", "UMBRA" };
     bool constructed = false;
 };

@@ -1,4 +1,5 @@
 #pragma once
+#include "ChainedUpLicense.h"
 
 #include "ChainedUpFrameRate.h"
 #include "ChainedUpPresets.h"
@@ -161,5 +162,6 @@ public:
 private:
     ImplozionAudioProcessor& proc;
     ImplozionPanel panel;
+    cua::LicenseOverlay licenseOverlay { "implozion", "IMPLOZION" };
     bool constructed = false;
 };

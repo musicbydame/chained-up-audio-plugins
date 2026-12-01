@@ -2,3 +2,9 @@ build/
 .tools/
 .DS_Store
 *.user
+hub/node_modules/
+hub/dist/
+hub/src-tauri/target/
+*.cualic
+dev.key
+

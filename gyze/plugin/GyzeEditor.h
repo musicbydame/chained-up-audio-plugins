@@ -1,4 +1,5 @@
 #pragma once
+#include "ChainedUpLicense.h"
 // GYZE / GYZE FX Editor (1120x680 locked aspect ratio) in the Chained Up Audio 2027 hardware theme.
 // Supports Chrome / Frost / Lime live finish switching, interactive 16th-grid note editing,
 // drag-out MIDI export with self-drop protection, drag-in FROM MIDI import, favorites, and roll history.
@@ -267,5 +268,6 @@ public:
 private:
     GyzeAudioProcessor& proc;
     GyzePanel panel;
+    cua::LicenseOverlay licenseOverlay { "gyze", "GYZE" };
     bool constructed = false;
 };
