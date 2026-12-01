@@ -5,6 +5,10 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <atomic>
 
+#if CHAINEDUP_ENABLE_LICENSING
+#include <monocypher-ed25519.h>
+#endif
+
 #ifndef CHAINEDUP_ENABLE_LICENSING
 #define CHAINEDUP_ENABLE_LICENSING 0
 #endif
@@ -42,6 +46,27 @@ inline juce::File licenseFile() {
 #endif
 }
 
+#if CHAINEDUP_ENABLE_LICENSING
+/// True if sigBase64 (standard Base64, 64 bytes) is the Hub's Ed25519 signature of the
+/// email-lifetime message for this email. Must match license.rs email_lifetime_message().
+inline bool verifyEmailLifetime(const juce::String& email, const juce::String& sigBase64) {
+    juce::MemoryOutputStream sig;
+    if (!juce::Base64::convertFromBase64(sig, sigBase64.trim()) || sig.getDataSize() != 64)
+        return false;
+    juce::MemoryBlock key;
+    key.loadFromHexString(kEmbeddedPublicKeyHex);
+    if (key.getSize() != 32)
+        return false;
+    // the Hub lowercases ASCII only (Rust to_ascii_lowercase), so do exactly the same
+    std::string norm = email.trim().toStdString();
+    for (auto& c : norm)
+        if (c >= 'A' && c <= 'Z') c = (char) (c - 'A' + 'a');
+    const std::string msg = "cua-v2|lifetime|" + norm + "|all";
+    return crypto_ed25519_check(static_cast<const uint8_t*>(sig.getData()), static_cast<const uint8_t*>(key.getData()),
+                                reinterpret_cast<const uint8_t*>(msg.data()), msg.size()) == 0;
+}
+#endif
+
 /// Offline-only license check for a Chained Up Audio product ID (e.g. "umbra", "seizmic").
 /// Call on processor/editor construction or UI timer only — NEVER on the audio thread.
 inline LicenseCheckResult checkLicenseOffline(const juce::String& productId) {
@@ -63,53 +88,19 @@ inline LicenseCheckResult checkLicenseOffline(const juce::String& productId) {
     if (sig.length() < 64)
         return { LicenseStatus::Locked, "Missing license signature.", 0 };
 
-    // Schema v2: email-bound lifetime grant (issued via Chained Up Audio Hub)
+    // Schema v2: email-bound lifetime grant, signed by the Hub's private key (friend and owner codes)
     if (schema == 2 && root->getProperty("grant_type").toString() == "email_lifetime") {
         const auto email = root->getProperty("owner_email").toString().trim();
-        const auto code = root->getProperty("grant_code").toString().trim();
-        if (email.containsChar('@') && code.startsWithIgnoreCase("CUA2-") && code.length() >= 80)
+        if (email.containsChar('@') && verifyEmailLifetime(email, sig))
             return { LicenseStatus::Owned, "Lifetime (" + email + ")", 0 };
-        return { LicenseStatus::Locked, "Invalid email lifetime grant.", 0 };
+        return { LicenseStatus::Locked, "License signature is not valid. Activate in Chained Up Audio Hub.", 0 };
     }
 
-    // Schema v1: per-plugin entitlements
-    if (schema != 1)
-        return { LicenseStatus::Locked, "Unsupported license version.", 0 };
-
-    auto* payload = root->getProperty("payload").getDynamicObject();
-    if (payload == nullptr)
-        return { LicenseStatus::Locked, "Malformed license payload.", 0 };
-
-    const auto* entitlements = payload->getProperty("entitlements").getArray();
-    if (entitlements == nullptr)
-        return { LicenseStatus::Locked, "No entitlements found.", 0 };
-
-    const auto target = productId.toLowerCase();
-    for (const auto& item : *entitlements) {
-        auto* rec = item.getDynamicObject();
-        if (rec == nullptr) continue;
-        if (rec->getProperty("product_id").toString().toLowerCase() != target) continue;
-
-        const auto tier = rec->getProperty("tier").toString().toLowerCase();
-        if (tier == "owned")
-            return { LicenseStatus::Owned, "Licensed", 0 };
-
-        if (tier == "trial") {
-            const auto expStr = rec->getProperty("expires_at").toString();
-            if (expStr.isNotEmpty()) {
-                const auto exp = juce::Time::fromISO8601(expStr);
-                const auto now = juce::Time::getCurrentTime();
-                if (exp.toMilliseconds() <= now.toMilliseconds())
-                    return { LicenseStatus::Expired, "Trial expired. Activate in Chained Up Audio Hub.", 0 };
-                const auto remMs = exp.toMilliseconds() - now.toMilliseconds();
-                const int days = (int) ((remMs + 86399999LL) / 86400000LL);
-                return { LicenseStatus::Trial, "Trial (" + juce::String(days) + "d)", days };
-            }
-            return { LicenseStatus::Trial, "Trial", 14 };
-        }
-    }
-
-    return { LicenseStatus::Locked, productId.toUpperCase() + " is not licensed.", 0 };
+    // shortcut: schema v1 (per-plug-in trials, machine-bound) signs serde's compact JSON, which
+    // can't be rebuilt byte-for-byte from the pretty-printed file, so plug-ins don't accept it.
+    // Only this Mac can mint v1; to support it, sign a canonical string like v2 instead.
+    juce::ignoreUnused(productId);
+    return { LicenseStatus::Locked, "Activate with a lifetime code in Chained Up Audio Hub.", 0 };
 #endif
 }
 

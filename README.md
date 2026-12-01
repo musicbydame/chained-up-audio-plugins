@@ -5,6 +5,8 @@
 
 # Chained Up Audio Plugins
 
+> **Status: in development, pre-release testing.** Builds are shared privately with friends as an unsigned, not-yet-notarized macOS pre-release (`tools/package-prerelease.sh`). Expect changes; there is no public release yet.
+
 Nine plug-ins by Chained Up Audio, made for bass-heavy electronic music: seven for mixing and two for writing.
 VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three hardware finishes (Chrome, Frost and Lime: pick one with the swatches at the top of any plug-in's sidebar and every plug-in follows), a preset browser, and the same resizing: drag to any size and the whole window scales, keeping its proportions.
 

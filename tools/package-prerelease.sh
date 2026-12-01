@@ -123,26 +123,53 @@ for b in "${VST3_BUNDLES[@]}" "${AU_BUNDLES[@]}"; do
 done
 
 cat > "$STAGE_DIR/README-TESTERS.txt" << EOF
-Chained Up Audio Hub — v${VERSION} (Unsigned Pre-Release for macOS)
-===================================================================
+Chained Up Audio Hub v${VERSION} for macOS: PRE-RELEASE TEST BUILD
+====================================================================
 
-All 10 Chained Up Audio plug-ins (VST3 + AU, Universal Apple Silicon + Intel)
-are built into Chained Up Audio Hub.app — there are no separate plug-in downloads.
+PLEASE READ FIRST
+-----------------
+This is an early test build, shared privately with friends. It is still in
+development, so expect rough edges, and please tell Dame about anything that
+breaks or feels off.
 
-HOW TO INSTALL & ACTIVATE
--------------------------
+The app is not signed or notarized by Apple yet. macOS will warn that it
+"cannot verify the developer". That is expected for a test build: step 2
+below lets it open. Only install it if you got this zip from Dame directly.
+
+WHAT'S INSIDE
+-------------
+Chained Up Audio Hub, with all 10 plug-ins built in (VST3 + AU, Apple
+Silicon and Intel). Nothing is installed until you choose it in the Hub.
+Works in Ableton Live, FL Studio (VST3) and Logic Pro (AU).
+The Hub app itself needs an Apple Silicon Mac (M1 or later).
+
+INSTALL
+-------
 1. Drag "Chained Up Audio Hub.app" into your Applications folder.
-2. Because this pre-release is unsigned and not notarized yet, clear macOS's
-   quarantine flag once in Terminal:
+2. Open Terminal and run this once, so macOS lets the unsigned app open:
 
      xattr -dr com.apple.quarantine "/Applications/Chained Up Audio Hub.app"
 
-3. Open "Chained Up Audio Hub.app".
-4. Activate the plug-ins you own (enter your email + friend/license code, or
-   start a 14-day trial), then click Install on any activated plug-in to
-   install its VST3 and/or AU bundle.
-5. Rescan plug-ins in Ableton Live (Settings -> Plug-Ins -> Rescan) or
-   restart Logic Pro.
+3. Open Chained Up Audio Hub.
+
+GET YOUR FREE LIFETIME CODE
+---------------------------
+4. Click Download on any plug-in. The activation window opens.
+5. On the "Request Code" tab, type your email and click
+   "Request Lifetime Code". Your mail app opens with the request ready:
+   just send it.
+   No mail app (you use Gmail in a browser)? Click "Copy Request" and
+   email it yourself to musicbydame.us@gmail.com.
+6. Dame replies with a code that starts with CUA2-. It only works with the
+   email you typed, so use that same email to activate.
+
+ACTIVATE AND INSTALL
+--------------------
+7. Click Download on a plug-in again, open the "Activate" tab, and enter
+   your email and the code. The plug-in installs straight away; click
+   Download on any others you want.
+8. Rescan plug-ins: Ableton (Settings > Plug-Ins > Rescan), FL Studio
+   (Options > Manage plugins > Find installed plugins), or restart Logic.
 EOF
 
 echo "==> Creating archive $ZIP_PATH..."

@@ -275,6 +275,31 @@ if(CHAINEDUP_BUILD_PLUGINS)
     GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(juce)
 
+  # Ed25519 signature checks for licence files (shared/ChainedUpLicense.h). Monocypher is
+  # dual-licensed CC0 / BSD-2; pinned by hash so a changed download fails the build.
+  if(CHAINEDUP_ENABLE_LICENSING)
+    FetchContent_Declare(monocypher
+      URL https://monocypher.org/download/monocypher-4.0.2.tar.gz
+      URL_HASH SHA256=38d07179738c0c90677dba3ceb7a7b8496bcfea758ba1a53e803fed30ae0879c)
+    FetchContent_MakeAvailable(monocypher)
+    add_library(cua_monocypher STATIC
+      ${monocypher_SOURCE_DIR}/src/monocypher.c
+      ${monocypher_SOURCE_DIR}/src/optional/monocypher-ed25519.c)
+    target_include_directories(cua_monocypher PUBLIC
+      ${monocypher_SOURCE_DIR}/src ${monocypher_SOURCE_DIR}/src/optional)
+    set_target_properties(cua_monocypher PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    link_libraries(cua_monocypher) # every plug-in and tool declared below includes the licence check
+  endif()
+
+  if(CHAINEDUP_ENABLE_LICENSING)
+    # Prints what a plug-in decides about this Mac's licence and self-tests the signature check.
+    juce_add_console_app(LicenceCheck PRODUCT_NAME "licence-check")
+    target_sources(LicenceCheck PRIVATE tools/licence-check.cpp)
+    target_include_directories(LicenceCheck PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+    target_compile_definitions(LicenceCheck PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(LicenceCheck PRIVATE juce::juce_gui_basics juce::juce_recommended_config_flags)
+  endif()
+
   set(CHAINEDUP_FORMATS VST3)
   if(APPLE)
     list(APPEND CHAINEDUP_FORMATS AU)
