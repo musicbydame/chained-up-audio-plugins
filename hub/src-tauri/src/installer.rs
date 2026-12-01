@@ -125,8 +125,8 @@ pub fn install_plugin(
         return Err("Select at least one format (VST3 or AU) to install.".to_string());
     }
 
-    // If installing from LocalBuild and any requested format isn't built yet, build it automatically.
-    if matches!(source, InstallSource::LocalBuild) {
+    // In local dev (repo present), auto-build any missing format from source.
+    if matches!(source, InstallSource::LocalBuild) && paths::detect_repo_root().is_some() {
         let missing_any = formats
             .iter()
             .any(|&fmt| scanner::find_local_build_bundle(catalog, plugin, fmt).is_none());
@@ -134,7 +134,7 @@ pub fn install_plugin(
             let report = diagnostics::build_plugin_local(catalog, Some(&plugin.id))?;
             if !report.succeeded {
                 return Err(format!(
-                    "Auto-build failed for {} (exit {}). Check Diagnostics for details.",
+                    "Auto-build failed for {} (exit {}).",
                     plugin.product_name, report.exit_code
                 ));
             }
@@ -149,9 +149,9 @@ pub fn install_plugin(
             InstallSource::LocalBuild => scanner::find_local_build_bundle(catalog, plugin, fmt)
                 .ok_or_else(|| {
                     format!(
-                        "No local {} build found for {} in build/release. Build it in Diagnostics or choose a bundle folder.",
-                        fmt.label(),
-                        plugin.product_name
+                        "{} ({}) bundle is not available in Chained Up Audio Hub.",
+                        plugin.product_name,
+                        fmt.label()
                     )
                 })?,
             InstallSource::CustomPath { path } => {
