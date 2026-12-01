@@ -1,6 +1,6 @@
 #pragma once
 // Compile-time target capability descriptors for the 3 GYZE plugin builds:
-//  1. Gyze       (Main Instrument: VST3, AU aumu, Standalone) — GYZE_IS_FX=0, GYZE_IS_AU_MIDIFX=0
+//  1. Gyze       (Main Instrument: VST3, AU aumu) — GYZE_IS_FX=0, GYZE_IS_AU_MIDIFX=0
 //  2. GyzeFxVst3 (Ableton/DAW Live MIDI FX: VST3 synth+dummy stereo out) — GYZE_IS_FX=1, GYZE_IS_AU_MIDIFX=0
 //  3. GyzeFxAu   (Logic Pro Live MIDI FX: AU aumi, zero audio buses)     — GYZE_IS_FX=1, GYZE_IS_AU_MIDIFX=1
 
