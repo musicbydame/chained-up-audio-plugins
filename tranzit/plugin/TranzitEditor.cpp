@@ -1374,6 +1374,8 @@ constexpr int kMinW = 800; // the height follows the design proportions
 // plug-in state and restored next time.
 TranzitEditor::TranzitEditor(TranzitAudioProcessor& p) : AudioProcessorEditor(p), proc(p), panel(p) {
     addAndMakeVisible(panel);
+    addChildComponent(licenseOverlay);
+    licenseOverlay.refresh(true);
     // Read the saved size before setResizeLimits: that call resizes the empty editor, which would overwrite it.
     int w = TranzitPanel::kWidth, h = TranzitPanel::kHeight;
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
@@ -1388,6 +1390,7 @@ void TranzitEditor::resized() {
     panel.setTransform({});
     panel.setBounds(0, 0, roundToInt((float) getWidth() / scale), roundToInt((float) getHeight() / scale));
     panel.setTransform(AffineTransform::scale(scale));
+    licenseOverlay.setBounds(getLocalBounds());
     if (constructed) {
         proc.apvts.state.setProperty(kUiWidth, getWidth(), nullptr);
         proc.apvts.state.setProperty(kUiHeight, getHeight(), nullptr);

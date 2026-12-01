@@ -464,6 +464,8 @@ Rectangle<int> defaultEditorSize() {
 
 UmbraAudioProcessorEditor::UmbraAudioProcessorEditor(UmbraAudioProcessor& p) : AudioProcessorEditor(&p), proc(p), panel(p) {
     addAndMakeVisible(panel);
+    addChildComponent(licenseOverlay);
+    licenseOverlay.refresh(true);
     // reopen at the size the user left it (saved with the plug-in state), else size for the screen.
     // Read it before setResizeLimits: that call resizes the empty editor, which would overwrite it.
     auto size = defaultEditorSize();
@@ -480,6 +482,7 @@ void UmbraAudioProcessorEditor::resized() {
     panel.setTransform({});
     panel.setBounds(0, 0, roundToInt((float) getWidth() / scale), roundToInt((float) getHeight() / scale));
     panel.setTransform(AffineTransform::scale(scale));
+    licenseOverlay.setBounds(getLocalBounds());
     if (constructed) {
         proc.apvts.state.setProperty(kUiWidth, getWidth(), nullptr);
         proc.apvts.state.setProperty(kUiHeight, getHeight(), nullptr);

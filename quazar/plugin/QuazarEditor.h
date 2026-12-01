@@ -1,4 +1,5 @@
 #pragma once
+#include "ChainedUpLicense.h"
 
 #include "ChainedUpFrameRate.h"
 #include "ChainedUpTheme.h"
@@ -163,5 +164,6 @@ public:
 private:
     QuazarAudioProcessor& proc;
     QuazarPanel panel;
+    cua::LicenseOverlay licenseOverlay { "quazar", "QUAZAR" };
     bool constructed = false;
 };

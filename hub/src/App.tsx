@@ -1,0 +1,302 @@
+import { useCallback, useEffect, useState } from "react";
+import { KeyRound, RefreshCw } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
+import type {
+  FinderTarget,
+  Finish,
+  NavScreen,
+  PluginFormat,
+  SuiteState,
+} from "./lib/types";
+import {
+  activateLicenseKey,
+  deactivateMachine,
+  getSuiteState,
+  installPlugin,
+  isTauriRuntime,
+  refreshAuCache,
+  requestFriendLicense,
+  revealInFinder,
+  setFinish,
+  startTrial,
+  uninstallPlugin,
+} from "./lib/tauri";
+import { Sidebar } from "./components/Sidebar";
+import { LicenseModal } from "./components/LicenseModal";
+import { PluginsView } from "./views/PluginsView";
+import { LicensesView } from "./views/LicensesView";
+import { SuiteView } from "./views/SuiteView";
+
+export function App() {
+  const [screen, setScreen] = useState<NavScreen>("plugins");
+  const [suite, setSuite] = useState<SuiteState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [licenseModalOpen, setLicenseModalOpen] = useState(false);
+  const [licenseModalPlugin, setLicenseModalPlugin] = useState<string | null>(null);
+
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  const loadState = useCallback(async () => {
+    try {
+      const state = await getSuiteState();
+      setSuite(state);
+      document.documentElement.setAttribute("data-finish", state.activeFinish);
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadState();
+  }, [loadState]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | undefined;
+    listen<string>("deep-link-activate", (event) => {
+      setLicenseModalPlugin(event.payload || null);
+      setLicenseModalOpen(true);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.metaKey) return;
+      if (e.key === "1") {
+        e.preventDefault();
+        setScreen("plugins");
+      } else if (e.key === "2") {
+        e.preventDefault();
+        setScreen("licenses");
+      } else if (e.key === "3") {
+        e.preventDefault();
+        setScreen("suite");
+      } else if (e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        loadState().then(() => notify("Rescanned"));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [loadState, notify]);
+
+  const handleFinishChange = async (finish: Finish) => {
+    document.documentElement.setAttribute("data-finish", finish);
+    setSuite((prev) => (prev ? { ...prev, activeFinish: finish } : prev));
+    try {
+      await setFinish(finish);
+      notify(`Finish: ${finish.toUpperCase()}`);
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  const handleInstall = async (pluginId: string, formats: PluginFormat[]) => {
+    setBusy(true);
+    notify(`Installing ${pluginId.toUpperCase()}…`);
+    try {
+      const res = await installPlugin(pluginId, formats, { kind: "localBuild" });
+      await loadState();
+      notify(res.message);
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUninstall = async (pluginId: string, formats: PluginFormat[]) => {
+    setBusy(true);
+    try {
+      await uninstallPlugin(pluginId, formats);
+      await loadState();
+      notify(`Uninstalled ${pluginId.toUpperCase()}`);
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartTrial = async (licenseProductId: string) => {
+    setBusy(true);
+    try {
+      await startTrial(licenseProductId);
+      await loadState();
+      notify(`14-day trial started`);
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleActivateKey = async (email: string, key: string) => {
+    setBusy(true);
+    try {
+      await activateLicenseKey(email, key);
+      await loadState();
+      notify("Lifetime license activated");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRequestCode = async (email: string) => {
+    setBusy(true);
+    try {
+      const msg = await requestFriendLicense(email);
+      notify(msg);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeactivate = async () => {
+    setBusy(true);
+    try {
+      await deactivateMachine();
+      await loadState();
+      notify("Deactivated");
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRefreshAuCache = async () => {
+    setBusy(true);
+    try {
+      await refreshAuCache();
+      notify("AU cache refreshed");
+    } catch (e) {
+      notify(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReveal = async (target: FinderTarget) => {
+    try {
+      await revealInFinder(target);
+    } catch (e) {
+      notify(String(e));
+    }
+  };
+
+  return (
+    <div className="app-shell">
+      <Sidebar
+        active={screen}
+        onSelect={setScreen}
+        finish={suite?.activeFinish ?? "chrome"}
+        onFinishChange={handleFinishChange}
+      />
+
+      <div className="main-col">
+        <header className="topbar" data-tauri-drag-region>
+          <div className="topbar-left" />
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy}
+              onClick={() => loadState().then(() => notify("Rescanned"))}
+            >
+              <RefreshCw size={13} />
+              Rescan
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                setLicenseModalPlugin(null);
+                setLicenseModalOpen(true);
+              }}
+            >
+              <KeyRound size={13} />
+              Activate Key
+            </button>
+          </div>
+        </header>
+
+        <main className="main-scroll">
+          {loading ? (
+            <div className="card" style={{ color: "var(--dim)" }}>
+              Loading…
+            </div>
+          ) : error || !suite ? (
+            <div className="card" style={{ color: "var(--danger)" }}>
+              {error ?? "Unable to load Hub."}
+            </div>
+          ) : screen === "plugins" ? (
+            <PluginsView
+              suite={suite}
+              busy={busy}
+              onInstall={handleInstall}
+              onUninstall={handleUninstall}
+              onStartTrial={handleStartTrial}
+              onOpenActivate={(pid) => {
+                setLicenseModalPlugin(pid);
+                setLicenseModalOpen(true);
+              }}
+              onRevealPresets={(productName) =>
+                handleReveal({ kind: "pluginPresets", productName })
+              }
+            />
+          ) : screen === "licenses" ? (
+            <LicensesView
+              suite={suite}
+              busy={busy}
+              onActivateKey={handleActivateKey}
+              onRequestCode={handleRequestCode}
+              onDeactivate={handleDeactivate}
+              onNotify={notify}
+            />
+          ) : (
+            <SuiteView
+              suite={suite}
+              busy={busy}
+              onFinishChange={handleFinishChange}
+              onReveal={handleReveal}
+              onRefreshAuCache={handleRefreshAuCache}
+              onNotify={notify}
+            />
+          )}
+        </main>
+      </div>
+
+      <LicenseModal
+        open={licenseModalOpen}
+        initialPluginId={licenseModalPlugin}
+        busy={busy}
+        onClose={() => setLicenseModalOpen(false)}
+        onActivate={handleActivateKey}
+        onRequestCode={handleRequestCode}
+      />
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}

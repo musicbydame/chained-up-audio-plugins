@@ -1,4 +1,5 @@
 #pragma once
+#include "ChainedUpLicense.h"
 
 #include "PryzmProcessor.h"
 #include "ChainedUpFrameRate.h"
@@ -169,5 +170,6 @@ public:
 private:
     PryzmAudioProcessor& proc;
     PryzmPanel panel;
+    cua::LicenseOverlay licenseOverlay { "pryzm", "PRYZM" };
     bool constructed = false;
 };

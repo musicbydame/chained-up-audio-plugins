@@ -13,6 +13,20 @@ endif()
 option(UMBRA_BUILD_PLUGIN  "Build the JUCE plug-in (VST3/AU)" ON)
 option(UMBRA_BUILD_TESTS   "Build the core tests" ON)
 option(UMBRA_INSTALL_PLUGIN "Copy the plug-in to the user plug-in folders after building" ON)
+option(CHAINEDUP_ENABLE_LICENSING "Enable offline license verification in plug-ins (Hub .cualic)" OFF)
+add_compile_definitions(CHAINEDUP_ENABLE_LICENSING=$<BOOL:${CHAINEDUP_ENABLE_LICENSING}>)
+
+# Per-plugin versions (kept in sync with hub/catalog.json)
+set(CHAINEDUP_VERSION_UMBRA     "2.0.0")
+set(CHAINEDUP_VERSION_TRANZIT   "2.0.0")
+set(CHAINEDUP_VERSION_FUZION    "2.0.0")
+set(CHAINEDUP_VERSION_ECLIPZE   "2.0.0")
+set(CHAINEDUP_VERSION_QUAZAR    "2.0.0")
+set(CHAINEDUP_VERSION_IMPLOZION "2.0.0")
+set(CHAINEDUP_VERSION_PRYZM     "2.0.0")
+set(CHAINEDUP_VERSION_STARBURZT "2.0.0")
+set(CHAINEDUP_VERSION_GYZE      "2.0.0")
+set(CHAINEDUP_VERSION_GYZE_FX   "2.0.0")
 
 # ---------------------------------------------------------------- core (no JUCE)
 set(UMBRA_CORE_SOURCES core/Fft.cpp core/Suppressor.cpp core/DynamicEq.cpp)
@@ -211,6 +225,7 @@ if(UMBRA_BUILD_PLUGIN)
   endif()
 
   juce_add_plugin(Umbra
+    VERSION ${CHAINEDUP_VERSION_UMBRA}
     PRODUCT_NAME "UMBRA"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/umbra.png"
@@ -239,7 +254,8 @@ if(UMBRA_BUILD_PLUGIN)
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0)
+    JUCE_DISPLAY_SPLASH_SCREEN=0
+    CHAINEDUP_ENABLE_LICENSING=$<BOOL:${CHAINEDUP_ENABLE_LICENSING}>)
 
   target_link_libraries(Umbra
     PRIVATE
@@ -271,6 +287,7 @@ if(UMBRA_BUILD_PLUGIN)
     juce::juce_recommended_config_flags)
   # ---------------------------------------------------------------- TRANZIT plug-in
   juce_add_plugin(Tranzit
+    VERSION ${CHAINEDUP_VERSION_TRANZIT}
     PRODUCT_NAME "TRANZIT"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/tranzit.png"
@@ -318,6 +335,7 @@ if(UMBRA_BUILD_PLUGIN)
     juce::juce_recommended_config_flags)
   # ---------------------------------------------------------------- FUZION plug-in
   juce_add_plugin(Fuzion
+    VERSION ${CHAINEDUP_VERSION_FUZION}
     PRODUCT_NAME "FUZION"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/fuzion.png"
@@ -358,6 +376,7 @@ if(UMBRA_BUILD_PLUGIN)
     juce::juce_recommended_config_flags)
   # ---------------------------------------------------------------- ECLIPZE plug-in
   juce_add_plugin(Eclipze
+    VERSION ${CHAINEDUP_VERSION_ECLIPZE}
     PRODUCT_NAME "ECLIPZE"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/eclipze.png"
@@ -399,6 +418,7 @@ if(UMBRA_BUILD_PLUGIN)
     juce::juce_recommended_config_flags)
   # ---------------------------------------------------------------- QUAZAR plug-in
   juce_add_plugin(Quazar
+    VERSION ${CHAINEDUP_VERSION_QUAZAR}
     PRODUCT_NAME "QUAZAR"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/quazar.png"
@@ -439,6 +459,7 @@ if(UMBRA_BUILD_PLUGIN)
     juce::juce_recommended_config_flags)
   # ---------------------------------------------------------------- IMPLOZION plug-in
   juce_add_plugin(Implozion
+    VERSION ${CHAINEDUP_VERSION_IMPLOZION}
     PRODUCT_NAME "IMPLOZION"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/implozion.png"
@@ -479,6 +500,7 @@ if(UMBRA_BUILD_PLUGIN)
     juce::juce_recommended_config_flags)
   # ---------------------------------------------------------------- PRYZM plug-in
   juce_add_plugin(Pryzm
+    VERSION ${CHAINEDUP_VERSION_PRYZM}
     PRODUCT_NAME "PRYZM"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/pryzm.png"
@@ -520,6 +542,7 @@ if(UMBRA_BUILD_PLUGIN)
 
   # ---------------------------------------------------------------- STARBURZT plug-in
   juce_add_plugin(Starburzt
+    VERSION ${CHAINEDUP_VERSION_STARBURZT}
     PRODUCT_NAME "STARBURZT"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/starburzt.png"
@@ -572,6 +595,7 @@ if(UMBRA_BUILD_PLUGIN)
     JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
 
   juce_add_plugin(Gyze
+    VERSION ${CHAINEDUP_VERSION_GYZE}
     PRODUCT_NAME "GYZE"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/gyze.png"
@@ -603,6 +627,7 @@ if(UMBRA_BUILD_PLUGIN)
   # Ableton Live requires VST3 MIDI generators to declare IS_SYNTH TRUE, IS_MIDI_EFFECT FALSE,
   # and expose a dummy silent stereo output bus so it loads on a MIDI track and appears in Track MIDI From.
   juce_add_plugin(GyzeFxVst3
+    VERSION ${CHAINEDUP_VERSION_GYZE_FX}
     PRODUCT_NAME "GYZE FX"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/gyze.png"
@@ -632,6 +657,7 @@ if(UMBRA_BUILD_PLUGIN)
   # ---------------------------------------------------------------- GYZE FX AU (Logic Pro / MainStage MIDI FX aumi)
   if(APPLE)
     juce_add_plugin(GyzeFxAu
+      VERSION ${CHAINEDUP_VERSION_GYZE_FX}
       PRODUCT_NAME "GYZE FX"
       COMPANY_NAME "Chained Up Audio"
       ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/gyze.png"

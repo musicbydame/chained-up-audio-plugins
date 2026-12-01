@@ -1,4 +1,5 @@
 #pragma once
+#include "ChainedUpLicense.h"
 
 #include "ChainedUpFrameRate.h"
 #include "ChainedUpTheme.h"
@@ -165,5 +166,6 @@ public:
 private:
     EclipzeAudioProcessor& proc;
     EclipzePanel panel;
+    cua::LicenseOverlay licenseOverlay { "eclipze", "ECLIPZE" };
     bool constructed = false;
 };

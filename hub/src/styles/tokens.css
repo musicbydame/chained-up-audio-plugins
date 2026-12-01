@@ -1,0 +1,105 @@
+@font-face {
+  font-family: "Bolden Display";
+  src: url("/assets/fonts/BoldenDisplay.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Apfel Grotezk";
+  src: url("/assets/fonts/ApfelGrotezk-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Apfel Grotezk";
+  src: url("/assets/fonts/ApfelGrotezk-Mittel.woff2") format("woff2");
+  font-weight: 500 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root,
+[data-finish="chrome"] {
+  --void: #070709;
+  --panel: #101014;
+  --panel-hi: #1b1b22;
+  --panel-2: #141419;
+  --well: #050507;
+  --side: #0b0b0e;
+  --edge: #2a2a34;
+  --edge-hi: #4d4d5e;
+  --ink: #eceae6;
+  --dim: #b6b5bd;
+  --faint: #74747c;
+  --accent: #a288e3;
+  --accent-lo: #5a189a;
+  --accent-tint: rgba(162, 136, 227, 0.14);
+  --accent-border: rgba(162, 136, 227, 0.36);
+  --on-accent: #0a0a0a;
+  --ok: #34d399;
+  --ok-tint: rgba(52, 211, 153, 0.12);
+  --ok-border: rgba(52, 211, 153, 0.32);
+  --warn: #f59e0b;
+  --warn-tint: rgba(245, 158, 11, 0.14);
+  --warn-border: rgba(245, 158, 11, 0.34);
+  --danger: #f87171;
+  --danger-tint: rgba(248, 113, 113, 0.14);
+  --danger-border: rgba(248, 113, 113, 0.34);
+  --sheen: rgba(162, 136, 227, 0.08);
+}
+
+[data-finish="frost"] {
+  --void: #04080e;
+  --panel: #09121d;
+  --panel-hi: #122234;
+  --panel-2: #0c1826;
+  --well: #03070c;
+  --side: #060d15;
+  --edge: #1b3044;
+  --edge-hi: #396082;
+  --ink: #eaf4ff;
+  --dim: #94b1cc;
+  --faint: #57738b;
+  --accent: #a4daff;
+  --accent-lo: #1e6aa5;
+  --accent-tint: rgba(164, 218, 255, 0.14);
+  --accent-border: rgba(164, 218, 255, 0.36);
+  --on-accent: #04080e;
+  --sheen: rgba(164, 218, 255, 0.08);
+}
+
+[data-finish="lime"] {
+  --void: #050605;
+  --panel: #0c0e0a;
+  --panel-hi: #161a12;
+  --panel-2: #10130d;
+  --well: #050604;
+  --side: #080a07;
+  --edge: #252b1d;
+  --edge-hi: #485434;
+  --ink: #eff4e6;
+  --dim: #9ba48b;
+  --faint: #626b55;
+  --accent: #b6ff00;
+  --accent-lo: #4b7300;
+  --accent-tint: rgba(182, 255, 0, 0.13);
+  --accent-border: rgba(182, 255, 0, 0.34);
+  --on-accent: #050605;
+  --sheen: rgba(182, 255, 0, 0.07);
+}
+
+:root {
+  --font-display: "Bolden Display", "DIN Condensed", sans-serif;
+  --font-ui: "Apfel Grotezk", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --sidebar-w: 232px;
+  --topbar-h: 72px;
+  --radius-card: 12px;
+  --radius-btn: 8px;
+  --radius-chip: 5px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}

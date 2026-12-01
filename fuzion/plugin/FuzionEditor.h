@@ -1,4 +1,5 @@
 #pragma once
+#include "ChainedUpLicense.h"
 
 #include "ChainedUpFrameRate.h"
 #include "ChainedUpPresets.h"
@@ -167,5 +168,6 @@ public:
 private:
     FuzionAudioProcessor& proc;
     FuzionPanel panel;
+    cua::LicenseOverlay licenseOverlay { "fuzion", "FUZION" };
     bool constructed = false;
 };
