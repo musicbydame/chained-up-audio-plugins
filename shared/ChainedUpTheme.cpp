@@ -1,7 +1,7 @@
 #include "ChainedUpTheme.h"
 #include "ChainedUpBrandImages.h"
 #include "ChainedUpFonts.h"
-#include "../plugin/DameLogo.h"
+#include "DameLogo.h"
 #include "ChainedUpMarks.h"
 #include "ChainedUpEqIcons.h"
 
@@ -22,7 +22,7 @@ struct FinishSpec {
 };
 
 // Tokens from the 2027 suite (musicbydame.com design system + the cu5 hardware finishes).
-const FinishSpec kSpecs[3] = {
+const FinishSpec kSpecs[4] = {
     // Chrome: liquid mercury + UV lilac
     { 0xff070709, 0xff101014, 0xff1b1b22, 0xff141419, 0xff050507, 0xff2a2a34, 0xff4d4d5e, 0xffeceae6, 0xffb6b5bd, 0xff74747c,
       0xffa288e3, 0xff5a189a, 0xff0a0a0a, 0xfff7f7fc, 0xff9b9ca8, 0xff22232b, 0xff141419, 0xfff062a8, 0xffe3c27a },
@@ -32,6 +32,9 @@ const FinishSpec kSpecs[3] = {
     // Lime: obsidian gunmetal + anodized lime
     { 0xff050605, 0xff0c0e0a, 0xff161a12, 0xff10130d, 0xff050604, 0xff252b1d, 0xff485434, 0xffeff4e6, 0xff9ba48b, 0xff626b55,
       0xffb6ff00, 0xff4b7300, 0xff050605, 0xfff7faef, 0xff9da68e, 0xff202618, 0xff0d100a, 0xffff5cab, 0xff8f9dff },
+    // Sunset (mock-up only, CUA_FINISH=sunset): the Dame Master Hub palette, violet night + pink, orange second series
+    { 0xff0c0712, 0xff191122, 0xff21172c, 0xff150e1d, 0xff0a0610, 0xff2c2136, 0xff4e3b5e, 0xfff2ecf5, 0xffac9fb7, 0xff74687e,
+      0xffff6fb5, 0xff7a5cff, 0xff22061a, 0xfffbf5fa, 0xffa99bb0, 0xff261b2e, 0xff150e1d, 0xffffa24d, 0xff9a86ff },
 };
 
 Colour* const kTokens[] = { &Cua::bg, &Cua::side, &Cua::well, &Cua::raised, &Cua::line, &Cua::lineHi, &Cua::grid, &Cua::gridMaj,
@@ -103,6 +106,12 @@ bool parse(const std::string& s, Cua::Finish& out) {
     return false;
 }
 
+// shortcut: Sunset is only reachable from CUA_FINISH (snapshot mock-ups); add it to parse() and the picker to ship it.
+bool parseEnv(const std::string& s, Cua::Finish& out) {
+    if (s.rfind("sunset", 0) == 0) { out = Cua::Finish::Sunset; return true; }
+    return parse(s, out);
+}
+
 bool readSaved(Cua::Finish& out) {
     std::ifstream in(settingsPath());
     std::string s;
@@ -113,7 +122,7 @@ bool readSaved(Cua::Finish& out) {
 struct Init {
     Init() {
         auto f = Cua::Finish::Chrome;
-        if (const char* e = std::getenv("CUA_FINISH"); e == nullptr || !parse(e, f)) readSaved(f);
+        if (const char* e = std::getenv("CUA_FINISH"); e == nullptr || !parseEnv(e, f)) readSaved(f);
         apply(f);
         apply(f); // twice, so "previous" matches too
     }
@@ -144,9 +153,9 @@ void setFinish(Finish f, bool persist) {
     listeners().call([](FinishListener& l) { l.finishChanged(); });
 }
 
-String finishName(Finish f) { return f == Finish::Frost ? "Frost" : f == Finish::Lime ? "Lime" : "Chrome"; }
+String finishName(Finish f) { return f == Finish::Sunset ? "Sunset" : f == Finish::Frost ? "Frost" : f == Finish::Lime ? "Lime" : "Chrome"; }
 String finishDetail(Finish f) {
-    return f == Finish::Frost ? "Cryo titanium + ice" : f == Finish::Lime ? "Gunmetal + anodized lime" : "Liquid mercury + UV";
+    return f == Finish::Sunset ? "Violet night + sunset" : f == Finish::Frost ? "Cryo titanium + ice" : f == Finish::Lime ? "Gunmetal + anodized lime" : "Liquid mercury + UV";
 }
 Colour finishSwatch(Finish f) { return Colour(kSpecs[(int) f].acc); }
 
@@ -236,6 +245,12 @@ void paintChassis(Graphics& g, Rectangle<int> bounds, int sideW) {
     const auto sb = r.withWidth((float) sideW);
     g.setColour(side);
     g.fillRect(sb);
+    if (current == Finish::Sunset) { // the sidebar sits in the evening sky, faintly (as in the Dame hub)
+        ColourGradient sky(Colour(0x294b3bd0), 0, sb.getY(), Colour(0x14ff8c46), 0, sb.getBottom(), false);
+        sky.addColour(0.55, Colour(0x1a96187a));
+        g.setGradientFill(sky);
+        g.fillRect(sb);
+    }
     g.setGradientFill(ColourGradient(ink.withAlpha(0.03f), 0, sb.getY(), Colours::black.withAlpha(0.25f), 0, sb.getBottom(), false));
     g.fillRect(sb);
     g.setColour(line);
@@ -269,14 +284,14 @@ Image pluginIcon(const String& name) {
     if (n == "IMPLOZION") return ImageCache::getFromMemory(implozion, (int) implozionSize);
     if (n == "PRYZM") return ImageCache::getFromMemory(pryzm, (int) pryzmSize);
     if (n == "STARBURZT") return ImageCache::getFromMemory(starburzt, (int) starburztSize);
-    if (n == "GYZE" || n == "GYZE FX") return ImageCache::getFromMemory(gyze, (int) gyzeSize);
+    if (n == "SEIZMIC" || n == "SEIZMIC FX") return ImageCache::getFromMemory(seizmic, (int) seizmicSize);
     return ImageCache::getFromMemory(cuMonogram, (int) cuMonogramSize);
 }
 
 void paintBrand(Graphics& g, const String& name, const String& subtitle, float y, int sideW) {
     const auto ir = Rectangle<float>(22, y - 1, 44, 44);
     const auto n = name.toUpperCase();
-    const bool hasTileIcon = n == "UMBRA" || n == "TRANZIT" || n == "ECLIPZE" || n == "QUAZAR" || n == "FUZION" || n == "IMPLOZION" || n == "PRYZM" || n == "STARBURZT" || n == "GYZE" || n == "GYZE FX";
+    const bool hasTileIcon = n == "UMBRA" || n == "TRANZIT" || n == "ECLIPZE" || n == "QUAZAR" || n == "FUZION" || n == "IMPLOZION" || n == "PRYZM" || n == "STARBURZT" || n == "SEIZMIC" || n == "SEIZMIC FX";
     const auto icon = pluginIcon(name);
     if (icon.isValid()) {
         if (hasTileIcon) {
@@ -377,9 +392,10 @@ namespace cua {
 
 namespace {
 // swatch gradients, light to deep, one per finish (Chrome, Frost, Lime)
-const uint32 kSwatch[3][3] = { { 0xffeaeaf4, 0xffa288e3, 0xff5a189a },
+const uint32 kSwatch[4][3] = { { 0xffeaeaf4, 0xffa288e3, 0xff5a189a },
                                { 0xfff2faff, 0xff9fd4ff, 0xff1e6aa5 },
-                               { 0xffb6ff00, 0xff4b7300, 0xff151a11 } };
+                               { 0xffb6ff00, 0xff4b7300, 0xff151a11 },
+                               { 0xff7a5cff, 0xffff5fa2, 0xffffa24d } };
 
 void paintSwatch(Graphics& g, Rectangle<float> s, int i) {
     ColourGradient grad(Colour(kSwatch[i][0]), s.getX(), s.getY(), Colour(kSwatch[i][2]), s.getRight(), s.getBottom(), false);

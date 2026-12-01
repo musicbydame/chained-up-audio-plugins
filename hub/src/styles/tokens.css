@@ -22,74 +22,37 @@
   font-display: swap;
 }
 
-:root,
-[data-finish="chrome"] {
-  --void: #070709;
-  --panel: #101014;
-  --panel-hi: #1b1b22;
-  --panel-2: #141419;
-  --well: #050507;
-  --side: #0b0b0e;
-  --edge: #2a2a34;
-  --edge-hi: #4d4d5e;
-  --ink: #eceae6;
-  --dim: #b6b5bd;
-  --faint: #74747c;
-  --accent: #a288e3;
-  --accent-lo: #5a189a;
-  --accent-tint: rgba(162, 136, 227, 0.14);
-  --accent-border: rgba(162, 136, 227, 0.36);
-  --on-accent: #0a0a0a;
-  --ok: #34d399;
-  --ok-tint: rgba(52, 211, 153, 0.12);
-  --ok-border: rgba(52, 211, 153, 0.32);
-  --warn: #f59e0b;
-  --warn-tint: rgba(245, 158, 11, 0.14);
-  --warn-border: rgba(245, 158, 11, 0.34);
-  --danger: #f87171;
-  --danger-tint: rgba(248, 113, 113, 0.14);
-  --danger-border: rgba(248, 113, 113, 0.34);
-  --sheen: rgba(162, 136, 227, 0.08);
-}
-
-[data-finish="frost"] {
-  --void: #04080e;
-  --panel: #09121d;
-  --panel-hi: #122234;
-  --panel-2: #0c1826;
-  --well: #03070c;
-  --side: #060d15;
-  --edge: #1b3044;
-  --edge-hi: #396082;
-  --ink: #eaf4ff;
-  --dim: #94b1cc;
-  --faint: #57738b;
-  --accent: #a4daff;
-  --accent-lo: #1e6aa5;
-  --accent-tint: rgba(164, 218, 255, 0.14);
-  --accent-border: rgba(164, 218, 255, 0.36);
-  --on-accent: #04080e;
-  --sheen: rgba(164, 218, 255, 0.08);
-}
-
-[data-finish="lime"] {
-  --void: #050605;
-  --panel: #0c0e0a;
-  --panel-hi: #161a12;
-  --panel-2: #10130d;
-  --well: #050604;
-  --side: #080a07;
-  --edge: #252b1d;
-  --edge-hi: #485434;
-  --ink: #eff4e6;
-  --dim: #9ba48b;
-  --faint: #626b55;
-  --accent: #b6ff00;
-  --accent-lo: #4b7300;
-  --accent-tint: rgba(182, 255, 0, 0.13);
-  --accent-border: rgba(182, 255, 0, 0.34);
-  --on-accent: #050605;
-  --sheen: rgba(182, 255, 0, 0.07);
+/* Dame Master Hub "sunset" theme (violet night, pink accent, purple > pink > orange gradient on brand surfaces).
+   The hub keeps it whatever finish is picked; the finish only skins the plug-ins. */
+:root {
+  --void: #110a18;
+  --panel: #191122;
+  --panel-hi: #21172c;
+  --panel-2: #150e1d;
+  --well: #0a0610;
+  --side: #0c0712;
+  --edge: #2c2136;
+  --edge-hi: #3e2f4c;
+  --ink: #f2ecf5;
+  --dim: #ac9fb7;
+  --faint: #91849e;
+  --accent: #ff6fb5;
+  --accent-lo: #7a5cff;
+  --accent-tint: rgba(255, 111, 181, 0.14);
+  --accent-border: rgba(255, 111, 181, 0.36);
+  --on-accent: #22061a;
+  --ok: #3fd0c2;
+  --ok-tint: rgba(63, 208, 194, 0.12);
+  --ok-border: rgba(63, 208, 194, 0.32);
+  --warn: #f5c04a;
+  --warn-tint: rgba(245, 192, 74, 0.14);
+  --warn-border: rgba(245, 192, 74, 0.34);
+  --danger: #ff8a5c;
+  --danger-tint: rgba(255, 138, 92, 0.14);
+  --danger-border: rgba(255, 138, 92, 0.34);
+  --sheen: rgba(122, 92, 255, 0.12);
+  --sunset: linear-gradient(100deg, #7a5cff 0%, #ff5fa2 55%, #ffa24d 100%);
+  --side-glow: linear-gradient(180deg, rgba(75, 59, 208, 0.16) 0%, rgba(150, 24, 122, 0.1) 55%, rgba(255, 140, 70, 0.08) 100%);
 }
 
 :root {

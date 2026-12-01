@@ -52,7 +52,6 @@ export function App() {
     try {
       const state = await getSuiteState();
       setSuite(state);
-      document.documentElement.setAttribute("data-finish", state.activeFinish);
       setError(null);
     } catch (e) {
       setError(String(e));
@@ -101,7 +100,6 @@ export function App() {
   }, [loadState, notify]);
 
   const handleFinishChange = async (finish: Finish) => {
-    document.documentElement.setAttribute("data-finish", finish);
     setSuite((prev) => (prev ? { ...prev, activeFinish: finish } : prev));
     try {
       await setFinish(finish);

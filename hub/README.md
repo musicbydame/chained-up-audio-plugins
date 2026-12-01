@@ -16,8 +16,8 @@ All plugins in the suite are tracked at **`v2.0.0`** across both `hub/catalog.js
 | **IMPLOZION** | `com.chainedupaudio.implozion` | `aumf` / `Iplz` | Mixing — Reverb / Risers | `implozion` |
 | **PRYZM** | `com.chainedupaudio.pryzm` | `aufx` / `Pryz` | Writing — Chords | `pryzm` |
 | **STARBURZT** | `com.chainedupaudio.starburzt` | `aufx` / `Sbzt` | Mixing — Dynamics / Transient | `starburzt` |
-| **GYZE** | `com.chainedupaudio.gyze` | `aumu` / `Gyze` | Writing — Instrument / Bassline | `gyze` |
-| **GYZE FX** | `com.chainedupaudio.gyze.fx.au` | `aumi` / `Gyzm` | Writing — MIDI FX Companion | `gyze` (shared) |
+| **SEIZMIC** | `com.chainedupaudio.seizmic` | `aumu` / `Szmc` | Writing — Instrument / Bassline | `seizmic` |
+| **SEIZMIC FX** | `com.chainedupaudio.seizmic.fx.au` | `aumi` / `Szmm` | Writing — MIDI FX Companion | `seizmic` (shared) |
 
 > **Note:** Previously installed bundles built before the v2 version bump will report `v0.1.0 → v2.0.0` (Update Available) until rebuilt with CMake.
 

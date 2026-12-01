@@ -65,8 +65,8 @@ pub fn ensure_cmake_configured(catalog: &Catalog) -> Result<(std::path::PathBuf,
                 "-B",
                 build_dir.to_string_lossy().as_ref(),
                 "-DCMAKE_BUILD_TYPE=Release",
-                "-DUMBRA_BUILD_TESTS=OFF",
-                "-DUMBRA_INSTALL_PLUGIN=OFF",
+                "-DCHAINEDUP_BUILD_TESTS=OFF",
+                "-DCHAINEDUP_INSTALL_PLUGINS=OFF",
             ])
             .output()
             .map_err(|e| format!("Failed to invoke cmake configure: {e}"))?;
@@ -99,9 +99,9 @@ pub fn build_plugin_local(
             .find(|p| p.id == id)
             .ok_or_else(|| format!("Unknown plugin id: {id}"))?;
         args.push("--target".to_string());
-        if id == "gyze-fx" {
-            args.push("GyzeFxVst3_VST3".to_string());
-            args.push("GyzeFxAu_AU".to_string());
+        if id == "seizmic-fx" {
+            args.push("SeizmicFxVst3_VST3".to_string());
+            args.push("SeizmicFxAu_AU".to_string());
         } else {
             args.push(format!("{}_All", plugin.cmake_target));
         }

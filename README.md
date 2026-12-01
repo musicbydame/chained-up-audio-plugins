@@ -18,7 +18,7 @@ VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three h
 | [**IMPLOZION**](#implozion) | Reverse-reverb risers that land exactly on the hit |
 | [**PRYZM**](#pryzm) | Chord progressions written under a vocal, lead or sample |
 | [**STARBURZT**](#starburzt) | Adaptive transient processor: cut or boost the attacks, per band |
-| [**GYZE / GYZE FX**](#gyze) | House bassline generator + live DAW-synced MIDI FX with interactive grid editing |
+| [**SEIZMIC / SEIZMIC FX**](#seizmic) | House bassline generator + live DAW-synced MIDI FX with interactive grid editing |
 
 ---
 
@@ -85,16 +85,16 @@ An adaptive transient processor. It finds the attacks in each frequency band as 
 
 ![STARBURZT](docs/images/starburzt.png)
 
-### GYZE
-House bassline generator and live DAW-synced MIDI FX, using the Ableton / Yamaha octave standard (`C3 = MIDI 60`). Roll deterministic, seed-reproducible basslines across six distinct genre engines, sculpt them non-destructively in place, edit notes directly on the interactive 16th-note grid, and drag MIDI clips straight into your DAW or stream live MIDI into any bass synth with **GYZE FX**.
+### SEIZMIC
+House bassline generator and live DAW-synced MIDI FX, using the Ableton / Yamaha octave standard (`C3 = MIDI 60`). Roll deterministic, seed-reproducible basslines across six distinct genre engines, sculpt them non-destructively in place, edit notes directly on the interactive 16th-note grid, and drag MIDI clips straight into your DAW or stream live MIDI into any bass synth with **SEIZMIC FX**.
 
 - **Six distinct house engines:** Tech House, Latin Tech, Min Deep Tech, Minimal Bass, Funk / Disco, and UK Garage — each with its own rhythmic pocket, pitch pool, phrasing (`A-B`, `A-A-A-B`), and bass range rules.
 - **Non-destructive shaping:** `DENSITY`, `LENGTH`, `SLIDE`, and `SWING` sculpt the current bassline without re-rolling placements. Domain-separated PRNG streams guarantee every seed (`1..999999`) is reproducible across sessions and machines.
 - **Interactive in-grid note editing:** click any note to lock/keep across rolls, double-click an empty cell to add a scale-snapped note, drag vertically to transpose (`Shift` for chromatic), drag a note's right edge to resize gate length, `Alt/Option+Click` to toggle mono-legato slides, and right-click to delete/suppress a step — all integrated with full Undo/Redo.
 - **FROM MIDI mode:** drop any `.mid` bassline onto the grid to detect key, scale, octave, and bar length, then morph it with `VARY`.
-- **Two workflows in one:** **GYZE** (VST3, AU) includes six built-in mono-legato preview bass voices + a 909-style house drum groove and drag-out 960 TPQ `.mid` export with its own export `OCTAVE`. **GYZE FX** (Ableton-compatible VST3 + Logic Pro AU MIDI FX `aumi`) locks sample-accurately to your DAW transport, survives cycle-loop wraps with zero truncated or stuck notes, and passes manual MIDI through untouched.
+- **Two workflows in one:** **SEIZMIC** (VST3, AU) includes six built-in mono-legato preview bass voices + a 909-style house drum groove and drag-out 960 TPQ `.mid` export with its own export `OCTAVE`. **SEIZMIC FX** (Ableton-compatible VST3 + Logic Pro AU MIDI FX `aumi`) locks sample-accurately to your DAW transport, survives cycle-loop wraps with zero truncated or stuck notes, and passes manual MIDI through untouched.
 
-![GYZE](docs/images/gyze.png)
+![SEIZMIC](docs/images/seizmic.png)
 
 ---
 
@@ -107,21 +107,25 @@ cmake -S . -B build/release -G Ninja
 cmake --build build/release
 ```
 
-This builds all nine plug-ins (including **GYZE** and **GYZE FX** for Ableton VST3 and Logic AU MIDI FX) and copies them to `~/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/Components`. To skip the copy, add `-DUMBRA_INSTALL_PLUGIN=OFF`. In Ableton Live, rescan your plug-ins afterwards.
+This builds all nine plug-ins (including **SEIZMIC** and **SEIZMIC FX** for Ableton VST3 and Logic AU MIDI FX) and copies them to `~/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/Components`. To skip the copy, add `-DCHAINEDUP_INSTALL_PLUGINS=OFF`. In Ableton Live, rescan your plug-ins afterwards.
 
 **Checks**
 - Each plug-in has core tests: `build/release/<name>_tests` (or `ctest --test-dir build/release`).
 - Each has a snapshot tool that renders its UI to a PNG: `build/release/<Name>Snapshot_artefacts/Release/<Name>Snapshot out.png`.
 - `--fps 4` on a snapshot tool measures the frame rate the editor draws at on your fastest display.
 - All nine pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 (VST3 and AU) and `auval`.
-- `build/release/pryzm-cli` prints the progressions PRYZM writes for a WAV; `build/release/gyze-cli` prints ASCII piano rolls, groove audits, and WAV previews for GYZE.
+- `build/release/pryzm-cli` prints the progressions PRYZM writes for a WAV; `build/release/seizmic-cli` prints ASCII piano rolls, groove audits, and WAV previews for SEIZMIC.
 
 ## Layout
 
 ```
-shared/       theme, presets, state restore, frame-rate cap (used by every plug-in)
-core/ plugin/ UMBRA            (details: docs/umbra.md)
-tranzit/  eclipze/  quazar/  fuzion/  implozion/  pryzm/  starburzt/  gyze/   each: core/ (DSP / music theory, no JUCE)  plugin/  tests/  tools/
+plugins/      all nine plug-ins (umbra, tranzit, eclipze, quazar, fuzion, implozion, pryzm, starburzt, seizmic)
+              each: core/ (DSP / music theory, no JUCE)  plugin/  tests/  tools/
+shared/       theme, presets, state restore, licensing, shared DSP (dsp/), test harness (testing/)
+hub/          Chained Up Audio Hub desktop app (Tauri + React)
+assets/       brand artwork, fonts, and plug-in icons
+tools/        repo-level brand asset generators
+docs/         plug-in screenshots, Hub spec, and UMBRA design write-up (docs/umbra.md)
 ```
 
 © Chained Up Audio
