@@ -47,6 +47,11 @@ pub fn dev_key_path() -> PathBuf {
     home_dir().join(".config/chained-up-hub-dev/dev.key")
 }
 
+/// Every lifetime code ever issued, one JSON line each (beside the private key, never committed).
+pub fn issued_licenses_path() -> PathBuf {
+    home_dir().join(".config/chained-up-hub-dev/issued-licenses.jsonl")
+}
+
 pub fn user_plugin_bundle_path(product_name: &str, format: PluginFormat) -> PathBuf {
     let dir = match format {
         PluginFormat::Vst3 => user_vst3_dir(),
