@@ -15,7 +15,7 @@ namespace {
 
 constexpr float kReject = -1.0e6f;
 constexpr int kBeam = 64;
-constexpr int kMaxBars = 32;
+constexpr int kMaxBars = 8; // a loop, not a song: chords never run longer than 8 bars
 
 uint32_t hash3(uint32_t a, uint32_t b, uint32_t c) {
     uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ (c + 0x165667B1u) * 0xC2B2AE3Du;
@@ -414,6 +414,7 @@ struct SearchResult { std::vector<int> path; };
 
 SearchResult search(const std::vector<Cand>& cands, const std::vector<SlotInfo>& slots, const Key& k, const Settings& s, uint32_t seed,
                     const std::vector<std::vector<int>>& avoid, float avoidWeight, int phraseSlots, bool forceLoop) {
+    // avoid: the earlier options' chord roots, one per beat
     const int S = (int) slots.size(), C = (int) cands.size();
     std::vector<std::vector<Node>> layers;
     layers.reserve((size_t) S);
@@ -441,8 +442,9 @@ SearchResult search(const std::vector<Cand>& cands, const std::vector<SlotInfo>&
         }
         auto slotScore = [&](int c) {
             float v = 2.2f * fits[(size_t) c] + cands[(size_t) c].base + noiseAmt * noise(seed, (uint32_t) j, (uint32_t) c);
+            const size_t beat = (size_t) sl.start;
             for (const auto& other : avoid)
-                if (j < (int) other.size() && other[(size_t) j] == c) v -= avoidWeight;
+                if (beat < other.size() && other[beat] == cands[(size_t) c].chord.root) v -= avoidWeight;
             return v;
         };
         std::vector<Node> next;
@@ -904,30 +906,60 @@ void voiceProgression(Progression& p, const Analysis& a, const Settings& s) {
     p.summary = summarise(p);
 }
 
+// The chord root on each beat (what the ear tells options apart by, not a 7th vs a 9th).
+std::vector<int> rootsPerBeat(const std::vector<int>& path, const std::vector<SlotInfo>& slots, const std::vector<Cand>& cands, double total) {
+    std::vector<int> out((size_t) std::ceil(total - 1e-6), -1);
+    for (size_t j = 0; j < path.size(); ++j)
+        for (size_t b = (size_t) slots[j].start; b < out.size() && (double) b < slots[j].start + slots[j].length - 1e-6; ++b) out[b] = cands[(size_t) path[j]].chord.root;
+    return out;
+}
+
+// Tech-house takes on the same material. Option A is the settings as set; the others change the
+// loop length, harmonic rhythm and colour so the eight options don't all sound alike. A chosen
+// rate (not Auto) and colour 0 ("strictly in key") are kept.
+Settings variant(const Settings& s, int o) {
+    Settings v = s;
+    const bool autoRate = s.rate == Rate::Auto;
+    switch (o % 8) {
+        case 1: if (s.colour > 0.0f) v.colour = std::min(1.0f, s.colour + 0.3f); break;           // borrowed colours
+        case 2: v.phraseBars = 2; if (autoRate) v.rate = Rate::OneBar; break;                       // two-chord vamp
+        case 3: if (autoRate) v.rate = Rate::HalfBar; else v.density = std::min(1.0f, s.density + 0.3f); break; // moves every half bar
+        case 4: v.density = std::min(1.0f, s.density + 0.3f); break;                                // 9ths and 11ths
+        case 5: v.phraseBars = 1; if (autoRate) v.rate = Rate::HalfBar; break;                      // one-bar stab loop
+        case 6: if (autoRate) v.rate = Rate::TwoBars; else v.phraseBars = 4; break;                 // long and hypnotic
+        case 7: v.density = std::max(0.0f, s.density - 0.3f); v.colour = std::max(0.0f, s.colour - 0.2f); break; // stripped back
+        default: break;
+    }
+    return v;
+}
+
 std::vector<Progression> generate(const Analysis& a, const Key& key, const Settings& s, int options) {
     std::vector<Progression> out;
     const int bpb = a.beatsPerBar;
     double total = a.empty() && a.lengthBeats < bpb ? std::max(1, s.phraseBars) * bpb : std::max(1, a.bars()) * bpb;
     total = std::min(total, (double) kMaxBars * bpb);
-    const auto cands = buildCandidates(key, s);
-    if (cands.empty()) return out;
-    const auto slots = makeSlots(a, s, total);
-    if (slots.empty()) return out;
-    const double slotLen = slots.front().length;
-    int phraseSlots = s.phraseBars > 0 ? (int) std::lround(s.phraseBars * bpb / slotLen) : 0;
-    if (phraseSlots >= (int) slots.size()) phraseSlots = 0;
-
     std::vector<std::vector<int>> previous;
     for (int o = 0; o < options; ++o) {
+        const Settings v = variant(s, o);
+        const auto cands = buildCandidates(key, v);
+        if (cands.empty()) return out;
+        const auto slots = makeSlots(a, v, total);
+        if (slots.empty()) return out;
+        const double slotLen = slots.front().length;
+        int phraseSlots = v.phraseBars > 0 ? (int) std::lround(v.phraseBars * bpb / slotLen) : 0;
+        if (phraseSlots >= (int) slots.size()) phraseSlots = 0;
+
         uint32_t seed = hash3(s.seed, (uint32_t) o, 0x51u);
         SearchResult r;
+        std::vector<int> roots;
         // each option must be its own: search again, pushing harder away from the others, if it isn't
         for (int attempt = 0; attempt < 5; ++attempt) {
-            r = search(cands, slots, key, s, seed, previous, 0.45f * (1.0f + 1.5f * (float) attempt), phraseSlots, true);
-            if (std::find(previous.begin(), previous.end(), r.path) == previous.end()) break;
+            r = search(cands, slots, key, v, seed, previous, 0.6f * (1.0f + 1.5f * (float) attempt), phraseSlots, true);
+            roots = rootsPerBeat(r.path, slots, cands, total);
+            if (std::find(previous.begin(), previous.end(), roots) == previous.end()) break;
             seed = hash3(seed, (uint32_t) attempt, 0x77u);
         }
-        previous.push_back(r.path);
+        previous.push_back(roots);
         Progression p;
         p.key = key;
         p.lengthBeats = total;
@@ -949,8 +981,8 @@ std::vector<Progression> generate(const Analysis& a, const Key& key, const Setti
             vc.fit = slots[j].total > 0.0f ? f : 1.0f;
             p.chords.push_back(vc);
         }
-        addPassingChords(p, a, s, cands, seed);
-        voiceProgression(p, a, s);
+        addPassingChords(p, a, v, cands, seed);
+        voiceProgression(p, a, v);
         out.push_back(std::move(p));
     }
     return out;

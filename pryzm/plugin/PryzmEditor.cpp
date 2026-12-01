@@ -669,7 +669,7 @@ void PryzmPanel::timerCallback() {
     if (fresh) text = note;
     else if (proc.lastError().isNotEmpty()) { text = proc.lastError(); warn = true; }
     else if (proc.capturing()) {
-        const int bars = 2 << jlimit(0, 3, roundToInt(proc.apvts.getRawParameterValue(PzIds::captureBars)->load()));
+        const int bars = (2 << jlimit(0, 2, roundToInt(proc.apvts.getRawParameterValue(PzIds::captureBars)->load())));
         text = "recording " + String(jmin(bars, 1 + (int) (proc.captureProgress() * (float) bars))) + " / " + String(bars);
     } else if (proc.captureArmed()) text = "waiting for Live";
     else if (proc.busy() && !proc.hasMaterial()) text = "listening...";

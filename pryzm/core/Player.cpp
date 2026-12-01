@@ -171,7 +171,7 @@ void Player::fire(double from, double to) {
     }
 }
 
-void Player::process(float* l, float* r, int n, double startBeat, double bpm, bool jump, bool withAudio, float chordGain, float audioGain) {
+void Player::process(float* l, float* r, int n, double startBeat, double bpm, bool jump, bool withAudio, float chordGain, float audioGain, double audioBpm) {
     if (jump) { syn.allOff(); nActive = 0; }
     const double bps = std::max(1.0, bpm) / 60.0 / fs; // beats per sample
     const double loop = data != nullptr ? std::max(0.25, data->loopBeats) : 16.0;
@@ -198,7 +198,7 @@ void Player::process(float* l, float* r, int n, double startBeat, double bpm, bo
         for (int i = 0; i < len; ++i) { l[off + i] += bufL[i] * chordGain; r[off + i] += bufR[i] * chordGain; }
         if (withAudio && data != nullptr && data->clip != nullptr && !data->clip->mono.empty() && b0 >= 0.0) {
             const auto& a0 = data->clip->mono;
-            const double secPerBeat = 60.0 / std::max(1.0, bpm);
+            const double secPerBeat = 60.0 / std::max(1.0, audioBpm > 0.0 ? audioBpm : bpm);
             for (int i = 0; i < len; ++i) {
                 const double beat = std::fmod(b0 + i * bps, loop);
                 const double pos = beat * secPerBeat * data->clip->rate;

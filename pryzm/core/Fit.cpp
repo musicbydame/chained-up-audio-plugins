@@ -124,9 +124,10 @@ Fit suggestSettings(const Analysis& a, const Key& k) {
 
     // ---- rhythm and sound
     switch (g) {
-        case Genre::House:
-            if (sparse || a.empty()) { f.rhythm = Rhythm::Stabs; f.sound = 2; f.voicing = VoicingStyle::Close; }
-            else { f.rhythm = Rhythm::Hold; f.sound = 0; }
+        case Genre::House: // tech house: off-beat stabs, or a 3-3-2 keys groove under a busy line
+            if (busy) { f.rhythm = Rhythm::Syncopated; f.sound = 1; }
+            else { f.rhythm = Rhythm::Stabs; f.sound = 2; }
+            f.voicing = VoicingStyle::Close;
             break;
         case Genre::Techno:
             if (sparse) { f.rhythm = Rhythm::Pulse; f.sound = 2; f.voicing = VoicingStyle::Close; }

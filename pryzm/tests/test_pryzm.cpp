@@ -512,3 +512,27 @@ TEST(auto_fit_reads_the_material) {
         CHECK(suggestSettings(a, Key { 9, Mode::Minor }).phraseBars == 2);
     }
 }
+
+TEST(options_differ_by_roots_and_stay_within_eight_bars) {
+    qt::Rng rng(91);
+    int pairs = 0, sameRoots = 0;
+    for (int trial = 0; trial < 20; ++trial) {
+        const Key k { (int) (rng.next() * 12), Mode::Minor };
+        const auto a = randomMelody(rng, k, 16); // longer than the cap
+        Settings s;
+        s.seed = (uint32_t) trial + 5u;
+        const auto ps = generate(a, k, s, 8);
+        std::vector<std::vector<int>> roots;
+        for (const auto& p : ps) {
+            CHECK(p.lengthBeats <= 32.0);
+            std::vector<int> r((size_t) p.lengthBeats, -1);
+            for (const auto& c : p.chords)
+                for (size_t b = (size_t) c.start; b < r.size() && (double) b < c.start + c.length; ++b) r[b] = c.chord.root;
+            roots.push_back(r);
+        }
+        for (size_t i = 0; i < roots.size(); ++i)
+            for (size_t j = i + 1; j < roots.size(); ++j) { ++pairs; sameRoots += roots[i] == roots[j]; }
+    }
+    NOTE("%d of %d option pairs share every root", sameRoots, pairs);
+    CHECK(sameRoots * 20 <= pairs); // under 5%: options differ in the chords you hear, not just their colour
+}

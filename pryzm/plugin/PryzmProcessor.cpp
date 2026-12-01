@@ -33,6 +33,18 @@ std::unique_ptr<juce::AudioParameterFloat> decibels(const char* id, const juce::
 }
 
 const juce::String kExportFolder = "Chained Up Audio/PRYZM";
+
+// [first, end) samples: from the start of the bar where the audio first sounds (above -20 dB of
+// its peak), kMaxBars long.
+std::pair<int, int> soundingBars(const float* x, int n, double barSamples) {
+    float peak = 0.0f;
+    for (int i = 0; i < n; ++i) peak = juce::jmax(peak, std::abs(x[i]));
+    int first = 0;
+    while (first < n && std::abs(x[first]) < peak * 0.1f) ++first;
+    if (first >= n) first = 0;
+    const int from = juce::jlimit(0, n, (int) (std::floor(first / barSamples) * barSamples));
+    return { from, juce::jmin(n, from + (int) std::ceil(PryzmAudioProcessor::kMaxBars * barSamples)) };
+}
 const juce::StringArray kKeys {
     "Auto", "C",
     juce::String::fromUTF8("C\xe2\x99\xaf/D\xe2\x99\xad"),
@@ -117,7 +129,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PryzmAudioProcessor::createL
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { preview, 1 }, "Preview", true));
     l.add(decibels(level, "Chord Level", -36.0f, 6.0f, -8.0f));
     l.add(choice(source, "Material", { "Auto", "Melody", "Chords" }, 0, false));
-    l.add(choice(captureBars, "Capture Length", { "2 bars", "4 bars", "8 bars", "16 bars" }, 1, false));
+    l.add(choice(captureBars, "Capture Length", { "2 bars", "4 bars", "8 bars" }, 1, false));
     l.add(decibels(output, "Output", -24.0f, 12.0f, 0.0f));
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { bypass, 1 }, "Bypass", false));
     return l;
@@ -231,7 +243,7 @@ void PryzmAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool bypassed) {
     chordGain.setTargetValue(bypassed ? 0.0f : juce::Decibels::decibelsToGain(apvts.getRawParameterValue(PzIds::level)->load()));
     player.synth().setSound((Sound) juce::jlimit(0, 2, juce::roundToInt(apvts.getRawParameterValue(PzIds::sound)->load())));
     const double loop = d != nullptr ? juce::jmax(0.25, d->loopBeats) : 16.0;
-    const double auditionBpm = materialBpm.load();
+    const double auditionBpm = hostBpm; // the chords follow the project's tempo; the source audio is varispeeded to stay with them
     const double anchor = anchorBeat.load();
 
     if (hostPlaying && audition.load()) audition.store(false); // Live's transport takes over
@@ -255,7 +267,7 @@ void PryzmAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool bypassed) {
             const bool jump = !auditionRunning;
             if (jump) auditionBeat = 0.0;
             auditionRunning = true;
-            player.process(L, R, len, auditionBeat, auditionBpm, jump, true, 1.0f, 1.0f / juce::jmax(1e-6f, chordGain.getTargetValue()));
+            player.process(L, R, len, auditionBeat, auditionBpm, jump, true, 1.0f, 1.0f / juce::jmax(1e-6f, chordGain.getTargetValue()), materialBpm.load());
             auditionBeat = std::fmod(auditionBeat + len * abps, loop);
             shownBeat.store(auditionBeat);
             hostWasPlaying = false;
@@ -299,6 +311,7 @@ void PryzmAudioProcessor::loadFile(const juce::File& file) {
         juce::String err;
         std::shared_ptr<Analysis> a;
         std::shared_ptr<AudioClip> heard;
+        double start = 0.0; // seconds into the file the material starts
         try { // an exception escaping this thread would take the whole host down
             if (file.hasFileExtension("mid;midi")) {
                 juce::FileInputStream in(file);
@@ -324,7 +337,17 @@ void PryzmAudioProcessor::loadFile(const juce::File& file) {
                         }
                     }
                     if (notes.empty()) err = file.getFileName() + " has no notes";
-                    else a = std::make_shared<Analysis>(analyseNotes(std::move(notes), fileBpm));
+                    else {
+                        // from the bar of the first note, kMaxBars long
+                        double first = notes.front().start;
+                        for (const auto& n : notes) first = juce::jmin(first, n.start);
+                        const double from = std::floor(first / 4.0) * 4.0, to = from + kMaxBars * 4.0;
+                        std::vector<Note> kept;
+                        for (auto n : notes)
+                            if (n.start < to) { n.start -= from; n.length = juce::jmin(n.length, to - from - n.start); kept.push_back(n); }
+                        std::sort(kept.begin(), kept.end(), [](const Note& x, const Note& y) { return x.start < y.start; });
+                        a = std::make_shared<Analysis>(analyseNotes(std::move(kept), fileBpm));
+                    }
                 }
             } else {
                 juce::AudioFormatManager formats;
@@ -333,7 +356,7 @@ void PryzmAudioProcessor::loadFile(const juce::File& file) {
                 if (reader == nullptr || reader->lengthInSamples <= 0 || reader->sampleRate <= 0) {
                     err = "Can't read " + file.getFileName();
                 } else {
-                    const int len = (int) juce::jmin<juce::int64>(reader->lengthInSamples, (juce::int64) (kMaxSeconds * reader->sampleRate));
+                    int len = (int) juce::jmin<juce::int64>(reader->lengthInSamples, (juce::int64) (kMaxSeconds * reader->sampleRate));
                     juce::AudioBuffer<float> raw((int) juce::jmax(1u, reader->numChannels > 1 ? 2u : 1u), len);
                     reader->read(&raw, 0, len, 0, true, raw.getNumChannels() > 1);
                     std::vector<float> mono((size_t) len);
@@ -345,6 +368,15 @@ void PryzmAudioProcessor::loadFile(const juce::File& file) {
                     raw.setSize(0, 0);
                     double fileBpm = hostBpm;
                     bpmFromName(file.getFileNameWithoutExtension().toStdString(), fileBpm);
+                    // A clip dragged from Live arrives as its whole source file (Live passes the file,
+                    // not the clip's region): keep the bars from the first one that sounds, up to kMaxBars.
+                    {
+                        const auto window = soundingBars(mono.data(), len, 4.0 * 60.0 / fileBpm * reader->sampleRate);
+                        mono.erase(mono.begin() + window.second, mono.end());
+                        mono.erase(mono.begin(), mono.begin() + window.first);
+                        len = (int) mono.size();
+                        start = window.first / reader->sampleRate;
+                    }
                     a = std::make_shared<Analysis>(analyseAudio(mono.data(), len, reader->sampleRate, fileBpm, 0.0, kind));
                     if (a->notes.empty()) { err = "Couldn't hear any notes in " + file.getFileName(); a.reset(); }
                     // the audition copy, at the session's rate
@@ -365,12 +397,13 @@ void PryzmAudioProcessor::loadFile(const juce::File& file) {
         } catch (...) {
             a.reset(); err = "Couldn't read " + file.getFileName();
         }
-        juce::MessageManager::callAsync([self, file, a, heard, err] {
+        juce::MessageManager::callAsync([self, file, a, heard, err, start] {
             auto* p = self.get();
             if (p == nullptr) return;
             p->analysing = false;
             if (a == nullptr) { p->error = err; p->notify(); return; }
             p->sourcePath = file.getFullPathName();
+            p->sourceStart = start;
             p->install(a, file.getFileNameWithoutExtension(), heard, 0.0);
         });
     });
@@ -380,16 +413,18 @@ void PryzmAudioProcessor::loadAuditionAudio(const juce::File& file) {
     if (!file.existsAsFile() || file.hasFileExtension("mid;midi")) return;
     const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     juce::WeakReference<PryzmAudioProcessor> self(this);
-    pool.addJob([self, file, fs] {
+    pool.addJob([self, file, fs, start = sourceStart] {
         std::shared_ptr<AudioClip> heard;
         try {
             juce::AudioFormatManager formats;
             formats.registerBasicFormats();
             std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
             if (reader == nullptr || reader->sampleRate <= 0) return;
-            const int keep = (int) juce::jmin<juce::int64>(reader->lengthInSamples, (juce::int64) (kMaxAuditionSeconds * reader->sampleRate));
-            juce::AudioBuffer<float> raw(reader->numChannels > 1 ? 2 : 1, juce::jmax(1, keep));
-            reader->read(&raw, 0, keep, 0, true, raw.getNumChannels() > 1);
+            const auto from = (juce::int64) (start * reader->sampleRate);
+            const int keep = (int) juce::jlimit<juce::int64>(0, (juce::int64) (kMaxAuditionSeconds * reader->sampleRate), reader->lengthInSamples - from);
+            if (keep <= 0) return;
+            juce::AudioBuffer<float> raw(reader->numChannels > 1 ? 2 : 1, keep);
+            reader->read(&raw, 0, keep, from, true, raw.getNumChannels() > 1);
             if (raw.getNumChannels() > 1) { raw.addFrom(0, 0, raw, 1, 0, keep); raw.applyGain(0, 0, keep, 0.5f); }
             heard = std::make_shared<AudioClip>();
             heard->rate = fs;
@@ -408,7 +443,7 @@ void PryzmAudioProcessor::loadAuditionAudio(const juce::File& file) {
 }
 
 void PryzmAudioProcessor::armCapture() {
-    const int idx = juce::jlimit(0, 3, juce::roundToInt(apvts.getRawParameterValue(PzIds::captureBars)->load()));
+    const int idx = juce::jlimit(0, 2, juce::roundToInt(apvts.getRawParameterValue(PzIds::captureBars)->load()));
     const int bars = 2 << idx;
     const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     captureState.store(0);
@@ -434,6 +469,7 @@ void PryzmAudioProcessor::clearMaterial() {
     clip.reset();
     sourceName.clear();
     sourcePath.clear();
+    sourceStart = 0.0;
     anchorBeat.store(0.0);
     guesses.clear();
     hintedKey = false;
@@ -677,6 +713,7 @@ void PryzmAudioProcessor::timerCallback() {
                 p->analysing = false;
                 if (a == nullptr) { p->error = "Couldn't hear any notes in the capture: is the track playing into PRYZM?"; p->notify(); return; }
                 p->sourcePath.clear();
+                p->sourceStart = 0.0;
                 const auto bar = (int) std::floor(anchor / 4.0) + 1;
                 p->install(a, "capture from bar " + juce::String(bar), heard, anchor);
             });
@@ -717,8 +754,7 @@ juce::File PryzmAudioProcessor::exportMidi(int o) {
     constexpr int tpq = 960;
     juce::MidiMessageSequence seq;
     seq.addEvent(juce::MidiMessage::textMetaEvent(3, "PRYZM " + juce::String(p->key.name())), 0);
-    const double b = analysis != nullptr ? analysis->bpm : bpm.load();
-    seq.addEvent(juce::MidiMessage::tempoMetaEvent(juce::roundToInt(60000000.0 / juce::jmax(20.0, b))), 0);
+    seq.addEvent(juce::MidiMessage::tempoMetaEvent(juce::roundToInt(60000000.0 / juce::jmax(20.0, bpm.load()))), 0); // the project's tempo
     seq.addEvent(juce::MidiMessage::timeSignatureMetaEvent(4, 4), 0);
     for (const auto& e : events) {
         const double on = std::round(e.start * tpq), off = std::round((e.start + e.length) * tpq);
@@ -752,6 +788,7 @@ void PryzmAudioProcessor::storeMaterial(juce::ValueTree& state) const {
     juce::ValueTree m("material");
     m.setProperty("name", sourceName, nullptr);
     m.setProperty("path", sourcePath, nullptr);
+    m.setProperty("start", sourceStart, nullptr);
     m.setProperty("anchor", anchorBeat.load(), nullptr);
     m.setProperty("bpm", analysis->bpm, nullptr);
     m.setProperty("length", analysis->lengthBeats, nullptr);
@@ -804,6 +841,7 @@ void PryzmAudioProcessor::restoreMaterial(const juce::ValueTree& state) {
         for (size_t i = 0; i < ovw.getSize(); ++i) a->overview.push_back((float) (uint8_t) ovw[i] / 255.0f);
     sourceName = m.getProperty("name").toString();
     sourcePath = m.getProperty("path").toString();
+    sourceStart = (double) m.getProperty("start", 0.0);
     anchorBeat.store((double) m.getProperty("anchor", 0.0));
     materialBpm.store(a->bpm);
     analysis = a;

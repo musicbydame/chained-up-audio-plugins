@@ -69,7 +69,8 @@ public:
     void setData(const PlayData* d) { data = d; } // audio thread only (see the processor)
     // Plays [beat, beat + beats per sample * n). jump: the position isn't continuous with the
     // last block (relocate / start), so held notes are released first.
-    void process(float* l, float* r, int n, double startBeat, double bpm, bool jump, bool withAudio, float chordGain, float audioGain);
+    // audioBpm: the source audio's own tempo (0: the same as bpm); it's varispeeded to follow bpm.
+    void process(float* l, float* r, int n, double startBeat, double bpm, bool jump, bool withAudio, float chordGain, float audioGain, double audioBpm = 0.0);
     void stop();
     Synth& synth() { return syn; }
     double lastBeat() const { return last; }

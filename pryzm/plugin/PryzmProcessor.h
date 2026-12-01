@@ -40,6 +40,7 @@ public:
     static constexpr int kOptions = 8;
     static constexpr double kMaxSeconds = 180.0;
     static constexpr double kMaxAuditionSeconds = 120.0;
+    static constexpr int kMaxBars = 8; // material is cut to this; the chords never run longer
 
     PryzmAudioProcessor();
     ~PryzmAudioProcessor() override;
@@ -147,6 +148,7 @@ private:
     std::shared_ptr<const pryzm::Analysis> analysis;
     std::shared_ptr<const pryzm::AudioClip> clip;
     juce::String sourceName, sourcePath, error;
+    double sourceStart = 0.0; // seconds into the source file the material starts
     std::atomic<double> anchorBeat { 0.0 };   // host beat (ppq) where the material's beat 0 sits; 0 for files
     std::atomic<double> materialBpm { 120.0 }; // the material's own tempo (auditions run at it)
     bool analysing = false, generating = false;
