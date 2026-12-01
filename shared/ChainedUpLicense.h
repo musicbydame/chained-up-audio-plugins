@@ -42,7 +42,7 @@ inline juce::File licenseFile() {
 #endif
 }
 
-/// Offline-only license check for a Chained Up Audio product ID (e.g. "umbra", "gyze").
+/// Offline-only license check for a Chained Up Audio product ID (e.g. "umbra", "seizmic").
 /// Call on processor/editor construction or UI timer only — NEVER on the audio thread.
 inline LicenseCheckResult checkLicenseOffline(const juce::String& productId) {
 #if !CHAINEDUP_ENABLE_LICENSING

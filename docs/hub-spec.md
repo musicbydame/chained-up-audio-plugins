@@ -81,7 +81,7 @@ Support the suite's 3 hardware finishes as CSS custom properties (`[data-finish=
 | `STARBURZT` | `com.chainedupaudio.starburzt` | `Sbzt` | `aufx` (`kAudioUnitType_Effect`) | Dynamics / Transient | Yes |
 
 > [!NOTE]
-> Check `CMakeLists.txt` at implementation time for any newly added plugins (e.g., `assets/icons/gyze.png` and `docs/images/gyze.png` already exist in the repo). The Hub must be **data-driven from `catalog.json`**, never hardcoded to 8 plugins.
+> Check `CMakeLists.txt` at implementation time for any newly added plugins (e.g., `assets/icons/seizmic.png` and `docs/images/seizmic.png` already exist in the repo). The Hub must be **data-driven from `catalog.json`**, never hardcoded to 8 plugins.
 
 ### Standard macOS File System Paths
 - **User VST3 (primary install target):** `~/Library/Audio/Plug-Ins/VST3/<PRODUCT_NAME>.vst3`
@@ -258,7 +258,7 @@ Each plugin in **PluginsView** clearly communicates both **entitlement** and **i
 ## 8. Small Supporting Changes in `chained-up-audio-plugins`
 
 1. **Per-plugin versions in `CMakeLists.txt`:** Currently all plugins inherit `project(Umbra VERSION 0.1.0)`. Add explicit `VERSION` parameters to each `juce_add_plugin(...)` call (or load them from a shared CMake map / `catalog.json`) so `Info.plist` reflects independent plugin releases.
-2. **`hub/catalog.json`:** Single source of truth for all plugins (including any newly added ones like `GYZE`), mapping `id`, `productName`, `bundleId`, `auType`, `auSubType`, `manufacturer`, `version`, `category`, `tagline`, `iconPath`, `previewPath`, and `buildArtifactSubpath`.
+2. **`hub/catalog.json`:** Single source of truth for all plugins (including any newly added ones like `SEIZMIC`), mapping `id`, `productName`, `bundleId`, `auType`, `auSubType`, `manufacturer`, `version`, `category`, `tagline`, `iconPath`, `previewPath`, and `buildArtifactSubpath`.
 3. **Optional `shared/ChainedUpLicense.h` (Phase 4):** Gated by `-DCHAINEDUP_ENABLE_LICENSING=OFF` by default so normal local DSP iteration is never slowed down.
 
 ---
@@ -278,7 +278,7 @@ Each plugin in **PluginsView** clearly communicates both **entitlement** and **i
 ## 10. Guardrails for the Implementing Agent
 
 - **Inspect `dame-master-hub` first** to match its UI cleanliness, spacing, and visual hierarchy before building screens.
-- **Keep `catalog.json` dynamic** — verify all plugins currently in `CMakeLists.txt` (including `gyze` if present) rather than hardcoding a fixed list.
+- **Keep `catalog.json` dynamic** — verify all plugins currently in `CMakeLists.txt` (including `seizmic` if present) rather than hardcoding a fixed list.
 - **Never commit private signing keys** — any local dev Ed25519 private key must live outside the repo (e.g. `~/.config/chained-up-hub-dev/dev.key`) and be gitignored.
 - **Never run heavy work or network I/O on the audio thread** in `ChainedUpLicense.h`.
 - **Keep `CHAINEDUP_ENABLE_LICENSING` `OFF` by default** in `CMakeLists.txt` until the user explicitly opts in.

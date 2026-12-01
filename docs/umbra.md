@@ -1,4 +1,4 @@
-<img src="../assets/icon.svg" width="64" height="64" alt="">
+<img src="../assets/icons/umbra.png" width="64" height="64" alt="UMBRA">
 
 # UMBRA
 
@@ -23,12 +23,12 @@ cmake --build build/release
 
 On macOS this builds `UMBRA.vst3` and `UMBRA.component` and copies them to
 `~/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/Components`
-(turn this off with `-DUMBRA_INSTALL_PLUGIN=OFF`). In Live 12: *Settings → Plug-Ins*,
+(turn this off with `-DCHAINEDUP_INSTALL_PLUGINS=OFF`). In Live 12: *Settings → Plug-Ins*,
 enable *Use VST3 Plug-In Custom Folder* or the system folders, then *Rescan*.
 
 For a universal macOS binary add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"`.
 
-Core only (no JUCE, fast): `cmake -S . -B build/core -DUMBRA_BUILD_PLUGIN=OFF`, then run
+Core only (no JUCE, fast): `cmake -S . -B build/core -DCHAINEDUP_BUILD_PLUGINS=OFF`, then run
 `build/core/umbra_tests`.
 
 ## Tests
@@ -77,11 +77,11 @@ channels are linked.
 ## Layout
 
 ```
-core/     pure C++17, no JUCE: Fft, SpectralOps (detector/mask), Suppressor, DynamicEq, AnalysisTap
-plugin/   JUCE processor, editor, spectrum display, look-and-feel
-tests/    core tests + JS reference driver
-tools/    umbra-render, umbra-snapshot
-docs/     design write-up and the JS reference model
+plugins/umbra/core/    pure C++17, no JUCE: Suppressor, DynamicEq, Params (uses shared/dsp/Fft, SpectralOps, AnalysisTap)
+plugins/umbra/plugin/  JUCE processor, editor, spectrum display, presets
+plugins/umbra/tests/   core tests + JS reference driver
+plugins/umbra/tools/   umbra-render, umbra-snapshot
+docs/                  design write-up and the JS reference model
 ```
 
 UMBRA by Chained Up Audio. This is an independent design, not affiliated with oeksound.

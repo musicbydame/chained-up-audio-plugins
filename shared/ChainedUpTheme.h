@@ -15,7 +15,7 @@
 //    "bandOn" property marks it, and TextButton::buttonOnColourId is its colour
 namespace Cua {
 
-enum class Finish { Chrome = 0, Frost, Lime };
+enum class Finish { Chrome = 0, Frost, Lime, Sunset }; // Sunset: mock-up only, see CUA_FINISH
 
 // ---- the current palette (set by setFinish; never cache these in static copies)
 inline juce::Colour bg;        // plate / card surface

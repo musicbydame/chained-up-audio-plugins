@@ -27,6 +27,38 @@ inline void addSmooth(juce::Path& p, const juce::Point<float>* pts, int n, bool 
     }
 }
 
+// Waveform / level columns as one filled outline: the top edge left to right, the bottom edge
+// back. Thin translucent rectangles side by side blend twice where they overlap and leave seams
+// where they don't (combs, moire, hairlines); one anti-aliased outline has neither.
+// add() the columns' centres left to right; gap() ends a run where there is no data.
+class Envelope {
+public:
+    explicit Envelope(float halfColumnWidth = 0.5f, float minThickness = 1.0f) : hw(halfColumnWidth), minThick(minThickness) {}
+    void add(float x, float yTop, float yBot) {
+        top.push_back({ x, yTop });
+        bot.push_back({ x, juce::jmax(yBot, yTop + minThick) });
+    }
+    void gap() {
+        if (top.empty()) return;
+        path.startNewSubPath(top.front().x - hw, top.front().y);
+        for (const auto& p : top) path.lineTo(p);
+        path.lineTo(top.back().x + hw, top.back().y);
+        path.lineTo(bot.back().x + hw, bot.back().y);
+        for (auto it = bot.rbegin(); it != bot.rend(); ++it) path.lineTo(*it);
+        path.lineTo(bot.front().x - hw, bot.front().y);
+        path.closeSubPath();
+        top.clear();
+        bot.clear();
+    }
+    const juce::Path& done() { gap(); return path; }
+    void clear() { path.clear(); top.clear(); bot.clear(); }
+
+private:
+    float hw, minThick;
+    std::vector<juce::Point<float>> top, bot;
+    juce::Path path;
+};
+
 // PROTOTYPE "acoustic atmosphere" look (from the brand board): fine square grid, neon traces with
 // a layered bloom and a hot core, and fills pulled right back so the lines carry the picture.
 // On by default; CUA_SPECTRUM=classic shows the previous look for comparison.
