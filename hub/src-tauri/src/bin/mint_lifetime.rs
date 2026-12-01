@@ -1,7 +1,8 @@
 fn main() {
-    let email = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "emad9ahang@gmail.com".to_string());
+    let Some(email) = std::env::args().nth(1) else {
+        eprintln!("Usage: mint_lifetime <owner@email.com>   Mint and install this Mac's owner lifetime licence");
+        std::process::exit(1);
+    };
     match chained_up_audio_hub_lib::mint_owner_lifetime_license(&email) {
         Ok(summary) => {
             println!(
