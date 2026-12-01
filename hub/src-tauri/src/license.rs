@@ -172,7 +172,25 @@ pub fn issue_email_lifetime_code(email: &str) -> Result<String, String> {
     let signing_key = load_or_create_dev_signing_key()?;
     let msg = email_lifetime_message(&norm, "all");
     let sig = signing_key.sign(msg.as_bytes());
-    Ok(format!("CUA2-{}", BASE64URL.encode(sig.to_bytes())))
+    let code = format!("CUA2-{}", BASE64URL.encode(sig.to_bytes()));
+    // no code leaves this Mac unrecorded: a failed write fails the issue
+    record_issued_license(&paths::issued_licenses_path(), &norm, &code)?;
+    Ok(code)
+}
+
+/// Appends one issued code to the ledger of every licence this generator has made.
+pub fn record_issued_license(ledger: &std::path::Path, email: &str, code: &str) -> Result<(), String> {
+    use std::io::Write;
+    if let Some(parent) = ledger.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Failed to create licence ledger dir: {e}"))?;
+    }
+    let line = serde_json::json!({ "issued_at": Utc::now().to_rfc3339(), "email": email, "scope": "all", "code": code });
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(ledger)
+        .map_err(|e| format!("Failed to open licence ledger {}: {e}", ledger.display()))?;
+    writeln!(f, "{line}").map_err(|e| format!("Failed to record issued licence: {e}"))
 }
 
 /// Verify an email-bound `CUA2-...` code against the embedded Ed25519 public key.
@@ -698,6 +716,24 @@ pub fn request_friend_license_email(friend_email: &str) -> Result<String, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn issued_licenses_are_appended_to_the_ledger() {
+        let dir = std::env::temp_dir().join(format!("cua-ledger-test-{}", std::process::id()));
+        let ledger = dir.join("issued-licenses.jsonl");
+        let _ = fs::remove_dir_all(&dir);
+        record_issued_license(&ledger, "a@b.co", "CUA2-one").unwrap();
+        record_issued_license(&ledger, "c@d.co", "CUA2-two").unwrap();
+        let lines: Vec<serde_json::Value> = fs::read_to_string(&ledger)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["email"], "a@b.co");
+        assert_eq!(lines[1]["code"], "CUA2-two");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn ed25519_email_lifetime_verify_and_mismatch() {
