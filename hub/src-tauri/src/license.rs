@@ -16,7 +16,7 @@ use crate::paths;
 const MACHINE_SALT: &str = "chained-up-audio-hub::machine-v1::";
 pub const ISSUER_EMAIL: &str = "musicbydame.us@gmail.com";
 
-/// 32-byte Ed25519 public key corresponding to Emad's local signing key (~/.config/chained-up-hub-dev/dev.key).
+/// 32-byte Ed25519 public key corresponding to Dame's local signing key (~/.config/chained-up-hub-dev/dev.key).
 /// Safe to embed in the repo and distributed apps — cannot mint keys, only verify them.
 pub const EMBEDDED_PUBLIC_KEY_HEX: &str =
     "99a0aa07faad8af324eb6b972ea3684892ed9242e2f072325312ea18ca2f64f3";
@@ -112,7 +112,7 @@ fn read_macos_platform_uuid() -> Option<String> {
     None
 }
 
-/// Load or create Emad's Ed25519 signing key outside the repo (~/.config/chained-up-hub-dev/dev.key).
+/// Load or create Dame's Ed25519 signing key outside the repo (~/.config/chained-up-hub-dev/dev.key).
 pub fn load_or_create_dev_signing_key() -> Result<SigningKey, String> {
     let key_path = paths::dev_key_path();
     if key_path.exists() {
@@ -163,7 +163,7 @@ fn embedded_verifying_key() -> Result<VerifyingKey, String> {
     Ok(signing.verifying_key())
 }
 
-/// Issue a signed, email-bound lifetime activation code (`CUA2-...`) using Emad's private key.
+/// Issue a signed, email-bound lifetime activation code (`CUA2-...`) using Dame's private key.
 pub fn issue_email_lifetime_code(email: &str) -> Result<String, String> {
     let norm = normalize_email(email);
     if !norm.contains('@') || !norm.contains('.') {
@@ -697,7 +697,7 @@ pub fn deactivate_machine() -> Result<(), String> {
     Ok(())
 }
 
-/// Open the default mail client with a pre-filled license request to Emad.
+/// Open the default mail client with a pre-filled license request to Dame.
 pub fn request_friend_license_email(friend_email: &str) -> Result<String, String> {
     let norm = normalize_email(friend_email);
     if !norm.contains('@') || !norm.contains('.') {
@@ -705,7 +705,7 @@ pub fn request_friend_license_email(friend_email: &str) -> Result<String, String
     }
     let subject = "Chained%20Up%20Audio%20Lifetime%20License%20Request";
     let body = format!(
-        "Hey%20Emad%2C%0A%0APlease%20send%20my%20Chained%20Up%20Audio%20lifetime%20license%20code%20for%20this%20email%3A%0A%0AEmail%3A%20{}%0A",
+        "Hey%20Dame%2C%0A%0APlease%20send%20my%20Chained%20Up%20Audio%20lifetime%20license%20code%20for%20this%20email%3A%0A%0AEmail%3A%20{}%0A",
         norm.replace('@', "%40")
     );
     let mailto = format!("mailto:{ISSUER_EMAIL}?subject={subject}&body={body}");
