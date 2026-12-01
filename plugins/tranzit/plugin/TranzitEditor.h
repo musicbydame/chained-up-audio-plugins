@@ -2,6 +2,7 @@
 #include "ChainedUpLicense.h"
 
 #include "ChainedUpFrameRate.h"
+#include "ChainedUpSpectrum.h"
 #include "ChainedUpTheme.h"
 #include "TranzitProcessor.h"
 
@@ -138,7 +139,7 @@ private:
     static constexpr int kShades = 24;
     static int shadeIndex(float hz);
     static juce::Colour shadeColour(int index);
-    std::array<juce::RectangleList<float>, kShades + 1> shadeLists; // reused each frame
+    std::array<cua::spec::Envelope, kShades + 1> shadeLists; // reused each frame
 
     TranzitAudioProcessor& proc;
     std::vector<Bin> bins = std::vector<Bin>(kBins);

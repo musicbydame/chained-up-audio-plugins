@@ -52,6 +52,7 @@ public:
     }
     const juce::Path& done() { gap(); return path; }
     void clear() { path.clear(); top.clear(); bot.clear(); }
+    void restart(float halfColumnWidth) { clear(); hw = halfColumnWidth; } // keeps its storage
 
 private:
     float hw, minThick;
