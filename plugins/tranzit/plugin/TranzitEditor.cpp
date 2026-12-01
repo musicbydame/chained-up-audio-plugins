@@ -517,17 +517,21 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
         }
         // the bass, shaded by pitch: bars grouped into kShades colours, one fill per colour
         // (a colour change and a fill per bar was most of the frame's cost)
-        for (auto& l : shadeLists) l.clear(); // keeps its storage
+        for (auto& l : shadeLists) l.restart(binW * 0.5f);
+        int prevShade = -1;
         for (int k = a; k < b; ++k) {
             const auto& x = from[(size_t) k];
-            const float y0 = yv(x.outMax, bassScale), y1 = yv(x.outMin, bassScale) + 0.6f;
-            shadeLists[(size_t) shadeIndex(x.hz)].addWithoutMerging(Rectangle<float>(xOf(k) - binW * 0.5f, y0, binW + 0.6f, y1 - y0));
+            const int s = shadeIndex(x.hz);
+            if (prevShade >= 0 && s != prevShade) shadeLists[(size_t) prevShade].gap();
+            prevShade = s;
+            shadeLists[(size_t) s].add(xOf(k), yv(x.outMax, bassScale), yv(x.outMin, bassScale) + 0.6f);
         }
-        for (int c = 0; c <= kShades; ++c)
-            if (!shadeLists[(size_t) c].isEmpty()) {
-                g.setColour(shadeColour(c).withMultipliedAlpha(alpha * raw));
-                g.fillRectList(shadeLists[(size_t) c]);
-            }
+        for (int c = 0; c <= kShades; ++c) {
+            const auto& shape = shadeLists[(size_t) c].done();
+            if (shape.isEmpty()) continue;
+            g.setColour(shadeColour(c).withMultipliedAlpha(alpha * raw));
+            g.fillPath(shape);
+        }
         // the kick keeps its real waveform (every cycle visible); the atmosphere look adds a neon
         // halo around that shape and a bright rim, rather than replacing it with an envelope
         const Path kick = wave(a, b, kickScale, kLo, kHi);

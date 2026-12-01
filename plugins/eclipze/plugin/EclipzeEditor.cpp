@@ -365,7 +365,7 @@ void EclipzeView::paintOverview(Graphics& g, const RefTrack* t) {
         overview.name = t->name;
         overview.lufs = t->wholeLufs;
         overview.area = a;
-        cua::spec::Envelope peaks, rms;
+        cua::spec::Envelope peakEnv, rmsEnv;
         // peak normaliser so quiet masters still fill the lane
         float top = 1e-3f;
         for (int c = 0; c < cols; ++c) top = jmax(top, -t->peakLo[(size_t) c], t->peakHi[(size_t) c]);
@@ -379,11 +379,11 @@ void EclipzeView::paintOverview(Graphics& g, const RefTrack* t) {
                 rms = jmax(rms, t->rms[(size_t) c]);
             }
             const float cx = a.getX() + (float) x + 0.5f;
-            peaks.add(cx, mid - hi / top * half, mid - lo / top * half);
-            rms.add(cx, mid - rms / top * half, mid + rms / top * half);
+            peakEnv.add(cx, mid - hi / top * half, mid - lo / top * half);
+            rmsEnv.add(cx, mid - rms / top * half, mid + rms / top * half);
         }
-        overview.peaks = peaks.done();
-        overview.rms = rms.done();
+        overview.peaks = peakEnv.done();
+        overview.rms = rmsEnv.done();
     }
     // peaks light, the average level (RMS) deeper inside them; the played part stronger
     const float split = a.getX() + std::floor(playedTo * a.getWidth());

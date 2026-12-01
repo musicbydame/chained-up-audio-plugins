@@ -199,7 +199,8 @@ Path QzSpectrum::curve(const std::vector<float>& db, bool closed) const {
     const double fs = proc.sampleRateNow();
     Path p;
     const int w = (int) a.getWidth();
-    bool started = false;
+    std::vector<Point<float>> pts;
+    pts.reserve((size_t) (w / 2 + 1));
     for (int x = 0; x <= w; x += 2) {
         const float f0 = kLoHz * std::pow(kHiHz / kLoHz, (float) x / (float) w);
         const float f1 = kLoHz * std::pow(kHiHz / kLoHz, (float) (x + 2) / (float) w);
@@ -213,11 +214,13 @@ Path QzSpectrum::curve(const std::vector<float>& db, bool closed) const {
             v = -200.0f;
             for (int i = jlimit(0, kBins - 1, (int) b0); i <= jlimit(0, kBins - 1, (int) b1); ++i) v = jmax(v, db[(size_t) i]);
         }
-        const float px = a.getX() + (float) x, py = yOf(v);
-        if (!started) { p.startNewSubPath(px, closed ? a.getBottom() : py); if (closed) p.lineTo(px, py); started = true; }
-        else p.lineTo(px, py);
+        pts.push_back({ a.getX() + (float) x, yOf(v) });
     }
-    if (closed) { p.lineTo(a.getRight(), a.getBottom()); p.closeSubPath(); }
+    if (pts.empty()) return p;
+    // a smooth curve through the points, so narrow harmonic peaks are rounded, not sharp V's
+    if (closed) p.startNewSubPath(pts.front().x, a.getBottom());
+    cua::spec::addSmooth(p, pts.data(), (int) pts.size(), !closed);
+    if (closed) { p.lineTo(pts.back().x, a.getBottom()); p.closeSubPath(); }
     return p;
 }
 
