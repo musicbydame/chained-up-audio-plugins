@@ -30,6 +30,17 @@ pub fn find_local_build_bundle(
     plugin: &CatalogPlugin,
     format: PluginFormat,
 ) -> Option<PathBuf> {
+    let bundle_name = format!("{}.{}", plugin.product_name, format.extension());
+
+    // 1. Prefer plug-in bundles embedded inside Chained Up Audio Hub.app/Contents/Resources/bundles/
+    if let Some(bundled_dir) = paths::bundled_plugins_dir() {
+        let bundled = bundled_dir.join(&bundle_name);
+        if bundled.exists() {
+            return Some(bundled);
+        }
+    }
+
+    // 2. Fall back to local CMake build output during development.
     let repo = paths::detect_repo_root()?;
     let subpath = match format {
         PluginFormat::Au => plugin
@@ -42,7 +53,6 @@ pub fn find_local_build_bundle(
         PluginFormat::Vst3 => "VST3",
         PluginFormat::Au => "AU",
     };
-    let bundle_name = format!("{}.{}", plugin.product_name, format.extension());
 
     let candidate_build_dirs = [
         repo.join(&catalog.default_build_dir),

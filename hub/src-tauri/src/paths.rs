@@ -63,6 +63,18 @@ pub fn system_plugin_bundle_path(product_name: &str, format: PluginFormat) -> Pa
     dir.join(format!("{}.{}", product_name, format.extension()))
 }
 
+/// Locate plug-in bundles embedded inside Chained Up Audio Hub.app/Contents/Resources/bundles.
+pub fn bundled_plugins_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let contents_dir = exe.parent()?.parent()?;
+    let bundles = contents_dir.join("Resources/bundles");
+    if bundles.is_dir() {
+        Some(bundles)
+    } else {
+        None
+    }
+}
+
 /// Attempt to locate the chained-up-audio-plugins repository root (for local builds & dev catalog).
 pub fn detect_repo_root() -> Option<PathBuf> {
     if let Ok(env_root) = std::env::var("CHAINEDUP_REPO_ROOT") {
