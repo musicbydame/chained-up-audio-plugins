@@ -14,7 +14,7 @@ use crate::models::{Catalog, DevEntitlement, EntitlementInfo, EntitlementTier, L
 use crate::paths;
 
 const MACHINE_SALT: &str = "chained-up-audio-hub::machine-v1::";
-pub const ISSUER_EMAIL: &str = "emad9ahang@gmail.com";
+pub const ISSUER_EMAIL: &str = "musicbydame.us@gmail.com";
 
 /// 32-byte Ed25519 public key corresponding to Emad's local signing key (~/.config/chained-up-hub-dev/dev.key).
 /// Safe to embed in the repo and distributed apps — cannot mint keys, only verify them.

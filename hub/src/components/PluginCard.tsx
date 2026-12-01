@@ -147,7 +147,8 @@ export function PluginCard({
               disabled={busy}
               onClick={() => onOpenActivate(catalog.licenseProductId)}
             >
-              Activate
+              <Download size={13} />
+              Download
             </button>
           ) : updateAvailable ? (
             <button

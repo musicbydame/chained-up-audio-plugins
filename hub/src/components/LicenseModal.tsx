@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
-import { Mail, X } from "lucide-react";
+import { Copy, Mail, X } from "lucide-react";
+
+// must match ISSUER_EMAIL and the subject in license.rs; the code mailer searches for this subject
+const REQUEST_TO = "musicbydame.us@gmail.com";
+const REQUEST_SUBJECT = "Chained Up Audio Lifetime License Request";
 
 interface Props {
   open: boolean;
@@ -20,6 +24,7 @@ export function LicenseModal({
 }: Props) {
   const [tab, setTab] = useState<"activate" | "request">("activate");
   const [email, setEmail] = useState("");
+  const [copied, setCopied] = useState(false);
   const [key, setKey] = useState("");
   const [err, setErr] = useState<string | null>(null);
 
@@ -151,6 +156,12 @@ export function LicenseModal({
               autoFocus
             />
 
+            <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: "var(--dim)" }}>
+              This opens your mail app with the request ready to send. No mail app (Gmail in a
+              browser)? Copy the request and email it to <b style={{ color: "var(--ink)" }}>{REQUEST_TO}</b>{" "}
+              with the subject “{REQUEST_SUBJECT}”.
+            </p>
+
             {err && (
               <div
                 style={{
@@ -169,6 +180,24 @@ export function LicenseModal({
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
               <button type="button" className="btn" onClick={onClose}>
                 Cancel
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={async () => {
+                  const who = email.trim().toLowerCase();
+                  const text = `To: ${REQUEST_TO}\nSubject: ${REQUEST_SUBJECT}\n\nPlease send my Chained Up Audio lifetime license code for this email:\n\nEmail: ${who || "you@email.com"}\n`;
+                  try {
+                    await navigator.clipboard.writeText(text);
+                    setErr(null);
+                    setCopied(true);
+                  } catch {
+                    setErr(`Couldn't copy. Email ${REQUEST_TO} with the subject above and "Email: ${who}".`);
+                  }
+                }}
+              >
+                <Copy size={13} />
+                {copied ? "Copied" : "Copy Request"}
               </button>
               <button type="submit" className="btn btn-primary" disabled={busy}>
                 <Mail size={13} />

@@ -84,6 +84,10 @@ cargo run --manifest-path hub/src-tauri/Cargo.toml --bin issue_friend_key -- fri
 
 Reply to their email with the generated `CUA2-...` code. It is cryptographically signed with Ed25519 and bound exclusively to `friend@example.com` — entering any other email fails verification.
 
+### Automatic reply drafts
+
+Requests from the Hub go to `musicbydame.us@gmail.com` with the subject "Chained Up Audio Lifetime License Request". `tools/license_mailer.py` runs every 10 minutes (launchd agent `com.chainedupaudio.license-mailer`), finds new requests, mints each code with `issue_friend_key`, and saves a reply **as a Gmail draft** in the same thread. It never sends: review the draft and press Send. It uses the workspace-mcp Gmail login for that account (re-authorise it there if the log shows `invalid_grant`). Log: `~/.local/state/chained-up-license-mailer/mailer.log`.
+
 ## Opt-In C++ Plugin Licensing (`CHAINEDUP_ENABLE_LICENSING`)
 
 C++ plugin license verification lives in `../shared/ChainedUpLicense.h` (wired into all 9 plugins) and is **`OFF` by default** so normal local DSP iteration is unaffected.
@@ -93,4 +97,6 @@ To build with offline `.cualic` enforcement enabled:
 cmake -S . -B build/release -DCHAINEDUP_ENABLE_LICENSING=ON
 cmake --build build/release --target Umbra
 ```
+With licensing on, each plug-in verifies the licence's Ed25519 signature against the embedded public key (Monocypher, fetched and hash-pinned by CMake), so a hand-written `license.cualic` does not unlock anything. Only email lifetime licences (schema v2) are accepted; v1 trial files only unlock inside the Hub. `licence-check` (built with licensing on) prints what a plug-in decides on this Mac and self-tests the check: `licence-check friend@example.com CUA2-...`.
+
 When locked or expired, the plugin displays an activation overlay with an **"Activate in Chained Up Hub"** button (`chainedup://activate?plugin=umbra`) and automatically unlocks within 2 seconds once activated in the Hub.

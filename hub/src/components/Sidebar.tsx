@@ -1,12 +1,9 @@
 import { KeyRound, Layers, Sliders } from "lucide-react";
-import type { Finish, NavScreen } from "../lib/types";
-import { FinishSwitcher } from "./FinishSwitcher";
+import type { NavScreen } from "../lib/types";
 
 interface Props {
   active: NavScreen;
   onSelect: (screen: NavScreen) => void;
-  finish: Finish;
-  onFinishChange: (finish: Finish) => void;
 }
 
 const NAV_ITEMS: {
@@ -20,7 +17,7 @@ const NAV_ITEMS: {
   { id: "suite", label: "Settings", kbd: "⌘3", icon: Sliders },
 ];
 
-export function Sidebar({ active, onSelect, finish, onFinishChange }: Props) {
+export function Sidebar({ active, onSelect }: Props) {
   return (
     <aside className="sidebar">
       <div className="sidebar-top" data-tauri-drag-region>
@@ -58,12 +55,6 @@ export function Sidebar({ active, onSelect, finish, onFinishChange }: Props) {
           );
         })}
       </nav>
-
-      <div className="sidebar-spacer" />
-
-      <div className="sidebar-footer">
-        <FinishSwitcher active={finish} onChange={onFinishChange} />
-      </div>
     </aside>
   );
 }

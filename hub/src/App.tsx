@@ -158,6 +158,14 @@ export function App() {
     } finally {
       setBusy(false);
     }
+    // came here from a plug-in's Download button: finish what they asked for and install it
+    const target = suite?.plugins.find(
+      (p) => p.catalog.id === licenseModalPlugin || p.catalog.licenseProductId === licenseModalPlugin,
+    );
+    if (target && !target.vst3.installed && !target.au.installed) {
+      setLicenseModalOpen(false);
+      await handleInstall(target.catalog.id, target.catalog.formats);
+    }
   };
 
   const handleRequestCode = async (email: string) => {
@@ -205,12 +213,7 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar
-        active={screen}
-        onSelect={setScreen}
-        finish={suite?.activeFinish ?? "chrome"}
-        onFinishChange={handleFinishChange}
-      />
+      <Sidebar active={screen} onSelect={setScreen} />
 
       <div className="main-col">
         <header className="topbar" data-tauri-drag-region>
