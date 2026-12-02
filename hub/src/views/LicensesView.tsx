@@ -177,6 +177,10 @@ export function LicensesView({
               </div>
               {p.entitlement.tier === "owned" ? (
                 <span className="tag tag-ok">Owned</span>
+              ) : p.entitlement.tier === "trial" ? (
+                <span className="tag tag-warn">Trial · {p.entitlement.daysRemaining} days left</span>
+              ) : p.entitlement.tier === "expired" ? (
+                <span className="tag tag-danger">Trial ended</span>
               ) : (
                 <span className="tag">Locked</span>
               )}

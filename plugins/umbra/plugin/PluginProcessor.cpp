@@ -216,7 +216,10 @@ void UmbraAudioProcessor::applyQuality() {
     pendingLatency.store(suppressor.latencySamples());
 }
 
-void UmbraAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, false); }
+void UmbraAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    if (licence.locked()) return processBlockBypassed(buffer, midi); // not activated: behave as bypassed
+    process(buffer, false);
+}
 void UmbraAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, true); }
 
 void UmbraAudioProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBypass) {

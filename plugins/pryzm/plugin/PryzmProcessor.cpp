@@ -289,7 +289,10 @@ void PryzmAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool bypassed) {
     outGain.setTargetValue(bypassed ? 1.0f : juce::Decibels::decibelsToGain(apvts.getRawParameterValue(PzIds::output)->load()));
 }
 
-void PryzmAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, bypassParam->get()); }
+void PryzmAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    if (licence.locked()) return processBlockBypassed(buffer, midi); // not activated: behave as bypassed
+    run(buffer, bypassParam->get());
+}
 void PryzmAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, true); }
 
 void PryzmAudioProcessor::toggleAudition() {

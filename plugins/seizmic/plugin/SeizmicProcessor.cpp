@@ -271,6 +271,7 @@ void SeizmicAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffe
 }
 
 void SeizmicAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
+    if (licence.locked()) return processBlockBypassed(buffer, midiMessages); // not activated: behave as bypassed
     juce::ScopedNoDenormals noDenormals;
 
     if (bypassParam != nullptr && bypassParam->get()) {

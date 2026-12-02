@@ -195,7 +195,10 @@ void ImplozionAudioProcessor::run(juce::AudioBuffer<float>& buffer, juce::MidiBu
     engine.process(buffer.getArrayOfWritePointers(), numCh, n, notePositions.data(), count);
 }
 
-void ImplozionAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { run(buffer, midi, bypassParam->get()); }
+void ImplozionAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    if (licence.locked()) return processBlockBypassed(buffer, midi); // not activated: behave as bypassed
+    run(buffer, midi, bypassParam->get());
+}
 void ImplozionAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { run(buffer, midi, true); }
 
 // ------------------------------------------------------------------------------------ sample mode

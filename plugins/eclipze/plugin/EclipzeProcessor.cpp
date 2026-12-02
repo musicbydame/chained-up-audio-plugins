@@ -258,7 +258,8 @@ void EclipzeAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool bypassed)
     inBlock.store(false);
 }
 
-void EclipzeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) {
+void EclipzeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    if (licence.locked()) return processBlockBypassed(buffer, midi); // not activated: behave as bypassed
     run(buffer, bypass->load() > 0.5f);
 }
 void EclipzeAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, true); }

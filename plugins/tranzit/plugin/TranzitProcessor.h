@@ -2,6 +2,7 @@
 
 #include "Ducker.h"
 
+#include "ChainedUpLicense.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace TzIds {
@@ -39,6 +40,7 @@ public:
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    cua::LicenceGate licence; // locked until activated (or on trial)
     void reset() override { ducker.reset(); }
 
     juce::AudioProcessorEditor* createEditor() override;

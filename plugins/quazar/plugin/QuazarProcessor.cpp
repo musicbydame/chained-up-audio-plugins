@@ -259,7 +259,10 @@ void QuazarAudioProcessor::run(juce::AudioBuffer<float>& buffer, juce::MidiBuffe
     }
 }
 
-void QuazarAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { run(buffer, midi, bypassParam->get()); }
+void QuazarAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    if (licence.locked()) return processBlockBypassed(buffer, midi); // not activated: behave as bypassed
+    run(buffer, midi, bypassParam->get());
+}
 void QuazarAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { run(buffer, midi, true); }
 
 // ------------------------------------------------------------------------------------ listen & fit
