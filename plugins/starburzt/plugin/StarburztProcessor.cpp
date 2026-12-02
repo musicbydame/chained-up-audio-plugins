@@ -189,7 +189,10 @@ void StarburztProcessor::applyWindow() {
     setLatencySamples(engine.latencySamples());
 }
 
-void StarburztProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, false); }
+void StarburztProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    if (licence.locked()) return processBlockBypassed(buffer, midi); // not activated: behave as bypassed
+    process(buffer, false);
+}
 void StarburztProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, true); }
 
 void StarburztProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBypass) {

@@ -161,6 +161,25 @@ inline LicenseCheckResult checkLicenseOffline(const juce::String& productId) {
 #endif
 }
 
+/// Processor-side lock: while locked, processBlock runs the plug-in's own bypass (latency-matched).
+/// Checked on the message thread every 2 s, read lock-free on the audio thread.
+class LicenceGate : private juce::Timer {
+public:
+    LicenceGate() {
+        check();
+#if CHAINEDUP_ENABLE_LICENSING
+        startTimer(2000);
+#endif
+    }
+    ~LicenceGate() override { stopTimer(); }
+    bool locked() const noexcept { return isLocked.load(std::memory_order_relaxed); }
+
+private:
+    void check() { isLocked.store(!checkLicenseOffline({}).isUnlocked(), std::memory_order_relaxed); }
+    void timerCallback() override { check(); }
+    std::atomic<bool> isLocked { false };
+};
+
 /// Optional translucent activation overlay for locked/expired plugins.
 /// Polls license.cualic modification time once every 2s so activating in the Hub
 /// automatically unlocks the open DAW window.

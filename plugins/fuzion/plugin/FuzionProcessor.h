@@ -3,6 +3,7 @@
 #include "ChainedUpPresets.h"
 #include "FuzionEngine.h"
 
+#include "ChainedUpLicense.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace FzIds {
@@ -40,6 +41,7 @@ public:
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    cua::LicenceGate licence; // locked until activated (or on trial)
     void reset() override { engine.reset(); }
 
     juce::AudioProcessorEditor* createEditor() override;

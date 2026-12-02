@@ -154,25 +154,23 @@ INSTALL
 
 3. Open Chained Up Audio Hub.
 
-INSTALL THE PLUG-INS
---------------------
-4. Click Install on the plug-ins you want.
-5. Rescan plug-ins: Ableton (Settings > Plug-Ins > Rescan), FL Studio
-   (Options > Manage plugins > Find installed plugins), or restart Logic.
-6. Open a plug-in. Until it's activated it shows "Activate in Chained Up
-   Audio Hub". Click "Start 14-day free trial" to use all of them now.
-
-GET YOUR FREE LIFETIME CODE
----------------------------
-7. In the Hub, click Activate on any plug-in. On the "Request Code" tab,
-   type your email and click "Request Lifetime Code". Your mail app opens
-   with the request ready: just send it.
+GET YOUR FREE LIFETIME LICENSE
+------------------------------
+4. In the Hub, click "Activate Key" (top right), then the "Request Code"
+   tab. Type your email and click "Request Lifetime Code". Your mail app
+   opens with the request ready: just send it.
    No mail app (you use Gmail in a browser)? Click "Copy Request" and
    email it yourself to musicbydame.us@gmail.com.
-8. Dame replies with a code that starts with CUA2-. It only works with the
+5. Dame replies with a code that starts with CUA2-. It only works with the
    email you typed, so use that same email to activate.
-9. Click Activate again, open the "Activate" tab, and enter your email and
-   the code. Every plug-in unlocks, including any already open in your DAW.
+6. Click "Activate Key" again, stay on the "Activate" tab, and enter your
+   email and the code. Every plug-in unlocks.
+
+INSTALL THE PLUG-INS
+--------------------
+7. Click Install on the plug-ins you want.
+8. Rescan plug-ins: Ableton (Settings > Plug-Ins > Rescan), FL Studio
+   (Options > Manage plugins > Find installed plugins), or restart Logic.
 EOF
 
 echo "==> Creating archive $ZIP_PATH..."

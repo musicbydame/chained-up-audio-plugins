@@ -25,6 +25,7 @@ fn get_suite_state() -> Result<SuiteState, String> {
     let machine_id = license::compute_machine_id();
     let machine_id_short = license::short_machine_id(&machine_id);
     let (license_summary, entitlements) = license::evaluate_license(&cat, &machine_id);
+    let plugin_trial = license::plugin_trial_entitlement();
 
     let plugins: Vec<PluginState> = cat
         .plugins
@@ -47,6 +48,8 @@ fn get_suite_state() -> Result<SuiteState, String> {
             let entitlement = entitlements
                 .get(&p.license_product_id)
                 .cloned()
+                .filter(|e| !matches!(e.tier, EntitlementTier::Locked))
+                .or_else(|| plugin_trial.clone()) // not activated: show the plug-ins' trial, if any
                 .unwrap_or(EntitlementInfo {
                     tier: EntitlementTier::Locked,
                     expires_at: None,

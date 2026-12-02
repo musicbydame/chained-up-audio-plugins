@@ -225,7 +225,10 @@ void TranzitAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypa
     }
 }
 
-void TranzitAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, false); }
+void TranzitAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    if (licence.locked()) return processBlockBypassed(buffer, midi); // not activated: behave as bypassed
+    run(buffer, false);
+}
 void TranzitAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, true); }
 
 void TranzitAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {

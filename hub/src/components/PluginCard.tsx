@@ -66,12 +66,12 @@ export function PluginCard({
 
   const renderStatusPill = () => {
     if (entitlement.tier === "expired") {
-      return <span className="tag tag-danger">Expired</span>;
+      return <span className="tag tag-danger">Trial ended</span>;
     }
     if (entitlement.tier === "trial") {
       return (
         <span className="tag tag-warn">
-          Trial · {entitlement.daysRemaining ?? 14}d
+          Trial · {entitlement.daysRemaining ?? 14} {entitlement.daysRemaining === 1 ? "day" : "days"} left
         </span>
       );
     }

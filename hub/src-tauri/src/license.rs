@@ -55,6 +55,20 @@ pub struct EmailLifetimeLicenseFile {
     pub signature: String,
 }
 
+/// The plug-ins' suite trial (trial.json, started from a plug-in's lock overlay), for display.
+/// The plug-ins check its Mac-bound seal themselves; the Hub only reports the dates.
+pub fn plugin_trial_entitlement() -> Option<EntitlementInfo> {
+    let text = fs::read_to_string(paths::app_support_dir().join("trial.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let ends = DateTime::<Utc>::from_timestamp_millis(v.get("started_ms")?.as_i64()?)? + Duration::days(14);
+    let left_ms = (ends - Utc::now()).num_milliseconds();
+    Some(EntitlementInfo {
+        tier: if left_ms > 0 { EntitlementTier::Trial } else { EntitlementTier::Expired },
+        expires_at: Some(ends.to_rfc3339()),
+        days_remaining: Some(if left_ms > 0 { (left_ms + 86_399_999) / 86_400_000 } else { 0 }),
+    })
+}
+
 pub fn is_dev_mode() -> bool {
     cfg!(feature = "local-dev")
 }
