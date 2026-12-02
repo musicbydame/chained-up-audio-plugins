@@ -1,13 +1,23 @@
 // licence-check: what a Chained Up plug-in decides about this Mac's licence, plus a self-test of
 // the Ed25519 check against a freshly issued code (tampered email / signature must fail).
-//   Usage: licence-check [email code]   (code = a CUA2-... from issue_friend_key)
+//   Usage: licence-check [email code] | --start-trial   (code = a CUA2-... from issue_friend_key)
 #include "ChainedUpLicense.h"
 
 #include <cstdio>
 
 int main(int argc, char** argv) {
+    if (argc > 1 && juce::String(argv[1]) == "--start-trial") // test hook: what the overlay's trial button does
+        std::printf("trial %s\n", cua::startTrial() ? "started" : "not started (one already exists)");
     const auto r = cua::checkLicenseOffline("umbra");
     std::printf("this Mac: %s (%s)\n", r.isUnlocked() ? "UNLOCKED" : "LOCKED", r.detail.toRawUTF8());
+
+    // trial seal: stable for one start time, different for any other (so an edited date fails)
+    const auto tag = cua::trialTag(1764600000000);
+    if (tag.length() != 64 || tag != cua::trialTag(1764600000000) || tag == cua::trialTag(1764600000001)) {
+        std::printf("FAIL trial seal\n");
+        return 1;
+    }
+    std::printf("ok   trial seal\n");
     if (argc < 3) return 0;
 
     const juce::String email(argv[1]), code(argv[2]);

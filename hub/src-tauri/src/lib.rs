@@ -108,19 +108,7 @@ async fn install_plugin(
         .cloned()
         .ok_or_else(|| format!("Unknown plugin: {plugin_id}"))?;
 
-    // Only allow installing plug-ins that are owned or on an active trial.
-    let machine_id = license::compute_machine_id();
-    let (_, entitlements) = license::evaluate_license(&cat, &machine_id);
-    let tier = entitlements
-        .get(&plugin.license_product_id)
-        .map(|e| e.tier)
-        .unwrap_or(EntitlementTier::Locked);
-    if !matches!(tier, EntitlementTier::Owned | EntitlementTier::Trial) {
-        return Err(format!(
-            "Activate {} in Chained Up Audio Hub before installing.",
-            plugin.product_name
-        ));
-    }
+    // Anyone may install: an unactivated plug-in opens to its own activation / trial overlay.
 
     tauri::async_runtime::spawn_blocking(move || {
         installer::install_plugin(&cat, &plugin, &formats, &source)

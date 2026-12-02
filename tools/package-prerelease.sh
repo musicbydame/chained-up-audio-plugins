@@ -86,6 +86,8 @@ STAGED_APP="$STAGE_DIR/Chained Up Audio Hub.app"
 EMBEDDED_BUNDLES_DIR="$STAGED_APP/Contents/Resources/bundles"
 
 ditto "$HUB_APP" "$STAGED_APP"
+# code-issuing tools are Dame's alone; testers never get them
+rm -f "$STAGED_APP/Contents/MacOS/mint_lifetime" "$STAGED_APP/Contents/MacOS/issue_friend_key"
 mkdir -p "$EMBEDDED_BUNDLES_DIR"
 
 VST3_BUNDLES=(
@@ -152,24 +154,25 @@ INSTALL
 
 3. Open Chained Up Audio Hub.
 
+INSTALL THE PLUG-INS
+--------------------
+4. Click Install on the plug-ins you want.
+5. Rescan plug-ins: Ableton (Settings > Plug-Ins > Rescan), FL Studio
+   (Options > Manage plugins > Find installed plugins), or restart Logic.
+6. Open a plug-in. Until it's activated it shows "Activate in Chained Up
+   Audio Hub". Click "Start 14-day free trial" to use all of them now.
+
 GET YOUR FREE LIFETIME CODE
 ---------------------------
-4. Click Download on any plug-in. The activation window opens.
-5. On the "Request Code" tab, type your email and click
-   "Request Lifetime Code". Your mail app opens with the request ready:
-   just send it.
+7. In the Hub, click Activate on any plug-in. On the "Request Code" tab,
+   type your email and click "Request Lifetime Code". Your mail app opens
+   with the request ready: just send it.
    No mail app (you use Gmail in a browser)? Click "Copy Request" and
    email it yourself to musicbydame.us@gmail.com.
-6. Dame replies with a code that starts with CUA2-. It only works with the
+8. Dame replies with a code that starts with CUA2-. It only works with the
    email you typed, so use that same email to activate.
-
-ACTIVATE AND INSTALL
---------------------
-7. Click Download on a plug-in again, open the "Activate" tab, and enter
-   your email and the code. The plug-in installs straight away; click
-   Download on any others you want.
-8. Rescan plug-ins: Ableton (Settings > Plug-Ins > Rescan), FL Studio
-   (Options > Manage plugins > Find installed plugins), or restart Logic.
+9. Click Activate again, open the "Activate" tab, and enter your email and
+   the code. Every plug-in unlocks, including any already open in your DAW.
 EOF
 
 echo "==> Creating archive $ZIP_PATH..."
