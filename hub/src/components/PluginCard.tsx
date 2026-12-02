@@ -140,17 +140,7 @@ export function PluginCard({
         </div>
 
         <div className="card-actions">
-          {isLocked ? (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={busy}
-              onClick={() => onOpenActivate(catalog.licenseProductId)}
-            >
-              <Download size={13} />
-              Download
-            </button>
-          ) : updateAvailable ? (
+          {updateAvailable ? (
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -170,7 +160,7 @@ export function PluginCard({
               <Download size={13} />
               Install
             </button>
-          ) : entitlement.tier === "trial" ? (
+          ) : isLocked || entitlement.tier === "trial" ? (
             <button
               type="button"
               className="btn btn-primary btn-sm"

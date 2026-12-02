@@ -67,13 +67,51 @@ inline bool verifyEmailLifetime(const juce::String& email, const juce::String& s
 }
 #endif
 
+inline constexpr int kTrialDays = 14;
+
+/// One suite-wide trial, started from any plug-in's locked overlay.
+inline juce::File trialFile() { return licenseFile().getSiblingFile("trial.json"); }
+
+/// Seal binding the trial start time to this Mac, so the date can't be edited or the file copied.
+// shortcut: deleting trial.json starts a fresh trial; move the start record server-side for a public release.
+inline juce::String trialTag(juce::int64 startedMs) {
+#if !CHAINEDUP_ENABLE_LICENSING
+    return juce::String(startedMs); // unused: licensing-off builds are always unlocked
+#else
+    static constexpr char kTrialKey[] = "cua-trial-v1|8f3d1c0b7a2e4d69";
+    const auto msg = (juce::String(startedMs) + "|" + juce::SystemStats::getUniqueDeviceID()).toStdString();
+    uint8_t hash[32];
+    crypto_blake2b_keyed(hash, sizeof hash, reinterpret_cast<const uint8_t*>(kTrialKey), sizeof kTrialKey - 1,
+                         reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
+    return juce::String::toHexString(hash, (int) sizeof hash, 0);
+#endif
+}
+
+/// Trial start in ms since epoch; 0 if no trial was ever started here, -1 if the record was tampered with.
+inline juce::int64 trialStartedMs() {
+    if (!trialFile().existsAsFile()) return 0;
+    const auto parsed = juce::JSON::parse(trialFile().loadFileAsString());
+    auto* root = parsed.getDynamicObject();
+    if (root == nullptr) return -1;
+    const auto started = (juce::int64) root->getProperty("started_ms");
+    return started > 0 && root->getProperty("tag").toString() == trialTag(started) ? started : -1;
+}
+
+/// Starts the suite trial once; an existing valid trial is never restarted.
+inline bool startTrial() {
+    if (trialStartedMs() != 0) return false; // used, ended or tampered: never restarted
+    const auto now = juce::Time::currentTimeMillis();
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty("started_ms", now);
+    obj->setProperty("tag", trialTag(now));
+    trialFile().getParentDirectory().createDirectory();
+    return trialFile().replaceWithText(juce::JSON::toString(juce::var(obj)));
+}
+
 /// Offline-only license check for a Chained Up Audio product ID (e.g. "umbra", "seizmic").
 /// Call on processor/editor construction or UI timer only — NEVER on the audio thread.
-inline LicenseCheckResult checkLicenseOffline(const juce::String& productId) {
-#if !CHAINEDUP_ENABLE_LICENSING
-    juce::ignoreUnused(productId);
-    return { LicenseStatus::Owned, "Licensing disabled", 0 };
-#else
+#if CHAINEDUP_ENABLE_LICENSING
+inline LicenseCheckResult checkLifetimeOffline() {
     const auto file = licenseFile();
     if (!file.existsAsFile())
         return { LicenseStatus::Locked, "Activate in Chained Up Audio Hub to unlock.", 0 };
@@ -99,8 +137,27 @@ inline LicenseCheckResult checkLicenseOffline(const juce::String& productId) {
     // shortcut: schema v1 (per-plug-in trials, machine-bound) signs serde's compact JSON, which
     // can't be rebuilt byte-for-byte from the pretty-printed file, so plug-ins don't accept it.
     // Only this Mac can mint v1; to support it, sign a canonical string like v2 instead.
-    juce::ignoreUnused(productId);
     return { LicenseStatus::Locked, "Activate with a lifetime code in Chained Up Audio Hub.", 0 };
+}
+#endif
+
+inline LicenseCheckResult checkLicenseOffline(const juce::String& productId) {
+    juce::ignoreUnused(productId); // one lifetime code or trial covers the whole suite
+#if !CHAINEDUP_ENABLE_LICENSING
+    return { LicenseStatus::Owned, "Licensing disabled", 0 };
+#else
+    const auto lifetime = checkLifetimeOffline();
+    if (lifetime.isUnlocked()) return lifetime;
+
+    const auto started = trialStartedMs();
+    if (started == 0) return lifetime; // never trialled: keep the lifetime check's reason
+    const auto elapsedMs = juce::Time::currentTimeMillis() - started;
+    const auto trialMs = (juce::int64) kTrialDays * 24 * 60 * 60 * 1000;
+    if (started > 0 && elapsedMs >= 0 && elapsedMs < trialMs) {
+        const int left = (int) ((trialMs - elapsedMs + 86399999) / 86400000);
+        return { LicenseStatus::Trial, "Trial: " + juce::String(left) + (left == 1 ? " day" : " days") + " left", left };
+    }
+    return { LicenseStatus::Expired, "Your 14-day trial has ended. Activate in Chained Up Audio Hub to keep using it.", 0 };
 #endif
 }
 
@@ -118,12 +175,21 @@ public:
             juce::URL("chainedup://activate?plugin=" + productId).launchInDefaultBrowser();
         };
 
+        trialBtn.setButtonText("Start " + juce::String(kTrialDays) + "-day free trial");
+        trialBtn.setColour(juce::TextButton::buttonColourId, Cua::raised);
+        trialBtn.setColour(juce::TextButton::textColourOffId, Cua::ink);
+        trialBtn.onClick = [this] {
+            startTrial();
+            refresh(true);
+        };
+
         recheckBtn.setButtonText("Re-check");
         recheckBtn.setColour(juce::TextButton::buttonColourId, Cua::raised);
         recheckBtn.setColour(juce::TextButton::textColourOffId, Cua::ink);
         recheckBtn.onClick = [this] { refresh(true); };
 
         addAndMakeVisible(activateBtn);
+        addAndMakeVisible(trialBtn);
         addAndMakeVisible(recheckBtn);
         refresh(true);
 #if CHAINEDUP_ENABLE_LICENSING
@@ -136,23 +202,26 @@ public:
     bool isUnlocked() const noexcept { return unlocked.load(std::memory_order_relaxed); }
 
     void refresh(bool force = false) {
-        const auto mtime = licenseFile().getLastModificationTime();
+        // either file changing (activation in the Hub, a trial started in another plug-in) re-checks
+        const auto mtime = juce::jmax(licenseFile().getLastModificationTime(), trialFile().getLastModificationTime());
         if (!force && mtime == lastSeen) return;
         lastSeen = mtime;
         state = checkLicenseOffline(productId);
         unlocked.store(state.isUnlocked(), std::memory_order_relaxed);
+        trialBtn.setVisible(state.status == LicenseStatus::Locked && trialStartedMs() == 0);
         setVisible(!state.isUnlocked());
+        resized();
         repaint();
     }
 
     void paint(juce::Graphics& g) override {
         g.fillAll(Cua::well.withAlpha(0.90f));
-        const auto card = getLocalBounds().toFloat().withSizeKeepingCentre(420.0f, 196.0f);
+        const auto card = getLocalBounds().toFloat().withSizeKeepingCentre(500.0f, 196.0f);
         Cua::paintCard(g, card, true);
 
         g.setColour(Cua::ink);
         g.setFont(Cua::display(28.0f));
-        g.drawText(displayName.toUpperCase() + " — LOCKED",
+        g.drawText(displayName.toUpperCase() + (state.status == LicenseStatus::Expired ? " — TRIAL ENDED" : " — LOCKED"),
                    card.reduced(24.0f, 20.0f).removeFromTop(34.0f),
                    juce::Justification::centredLeft);
 
@@ -164,11 +233,15 @@ public:
     }
 
     void resized() override {
-        const auto card = getLocalBounds().withSizeKeepingCentre(420, 196).reduced(24, 22);
+        const auto card = getLocalBounds().withSizeKeepingCentre(500, 196).reduced(24, 22);
         auto row = card.withTop(card.getBottom() - 36);
-        activateBtn.setBounds(row.removeFromLeft(190));
-        row.removeFromLeft(12);
-        recheckBtn.setBounds(row.removeFromLeft(110));
+        activateBtn.setBounds(row.removeFromLeft(150));
+        row.removeFromLeft(10);
+        if (trialBtn.isVisible()) {
+            trialBtn.setBounds(row.removeFromLeft(186));
+            row.removeFromLeft(10);
+        }
+        recheckBtn.setBounds(row.removeFromLeft(96));
     }
 
 private:
@@ -179,7 +252,7 @@ private:
     LicenseCheckResult state;
     std::atomic<bool> unlocked { true };
     juce::Time lastSeen;
-    juce::TextButton activateBtn, recheckBtn;
+    juce::TextButton activateBtn, trialBtn, recheckBtn;
 };
 
 } // namespace cua
