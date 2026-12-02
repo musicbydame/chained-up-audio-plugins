@@ -22,6 +22,24 @@ VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three h
 | [**STARBURZT**](#starburzt) | Adaptive transient processor: cut or boost the attacks, per band |
 | [**SEIZMIC / SEIZMIC FX**](#seizmic) | House bassline generator + live DAW-synced MIDI FX with interactive grid editing |
 
+<p>
+  <img src="assets/icons/hub.png" width="64" alt="Hub">
+  <img src="assets/icons/umbra.png" width="64" alt="UMBRA">
+  <img src="assets/icons/tranzit.png" width="64" alt="TRANZIT">
+  <img src="assets/icons/eclipze.png" width="64" alt="ECLIPZE">
+  <img src="assets/icons/quazar.png" width="64" alt="QUAZAR">
+  <img src="assets/icons/fuzion.png" width="64" alt="FUZION">
+  <img src="assets/icons/implozion.png" width="64" alt="IMPLOZION">
+  <img src="assets/icons/pryzm.png" width="64" alt="PRYZM">
+  <img src="assets/icons/starburzt.png" width="64" alt="STARBURZT">
+  <img src="assets/icons/seizmic.png" width="64" alt="SEIZMIC">
+</p>
+
+### Chained Up Audio Hub
+A desktop app (`hub/`) that installs, updates and licenses the plug-ins, and sets the finish they all share.
+
+![Chained Up Audio Hub](docs/images/hub.png)
+
 ---
 
 ### UMBRA
