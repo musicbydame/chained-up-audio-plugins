@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Package an unsigned macOS pre-release of Chained Up Audio Hub.app with all
-# 10 universal (arm64 + x86_64) plug-in products embedded inside the app bundle.
+# 11 universal (arm64 + x86_64) plug-in products embedded inside the app bundle.
 # Plug-ins are never distributed separately — testers activate what they own
 # and install directly from Chained Up Audio Hub.
 #
@@ -51,6 +51,7 @@ PLUGIN_TARGETS=(
   Seizmic_All
   SeizmicFxVst3_All
   SeizmicFxAu_All
+  Chronoz_All
 )
 
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
@@ -101,6 +102,7 @@ VST3_BUNDLES=(
   "$BUILD_DIR/Starburzt_artefacts/Release/VST3/STARBURZT.vst3"
   "$BUILD_DIR/Seizmic_artefacts/Release/VST3/SEIZMIC.vst3"
   "$BUILD_DIR/SeizmicFxVst3_artefacts/Release/VST3/SEIZMIC FX.vst3"
+  "$BUILD_DIR/Chronoz_artefacts/Release/VST3/CHRONOZ.vst3"
 )
 
 AU_BUNDLES=(
@@ -114,6 +116,7 @@ AU_BUNDLES=(
   "$BUILD_DIR/Starburzt_artefacts/Release/AU/STARBURZT.component"
   "$BUILD_DIR/Seizmic_artefacts/Release/AU/SEIZMIC.component"
   "$BUILD_DIR/SeizmicFxAu_artefacts/Release/AU/SEIZMIC FX.component"
+  "$BUILD_DIR/Chronoz_artefacts/Release/AU/CHRONOZ.component"
 )
 
 for b in "${VST3_BUNDLES[@]}" "${AU_BUNDLES[@]}"; do
@@ -140,7 +143,7 @@ below lets it open. Only install it if you got this zip from Dame directly.
 
 WHAT'S INSIDE
 -------------
-Chained Up Audio Hub, with all 10 plug-ins built in (VST3 + AU, Apple
+Chained Up Audio Hub, with all 11 plug-ins built in (VST3 + AU, Apple
 Silicon and Intel). Nothing is installed until you choose it in the Hub.
 Works in Ableton Live, FL Studio (VST3) and Logic Pro (AU).
 The Hub app itself needs an Apple Silicon Mac (M1 or later).
