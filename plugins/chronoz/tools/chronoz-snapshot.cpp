@@ -73,14 +73,21 @@ int main(int argc, char** argv) {
 
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "chronoz-snapshot.png"));
     bool empty = false;
-    juce::String vocalPath;
+    juce::String vocalPath, exportPath;
+    double targetBpm = 0.0;
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
         if (a == "--empty") empty = true;
         else if (a == "--vocal" && i + 1 < argc) vocalPath = argv[++i];
+        else if (a == "--bpm" && i + 1 < argc) targetBpm = juce::String(argv[++i]).getDoubleValue();
+        else if (a == "--export" && i + 1 < argc) exportPath = argv[++i];
     }
 
     ChronozAudioProcessor proc;
+    if (targetBpm >= 60.0 && targetBpm <= 200.0) {
+        if (auto* sp = proc.apvts.getParameter(CzIds::dawSync)) sp->setValueNotifyingHost(0.0f);
+        if (auto* bp = proc.apvts.getParameter(CzIds::targetBpm)) bp->setValueNotifyingHost(bp->convertTo0to1((float) targetBpm));
+    }
     const double fs = 48000.0;
     proc.setRateAndBufferSizeDetails(fs, 512);
     proc.prepareToPlay(fs, 512);
@@ -88,8 +95,13 @@ int main(int argc, char** argv) {
     if (!empty) {
         const juce::File f = vocalPath.isNotEmpty() ? juce::File(vocalPath) : makeDemoAcapella(fs);
         proc.loadVocalFile(f);
-        for (int i = 0; i < 120 && (proc.isBusy() || proc.displayData().serial == 0); ++i)
+        for (int i = 0; i < 600 && (proc.isBusy() || proc.displayData().serial == 0); ++i)
             juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+        if (exportPath.isNotEmpty()) {
+            const juce::File dest = juce::File::getCurrentWorkingDirectory().getChildFile(exportPath);
+            if (proc.saveWarpedWavTo(dest))
+                std::printf("exported warped WAV: %s\n", dest.getFullPathName().toRawUTF8());
+        }
     }
 
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorIfNeeded());
