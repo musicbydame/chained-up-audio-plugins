@@ -1,6 +1,5 @@
 #pragma once
 
-#include "ChainedUpFrameRate.h"
 #include "ChainedUpSpectrum.h"
 #include "PluginProcessor.h"
 
@@ -84,6 +83,6 @@ private:
     float staticScale = 0.0f;
     bool staticResOn = false;
     int staticGen = -1; // theme generation the static layer was drawn with
-    juce::VBlankAttachment vblank { this, cua::capFps([this](double) { tick(); }) };
+    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
     std::vector<juce::RangedAudioParameter*> gestureParams;
 };

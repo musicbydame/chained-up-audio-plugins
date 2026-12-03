@@ -30,8 +30,8 @@ def emit(name, data):
     out.append(f'inline constexpr std::size_t {name}Size = sizeof({name});')
     out.append('')
 for n in ICONS:
-    emit(n, png_bytes(os.path.join(ROOT, 'assets', 'icons', f'{n}.png'), 160))
-emit('cuMonogram', png_bytes(os.path.join(ROOT, 'assets', 'cu-monogram.png'), 128))
+    emit(n, png_bytes(os.path.join(ROOT, 'assets', 'icons', f'{n}.png'), 256))
+emit('cuMonogram', png_bytes(os.path.join(ROOT, 'assets', 'cu-monogram.png'), 256))
 emit('seal', png_bytes(os.path.join(ROOT, 'assets', 'cu-seal.png'), 128))
 out.append('} // namespace cua::brand')
 open(os.path.join(ROOT, 'shared', 'ChainedUpBrandImages.h'), 'w').write('\n'.join(out) + '\n')

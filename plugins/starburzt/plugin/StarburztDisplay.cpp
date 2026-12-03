@@ -248,7 +248,7 @@ void StarburztDisplay::paint(Graphics& g) {
     const bool boost = boostMode();
     const Colour changeCol = boost ? Cua::alt : Cua::shade;
 
-    const float scale = jlimit(0.5f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    const float scale = jlimit(0.5f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
     if (staticLayer.isNull() || std::abs(staticScale - scale) > 1e-3f || staticGen != Cua::generation()
         || staticLayer.getWidth() != roundToInt((float) getWidth() * scale)) {
         staticLayer = Image(Image::RGB, jmax(1, roundToInt((float) getWidth() * scale)), jmax(1, roundToInt((float) getHeight() * scale)), true);
@@ -258,6 +258,7 @@ void StarburztDisplay::paint(Graphics& g) {
         staticScale = scale;
         staticGen = Cua::generation();
     }
+    g.setImageResamplingQuality(Graphics::highResamplingQuality);
     g.drawImageTransformed(staticLayer, AffineTransform::scale(1.0f / staticScale));
 
     {

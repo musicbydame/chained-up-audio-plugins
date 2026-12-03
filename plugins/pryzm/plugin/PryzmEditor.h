@@ -2,7 +2,6 @@
 #include "ChainedUpLicense.h"
 
 #include "PryzmProcessor.h"
-#include "ChainedUpFrameRate.h"
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
 
@@ -114,7 +113,7 @@ private:
     int page = 0, hovered = -1, lastSerial = -1;
     double lastBeat = -2.0;
     bool dropHover = false;
-    juce::VBlankAttachment vblank { this, cua::capFps([this](double) { tick(); }) };
+    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
 };
 
 class PryzmPanel : public juce::Component,

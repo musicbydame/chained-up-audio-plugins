@@ -539,6 +539,7 @@ private:
         const auto mr = Rectangle<float>(r.getX() + 8, r.getCentreY() - 22, 44, 44);
         if (mark.isValid()) {
             g.setOpacity(on || hot ? 1.0f : 0.8f);
+            g.setImageResamplingQuality(Graphics::highResamplingQuality);
             g.drawImage(mark, mr, RectanglePlacement::centred);
             g.setOpacity(1.0f);
         } else {

@@ -4,7 +4,6 @@
 // Supports Chrome / Frost / Lime live finish switching, interactive 16th-grid note editing,
 // drag-out MIDI export with self-drop protection, drag-in FROM MIDI import, favorites, and roll history.
 
-#include "ChainedUpFrameRate.h"
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
 #include "SeizmicProcessor.h"
@@ -159,7 +158,7 @@ private:
     double dragPreviewLen = 0.25;
     bool dragDidExternalExport = false;
 
-    juce::VBlankAttachment vblank { this, cua::capFps([this](double) { tick(); }) };
+    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
 };
 
 class SeizmicPanel : public juce::Component,

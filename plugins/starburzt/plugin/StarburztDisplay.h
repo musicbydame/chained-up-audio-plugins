@@ -1,6 +1,5 @@
 #pragma once
 
-#include "ChainedUpFrameRate.h"
 #include "ChainedUpSpectrum.h"
 #include "StarburztProcessor.h"
 
@@ -87,6 +86,6 @@ private:
     juce::Image staticLayer;
     float staticScale = 0.0f;
     int staticGen = -1;
-    juce::VBlankAttachment vblank { this, cua::capFps([this](double) { tick(); }) };
+    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
     std::vector<juce::RangedAudioParameter*> gestureParams;
 };
