@@ -205,6 +205,26 @@
       "auBuildArtifactSubpath": "SeizmicFxAu_artefacts/Release",
       "iconPath": "/assets/icons/seizmic.png",
       "previewPath": "/assets/previews/seizmic.png"
+    },
+    {
+      "id": "chronoz",
+      "licenseProductId": "chronoz",
+      "productName": "CHRONOZ",
+      "bundleId": "com.chainedupaudio.chronoz",
+      "auType": "aufx",
+      "auSubType": "Crnz",
+      "manufacturer": "Chup",
+      "version": "2.0.0",
+      "category": "Time / Vocal Warper",
+      "role": "Writing",
+      "tagline": "Auto-vocal warper that locks any acapella dead-on the metronome",
+      "description": "Drop any acapella to auto-detect BPM, lock vocal P-centers to any target tempo with transient-preserving phase-locked stretching, audition with a built-in metronome, and drag the bar-aligned WAV straight into your DAW.",
+      "formats": ["vst3", "au"],
+      "supportsPresets": true,
+      "cmakeTarget": "Chronoz",
+      "buildArtifactSubpath": "Chronoz_artefacts/Release",
+      "iconPath": "/assets/icons/hub.png",
+      "previewPath": "/assets/previews/chronoz.png"
     }
   ]
 }

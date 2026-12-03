@@ -39,6 +39,7 @@ set(CHAINEDUP_VERSION_PRYZM     "2.0.0")
 set(CHAINEDUP_VERSION_STARBURZT "2.0.0")
 set(CHAINEDUP_VERSION_SEIZMIC      "2.0.0")
 set(CHAINEDUP_VERSION_SEIZMIC_FX   "2.0.0")
+set(CHAINEDUP_VERSION_CHRONOZ      "2.0.0")
 
 set(CHAINEDUP_SHARED_DIR      "${CMAKE_CURRENT_SOURCE_DIR}/shared")
 set(CHAINEDUP_SHARED_DSP_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/shared/dsp")
@@ -264,6 +265,29 @@ if(CHAINEDUP_BUILD_TESTS)
 
   add_executable(seizmic-cli plugins/seizmic/tools/seizmic-cli.cpp)
   target_link_libraries(seizmic-cli PRIVATE seizmic_core)
+endif()
+
+# ---------------------------------------------------------------- CHRONOZ core + tests (no JUCE)
+add_library(chronoz_core STATIC
+  plugins/chronoz/core/VocalAnalyzer.cpp
+  plugins/chronoz/core/VocalStretcher.cpp
+  plugins/chronoz/core/ChronozEngine.cpp
+  shared/dsp/Fft.cpp)
+target_include_directories(chronoz_core PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/plugins/chronoz/core
+  ${CHAINEDUP_SHARED_DSP_DIR})
+set_target_properties(chronoz_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+  target_compile_definitions(chronoz_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(APPLE)
+  target_link_libraries(chronoz_core PUBLIC "-framework Accelerate")
+endif()
+if(CHAINEDUP_BUILD_TESTS)
+  add_executable(chronoz_tests shared/testing/main.cpp plugins/chronoz/tests/test_chronoz.cpp)
+  target_include_directories(chronoz_tests PRIVATE ${CHAINEDUP_SHARED_TEST_DIR})
+  target_link_libraries(chronoz_tests PRIVATE chronoz_core)
+  add_test(NAME chronoz_tests COMMAND chronoz_tests)
 endif()
 
 # ---------------------------------------------------------------- JUCE plug-ins
@@ -803,6 +827,63 @@ if(CHAINEDUP_BUILD_PLUGINS)
     JUCE_MODAL_LOOPS_PERMITTED=1)
   target_link_libraries(SeizmicSnapshot PRIVATE
     seizmic_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+
+  # ---------------------------------------------------------------- CHRONOZ plug-in (VST3 + AU)
+  juce_add_plugin(Chronoz
+    VERSION ${CHAINEDUP_VERSION_CHRONOZ}
+    PRODUCT_NAME "CHRONOZ"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.chronoz"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Crnz
+    FORMATS ${CHAINEDUP_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    VST3_CATEGORIES Fx Pitch\ Shift
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
+  set(CHRONOZ_UI_SOURCES
+    plugins/chronoz/plugin/ChronozProcessor.cpp
+    plugins/chronoz/plugin/ChronozEditor.cpp
+    shared/ChainedUpTheme.cpp
+    shared/ChainedUpPresets.cpp)
+  target_sources(Chronoz PRIVATE ${CHRONOZ_UI_SOURCES})
+  target_include_directories(Chronoz PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/plugins/chronoz/plugin
+    ${CHAINEDUP_SHARED_DIR})
+  target_compile_definitions(Chronoz PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0
+    CHAINEDUP_ENABLE_LICENSING=$<BOOL:${CHAINEDUP_ENABLE_LICENSING}>)
+  target_link_libraries(Chronoz
+    PRIVATE
+      chronoz_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(ChronozSnapshot PRODUCT_NAME "chronoz-snapshot")
+  target_sources(ChronozSnapshot PRIVATE plugins/chronoz/tools/chronoz-snapshot.cpp ${CHRONOZ_UI_SOURCES})
+  target_include_directories(ChronozSnapshot PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/plugins/chronoz/plugin
+    ${CHAINEDUP_SHARED_DIR})
+  target_compile_definitions(ChronozSnapshot PRIVATE
+    JucePlugin_Name="CHRONOZ"
+    CHRONOZ_SNAPSHOT_BUILD=1
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0)
+  target_link_libraries(ChronozSnapshot PRIVATE
+    chronoz_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 endif()

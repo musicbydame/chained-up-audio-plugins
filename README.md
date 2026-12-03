@@ -21,6 +21,7 @@ VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three h
 | [**PRYZM**](#pryzm) | Chord progressions written under a vocal, lead or sample |
 | [**STARBURZT**](#starburzt) | Adaptive transient processor: cut or boost the attacks, per band |
 | [**SEIZMIC / SEIZMIC FX**](#seizmic) | House bassline generator + live DAW-synced MIDI FX with interactive grid editing |
+| [**CHRONOZ**](#chronoz) | Auto-vocal warper that locks any acapella dead-on the metronome |
 
 <p>
   <img src="assets/icons/hub.png" width="64" alt="Hub">
@@ -115,6 +116,16 @@ House bassline generator and live DAW-synced MIDI FX, using the Ableton / Yamaha
 - **Two workflows in one:** **SEIZMIC** (VST3, AU) includes six built-in mono-legato preview bass voices + a 909-style house drum groove and drag-out 960 TPQ `.mid` export with its own export `OCTAVE`. **SEIZMIC FX** (Ableton-compatible VST3 + Logic Pro AU MIDI FX `aumi`) locks sample-accurately to your DAW transport, survives cycle-loop wraps with zero truncated or stuck notes, and passes manual MIDI through untouched.
 
 ![SEIZMIC](docs/images/seizmic.png)
+
+### CHRONOZ
+Auto-vocal warper that locks any acapella dead-on the metronome at any BPM. Drop any audio file (WAV, AIFF, FLAC, MP3, M4A) anywhere on the window: CHRONOZ detects vocal perceptual centers (P-centers — the voiced vowel nucleus where the ear hears the beat, not early sibilant consonants), finds the true source BPM and Bar 1.1.1 phase, and runs a Viterbi beat-synchronous warp path so even drifting or rubato vocals hit dead-on the click.
+
+- **Three vocal-tuned engines:** **Vocal Pro** (8×-overlap rigid peak-phase-locked STFT with transient/consonant phase reset), **Solo** (pitch-period-aware WSOLA with zero frequency-domain phasiness on dry vocals), and **Complex** (wideband 4096-pt phase-locked STFT for stacked harmonies and reverb-heavy stems).
+- **Interactive warp markers:** drag diamond pins on the bar/beat grid (`Alt` for free micro-timing), double-click to add pins, right-click to delete, and nudge phase by `±1/16` or `±1 BEAT`.
+- **Built-in metronome & DAW sync:** audition immediately against an accented click or lock straight to Live's transport, then drag the bar-aligned 24-bit WAV onto an audio track with Warp OFF.
+- **Optional Pitch / Formant Shift:** bypassed by default (pure time-warp only, key untouched), with an `ON` toggle, `±12 st` pitch & formant knobs, and cepstral `LOCK` formant preservation when you want to transpose.
+
+![CHRONOZ](docs/images/chronoz.png)
 
 ---
 
