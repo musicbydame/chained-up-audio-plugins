@@ -1,7 +1,6 @@
 #pragma once
 #include "ChainedUpLicense.h"
 
-#include "ChainedUpFrameRate.h"
 #include "ChainedUpPresets.h"
 #include "LookAndFeel.h"
 #include "StarburztDisplay.h"
@@ -110,7 +109,7 @@ private:
     bool lastBoost = false;
     int lastUndoCount = 0, quietTicks = 0;
     double lastTickMs = 0.0;
-    juce::VBlankAttachment vblank { this, cua::capFps([this](double) { tick(); }) };
+    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
 };
 
 class StarburztEditor : public juce::AudioProcessorEditor {

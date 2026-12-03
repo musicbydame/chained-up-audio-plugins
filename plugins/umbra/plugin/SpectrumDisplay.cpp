@@ -266,7 +266,7 @@ void SpectrumDisplay::paint(Graphics& g) {
     // The context knows the real device-pixel scale (editor transform x retina); multiplying the
     // display and peer scales by hand double-counts on some platforms and makes a 4x larger image.
     // The cap keeps the cache bounded on very large windows; beyond it the layer is upscaled a little.
-    const float scale = jlimit(0.5f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    const float scale = jlimit(0.5f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
     if (staticLayer.isNull() || std::abs(staticScale - scale) > 1e-3f || staticResOn != resOn || staticGen != Cua::generation()
         || staticLayer.getWidth() != roundToInt((float) getWidth() * scale)) {
         staticLayer = Image(Image::RGB, jmax(1, roundToInt((float) getWidth() * scale)), jmax(1, roundToInt((float) getHeight() * scale)), true);
@@ -277,6 +277,7 @@ void SpectrumDisplay::paint(Graphics& g) {
         staticResOn = resOn;
         staticGen = Cua::generation();
     }
+    g.setImageResamplingQuality(Graphics::highResamplingQuality);
     g.drawImageTransformed(staticLayer, AffineTransform::scale(1.0f / staticScale));
 
     g.saveState();

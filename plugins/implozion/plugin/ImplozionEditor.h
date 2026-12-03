@@ -1,7 +1,6 @@
 #pragma once
 #include "ChainedUpLicense.h"
 
-#include "ChainedUpFrameRate.h"
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
 #include "ImplozionProcessor.h"
@@ -106,7 +105,7 @@ private:
     float lastProgress = -2.0f, lastHitProgress = -2.0f, lastInput = -200.0f;
     int lastRisers = -1;
     bool hover = false;
-    juce::VBlankAttachment vblank { this, cua::capFps([this](double) { tick(); }) };
+    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
 };
 
 class ImplozionPanel : public juce::Component,
