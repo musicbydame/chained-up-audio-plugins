@@ -474,10 +474,10 @@ void ChronozAudioProcessor::installCompletedClip() {
 }
 
 void ChronozAudioProcessor::updateDisplayFrom(const chronoz::WarpedClip& clip, const chronoz::AnalysisResult& analysis) {
-    const int bins = 1200;
+    const int n = clip.audio.numSamples();
+    const int bins = jlimit(1200, 16384, n > 0 ? jmax(1200, (int) std::ceil(clip.totalBeats * 128.0)) : 1200);
     display_.waveLo.assign((size_t) bins, 0.0f);
     display_.waveHi.assign((size_t) bins, 0.0f);
-    const int n = clip.audio.numSamples();
     if (n > 0) {
         for (int b = 0; b < bins; ++b) {
             const int i0 = (int) ((int64) b * n / bins);
