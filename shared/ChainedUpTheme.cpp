@@ -313,13 +313,14 @@ Image pluginIcon(const String& name) {
     if (n == "PRYZM") return finishIcon(pryzm, (int) pryzmSize);
     if (n == "STARBURZT") return finishIcon(starburzt, (int) starburztSize);
     if (n == "SEIZMIC" || n == "SEIZMIC FX") return finishIcon(seizmic, (int) seizmicSize);
+    if (n == "CHRONOZ") return finishIcon(chronoz, (int) chronozSize);
     return ImageCache::getFromMemory(cuMonogram, (int) cuMonogramSize);
 }
 
 void paintBrand(Graphics& g, const String& name, const String& subtitle, float y, int sideW) {
     const auto ir = Rectangle<float>(22, y - 1, 44, 44);
     const auto n = name.toUpperCase();
-    const bool hasTileIcon = n == "UMBRA" || n == "TRANZIT" || n == "ECLIPZE" || n == "QUAZAR" || n == "FUZION" || n == "IMPLOZION" || n == "PRYZM" || n == "STARBURZT" || n == "SEIZMIC" || n == "SEIZMIC FX";
+    const bool hasTileIcon = n == "UMBRA" || n == "TRANZIT" || n == "ECLIPZE" || n == "QUAZAR" || n == "FUZION" || n == "IMPLOZION" || n == "PRYZM" || n == "STARBURZT" || n == "SEIZMIC" || n == "SEIZMIC FX" || n == "CHRONOZ";
     const auto icon = pluginIcon(name);
     if (icon.isValid()) {
         if (hasTileIcon) {

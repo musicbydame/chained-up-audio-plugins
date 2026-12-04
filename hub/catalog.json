@@ -223,7 +223,7 @@
       "supportsPresets": true,
       "cmakeTarget": "Chronoz",
       "buildArtifactSubpath": "Chronoz_artefacts/Release",
-      "iconPath": "/assets/icons/hub.png",
+      "iconPath": "/assets/icons/chronoz.png",
       "previewPath": "/assets/previews/chronoz.png"
     }
   ]
