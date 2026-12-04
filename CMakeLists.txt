@@ -846,6 +846,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     VST3_CATEGORIES Fx Pitch\ Shift
     AU_MAIN_TYPE kAudioUnitType_Effect
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/chronoz.png"
     COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
   set(CHRONOZ_UI_SOURCES
     plugins/chronoz/plugin/ChronozProcessor.cpp

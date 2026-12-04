@@ -9,7 +9,7 @@ import io, os
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ICONS = ('umbra', 'tranzit', 'eclipze', 'quazar', 'fuzion', 'implozion', 'pryzm', 'starburzt', 'seizmic')
+ICONS = ('umbra', 'tranzit', 'eclipze', 'quazar', 'fuzion', 'implozion', 'pryzm', 'starburzt', 'seizmic', 'chronoz')
 
 def png_bytes(path, max_side):
     im = Image.open(path).convert('RGBA')
