@@ -174,8 +174,6 @@ void RiserView::tick() {
 }
 
 void RiserView::paint(Graphics& g) {
-    g.setColour(Cua::bg);
-    g.fillRoundedRectangle(getLocalBounds().toFloat(), Cua::kR);
     const auto a = plot();
     const bool sampleMode = proc.sampleMode();
     auto& ui = proc.ui();

@@ -256,8 +256,6 @@ void FzScope::updateSpectrum(float dt) {
 }
 
 void FzScope::paint(Graphics& g) {
-    g.setColour(Cua::bg);
-    g.fillRoundedRectangle(getLocalBounds().toFloat(), Cua::kR);
     const auto a = plot();
     auto waves = a.withHeight(a.getHeight() * 0.40f);
     auto spectrum = a.withTrimmedTop(waves.getHeight() + 10.0f).withHeight(a.getHeight() * 0.36f);

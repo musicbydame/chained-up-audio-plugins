@@ -226,7 +226,6 @@ void WarpView::tick() {
 
 void WarpView::paint(Graphics& g) {
     const auto bounds = getLocalBounds().toFloat();
-    Cua::paintWell(g, bounds);
 
     const auto hdr = headerArea();
     const auto ruler = rulerArea();
