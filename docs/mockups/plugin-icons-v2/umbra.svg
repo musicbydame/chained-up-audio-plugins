@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+    <linearGradient id="tileBg" x1="12%" y1="4%" x2="88%" y2="96%">
+      <stop offset="0%" stop-color="#14141A"/>
+      <stop offset="55%" stop-color="#101014"/>
+      <stop offset="100%" stop-color="#0B0B0F"/>
+    </linearGradient>
+
+    <!-- 8-Facet Star Gradients (exact family DNA matching QUAZAR/STARBURZT/VAULTZ) -->
+    <linearGradient id="fTopL" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#F4EFFC"/>
+      <stop offset="100%" stop-color="#E3DAF5"/>
+    </linearGradient>
+    <linearGradient id="fTopR" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#CDBCF0"/>
+      <stop offset="60%" stop-color="#B098E2"/>
+      <stop offset="100%" stop-color="#947ACE"/>
+    </linearGradient>
+    <linearGradient id="fRightT" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#F5F0FD"/>
+      <stop offset="60%" stop-color="#EAE2F9"/>
+      <stop offset="100%" stop-color="#DBD0F3"/>
+    </linearGradient>
+    <linearGradient id="fRightB" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#B8A1E6"/>
+      <stop offset="55%" stop-color="#997FD2"/>
+      <stop offset="100%" stop-color="#795FB2"/>
+    </linearGradient>
+    <linearGradient id="fBotL" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#CEC0EA"/>
+      <stop offset="55%" stop-color="#B3A1D9"/>
+      <stop offset="100%" stop-color="#9480C1"/>
+    </linearGradient>
+    <linearGradient id="fBotR" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6E5D92"/>
+      <stop offset="55%" stop-color="#514270"/>
+      <stop offset="100%" stop-color="#372B50"/>
+    </linearGradient>
+    <linearGradient id="fLeftT" x1="100%" y1="50%" x2="0%" y2="50%">
+      <stop offset="0%" stop-color="#F6F2FE"/>
+      <stop offset="60%" stop-color="#E8DFF9"/>
+      <stop offset="100%" stop-color="#D9CCF3"/>
+    </linearGradient>
+    <linearGradient id="fLeftB" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A78FD7"/>
+      <stop offset="55%" stop-color="#8A71C1"/>
+      <stop offset="100%" stop-color="#6C54A2"/>
+    </linearGradient>
+
+    <radialGradient id="coolCore" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="28%" stop-color="#E7D8FF" stop-opacity="0.65"/>
+      <stop offset="65%" stop-color="#9B7BE8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#9B7BE8" stop-opacity="0"/>
+    </radialGradient>
+
+    <filter id="starShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="14" dy="18" stdDeviation="14" flood-color="#030207" flood-opacity="0.88"/>
+    </filter>
+    <filter id="deepShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#020106" flood-opacity="0.92"/>
+    </filter>
+    <filter id="glowWide" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+    <filter id="glowSoft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+    <filter id="glowTight" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+
+    <clipPath id="tileClip">
+      <rect x="6" y="6" width="1012" height="1012" rx="228" ry="228"/>
+    </clipPath>
+
+    <radialGradient id="umbraHalo" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#8A68E8" stop-opacity="0.34"/>
+      <stop offset="50%" stop-color="#483284" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#101014" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bevelRim" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="45%" stop-color="#C8B4F2"/>
+      <stop offset="100%" stop-color="#5B4888"/>
+    </linearGradient>
+    <linearGradient id="shieldArc" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F4EEFF" stop-opacity="0.95"/>
+      <stop offset="50%" stop-color="#A68EE0" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#4C3B78" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#tileClip)">
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#tileBg)"/>
+    <circle cx="512" cy="512" r="450" fill="url(#umbraHalo)"/>
+
+    <!-- Sculpted outer penumbra containment ring (subtle faceted octagon frame) -->
+    <polygon points="512,174 751,273 850,512 751,751 512,850 273,751 174,512 273,273"
+             fill="none" stroke="url(#shieldArc)" stroke-width="3.5" opacity="0.48"/>
+    <polygon points="512,214 723,301 810,512 723,723 512,810 301,723 214,512 301,301"
+             fill="none" stroke="#8C74C6" stroke-width="1.8" stroke-dasharray="10 10" opacity="0.34"/>
+
+    <!-- 45-degree Obsidian Shadow-Twin Star (dark mirror behind the primary star) -->
+    <g filter="url(#deepShadow)">
+      <polygon points="512.0,512.0 268.8,268.8 458.0,512.0" fill="#4A3C6B" stroke="#9E87D8" stroke-width="2.2" stroke-linejoin="round"/><polygon points="512.0,512.0 268.8,268.8 512.0,458.0" fill="#251C3A" stroke="#6B569C" stroke-width="1.8" stroke-linejoin="round"/><line x1="512.0" y1="512.0" x2="268.8" y2="268.8" stroke="#DFD3FA" stroke-width="1.8" opacity="0.72"/><polygon points="512.0,512.0 755.2,268.8 512.0,458.0" fill="#3E315E" stroke="#9E87D8" stroke-width="2.2" stroke-linejoin="round"/><polygon points="512.0,512.0 755.2,268.8 566.0,512.0" fill="#1E1730" stroke="#6B569C" stroke-width="1.8" stroke-linejoin="round"/><line x1="512.0" y1="512.0" x2="755.2" y2="268.8" stroke="#DFD3FA" stroke-width="1.8" opacity="0.72"/><polygon points="512.0,512.0 755.2,755.2 566.0,512.0" fill="#2C2244" stroke="#9E87D8" stroke-width="2.2" stroke-linejoin="round"/><polygon points="512.0,512.0 755.2,755.2 512.0,566.0" fill="#140F22" stroke="#6B569C" stroke-width="1.8" stroke-linejoin="round"/><line x1="512.0" y1="512.0" x2="755.2" y2="755.2" stroke="#DFD3FA" stroke-width="1.8" opacity="0.72"/><polygon points="512.0,512.0 268.8,755.2 512.0,566.0" fill="#382C56" stroke="#9E87D8" stroke-width="2.2" stroke-linejoin="round"/><polygon points="512.0,512.0 268.8,755.2 458.0,512.0" fill="#1B142C" stroke="#6B569C" stroke-width="1.8" stroke-linejoin="round"/><line x1="512.0" y1="512.0" x2="268.8" y2="755.2" stroke="#DFD3FA" stroke-width="1.8" opacity="0.72"/>
+    </g>
+
+    <!-- Primary 4-point faceted star -->
+    
+    <g filter="url(#starShadow)">
+      <polygon points="512.0,512.0 512.0,82.0 450.0,450.0" fill="url(#fTopL)"/>
+      <polygon points="512.0,512.0 512.0,82.0 574.0,450.0" fill="url(#fTopR)"/>
+      <polygon points="512.0,512.0 942.0,512.0 574.0,450.0" fill="url(#fRightT)"/>
+      <polygon points="512.0,512.0 942.0,512.0 574.0,574.0" fill="url(#fRightB)"/>
+      <polygon points="512.0,512.0 512.0,942.0 450.0,574.0" fill="url(#fBotL)"/>
+      <polygon points="512.0,512.0 512.0,942.0 574.0,574.0" fill="url(#fBotR)"/>
+      <polygon points="512.0,512.0 82.0,512.0 450.0,450.0" fill="url(#fLeftT)"/>
+      <polygon points="512.0,512.0 82.0,512.0 450.0,574.0" fill="url(#fLeftB)"/>
+      <line x1="512.0" y1="84.0" x2="512.0" y2="512.0" stroke="#FFFFFF" stroke-width="1.5" opacity="0.85"/>
+      <line x1="84.0" y1="512.0" x2="512.0" y2="512.0" stroke="#FFFFFF" stroke-width="1.3" opacity="0.72"/>
+    </g>
+    
+
+
+    <!-- Recessed Obsidian Void Absorber carved into the star's center (OVER the star) -->
+    <g filter="url(#deepShadow)">
+      <!-- Subtle violet rim-glow leaking from beneath the dark void -->
+      <polygon points="512.0,396.0 628.0,512.0 512.0,628.0 396.0,512.0"
+               fill="none" stroke="#B79BFF" stroke-width="14" opacity="0.42" filter="url(#glowSoft)"/>
+      <polygon points="512.0,406.0 618.0,512.0 512.0,618.0 406.0,512.0" fill="#0E0B18" stroke="url(#bevelRim)" stroke-width="5.5" stroke-linejoin="round"/><polygon points="512.0,436.0 588.0,512.0 512.0,588.0 436.0,512.0" fill="#151024" stroke="#B7A0EC" stroke-width="2.8" stroke-linejoin="round"/><polygon points="512.0,464.0 560.0,512.0 512.0,560.0 464.0,512.0" fill="#090710" stroke="#E8DFFF" stroke-width="2.2" stroke-linejoin="round"/>
+      <!-- Calm razor-sharp inner crosshair glint inside the obsidian void -->
+      <line x1="512.0" y1="486.0" x2="512.0" y2="538.0" stroke="#EAE2FC" stroke-width="2.4" stroke-linecap="round" opacity="0.88"/>
+      <line x1="486.0" y1="512.0" x2="538.0" y2="512.0" stroke="#EAE2FC" stroke-width="2.4" stroke-linecap="round" opacity="0.88"/>
+      <circle cx="512" cy="512" r="5.5" fill="#FFFFFF"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Tile background matching the obsidian plugin tiles -->
+    <linearGradient id="tileBg" x1="12%" y1="4%" x2="88%" y2="96%">
+      <stop offset="0%" stop-color="#191822"/>
+      <stop offset="48%" stop-color="#111116"/>
+      <stop offset="100%" stop-color="#0A0A0E"/>
+    </linearGradient>
+
+    <linearGradient id="tileRim" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#706492" stop-opacity="0.62"/>
+      <stop offset="42%" stop-color="#3C3650" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#1A1824" stop-opacity="0.68"/>
+    </linearGradient>
+
+    <!-- Atmospheric Hub energy behind the emblem -->
+    <radialGradient id="hubAura" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#B07BFF" stop-opacity="0.30"/>
+      <stop offset="34%" stop-color="#6B4CE6" stop-opacity="0.20"/>
+      <stop offset="68%" stop-color="#2D1E58" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#101014" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle warm sunset heart glow (the Hub's unique warm signature) -->
+    <radialGradient id="sunsetAura" cx="50%" cy="50%" r="28%">
+      <stop offset="0%" stop-color="#FFB36B" stop-opacity="0.42"/>
+      <stop offset="38%" stop-color="#FF6BB5" stop-opacity="0.22"/>
+      <stop offset="72%" stop-color="#8A5CFF" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#101014" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Outer master bezel gradients (consistent top-left studio light) -->
+    <linearGradient id="bezelBody" gradientUnits="userSpaceOnUse" x1="180" y1="160" x2="844" y2="864">
+      <stop offset="0%" stop-color="#EAE3FA"/>
+      <stop offset="28%" stop-color="#A591D4"/>
+      <stop offset="62%" stop-color="#5C4D84"/>
+      <stop offset="100%" stop-color="#2F2648"/>
+    </linearGradient>
+
+    <linearGradient id="bezelRim" gradientUnits="userSpaceOnUse" x1="160" y1="140" x2="864" y2="884">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="36%" stop-color="#CEBDF2" stop-opacity="0.68"/>
+      <stop offset="70%" stop-color="#6A5894" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#2A2240" stop-opacity="0.72"/>
+    </linearGradient>
+
+    <linearGradient id="bezelInnerShade" gradientUnits="userSpaceOnUse" x1="840" y1="840" x2="180" y2="180">
+      <stop offset="0%" stop-color="#BCA8EA" stop-opacity="0.52"/>
+      <stop offset="50%" stop-color="#3E335A" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#14111E" stop-opacity="0.88"/>
+    </linearGradient>
+
+    <linearGradient id="tickGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#967ECE"/>
+    </linearGradient>
+
+    <!-- Chain link metallic gradients in rotated local coords (-45 deg): top-left of tile is local (0, -1), bottom-right is (0, +1) -->
+    <linearGradient id="chainBodyWorld" gradientUnits="userSpaceOnUse" x1="20" y1="-180" x2="-20" y2="180">
+      <stop offset="0%" stop-color="#F6F2FE"/>
+      <stop offset="30%" stop-color="#CFC0F2"/>
+      <stop offset="60%" stop-color="#8F78C4"/>
+      <stop offset="88%" stop-color="#54437E"/>
+      <stop offset="100%" stop-color="#7B67AC"/>
+    </linearGradient>
+
+    <linearGradient id="chainSpecWorld" gradientUnits="userSpaceOnUse" x1="20" y1="-180" x2="-20" y2="180">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.86"/>
+      <stop offset="42%" stop-color="#E2D6FA" stop-opacity="0.42"/>
+      <stop offset="74%" stop-color="#5A4884" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#CBB9F0" stop-opacity="0.32"/>
+    </linearGradient>
+
+    <!-- 8-Facet Star Gradients (exact top-left key light matching umbra/quazar/vaultz) -->
+    <linearGradient id="fTopL" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#F4EFFC"/>
+      <stop offset="100%" stop-color="#E4DBF6"/>
+    </linearGradient>
+    <linearGradient id="fTopR" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#CDBCF0"/>
+      <stop offset="60%" stop-color="#B199E2"/>
+      <stop offset="100%" stop-color="#967CD0"/>
+    </linearGradient>
+    <linearGradient id="fRightT" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#F5F0FD"/>
+      <stop offset="60%" stop-color="#EAE2F9"/>
+      <stop offset="100%" stop-color="#DCD0F3"/>
+    </linearGradient>
+    <linearGradient id="fRightB" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#B9A2E6"/>
+      <stop offset="55%" stop-color="#9B80D4"/>
+      <stop offset="100%" stop-color="#7B61B4"/>
+    </linearGradient>
+    <linearGradient id="fBotL" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#CEC0EA"/>
+      <stop offset="55%" stop-color="#B4A2DA"/>
+      <stop offset="100%" stop-color="#9581C2"/>
+    </linearGradient>
+    <linearGradient id="fBotR" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6F5E94"/>
+      <stop offset="55%" stop-color="#524372"/>
+      <stop offset="100%" stop-color="#382C52"/>
+    </linearGradient>
+    <linearGradient id="fLeftT" x1="100%" y1="50%" x2="0%" y2="50%">
+      <stop offset="0%" stop-color="#F6F2FE"/>
+      <stop offset="60%" stop-color="#E9E0F9"/>
+      <stop offset="100%" stop-color="#DACDF3"/>
+    </linearGradient>
+    <linearGradient id="fLeftB" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A890D8"/>
+      <stop offset="55%" stop-color="#8B72C2"/>
+      <stop offset="100%" stop-color="#6D55A4"/>
+    </linearGradient>
+
+    <!-- Radiant Hub Nexus Core (warm sunset-rose spark seamlessly emanating from the crystal center) -->
+    <radialGradient id="coreHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFDF8" stop-opacity="1"/>
+      <stop offset="15%" stop-color="#FFD29D" stop-opacity="0.92"/>
+      <stop offset="38%" stop-color="#FF74B8" stop-opacity="0.56"/>
+      <stop offset="68%" stop-color="#9B6BFF" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#9B6BFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="coreFlare" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#FFE0BC" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#FF74B8" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Filters -->
+    <filter id="ringShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#05040A" flood-opacity="0.78"/>
+    </filter>
+
+    <filter id="chainShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="8" dy="14" stdDeviation="14" flood-color="#040308" flood-opacity="0.82"/>
+    </filter>
+
+    <filter id="starShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="16" dy="20" stdDeviation="15" flood-color="#040308" flood-opacity="0.86"/>
+    </filter>
+
+    <filter id="softGlow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+
+    <!-- Tile clip path -->
+    <clipPath id="tileClip">
+      <rect x="6" y="6" width="1012" height="1012" rx="228" ry="228"/>
+    </clipPath>
+  </defs>
+
+  <!-- 1. Obsidian Tile -->
+  <g clip-path="url(#tileClip)">
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#tileBg)"/>
+
+    <!-- Subtle radial energy aura -->
+    <circle cx="512" cy="512" r="490" fill="url(#hubAura)"/>
+    <circle cx="512" cy="512" r="285" fill="url(#sunsetAura)"/>
+
+    <!-- 2. Master Bezel Ring & Cardinal Mounts (the Hub chassis) -->
+    <g filter="url(#ringShadow)">
+      <circle cx="512" cy="512" r="342" fill="none" stroke="#14111F" stroke-width="28"/>
+      <circle cx="512" cy="512" r="342" fill="none" stroke="url(#bezelBody)" stroke-width="20"/>
+      <circle cx="512" cy="512" r="351.5" fill="none" stroke="url(#bezelRim)" stroke-width="2.4"/>
+      <circle cx="512" cy="512" r="332.5" fill="none" stroke="url(#bezelInnerShade)" stroke-width="2.4"/>
+      
+        <g transform="rotate(0 512 512)">
+          <polygon points="466.0,182.0 512.0,146.0 558.0,182.0 542.0,186.0 512.0,162.0 482.0,186.0"
+                   fill="url(#bezelBody)" stroke="#151220" stroke-width="2"/>
+        </g>
+        <g transform="rotate(90 512 512)">
+          <polygon points="466.0,182.0 512.0,146.0 558.0,182.0 542.0,186.0 512.0,162.0 482.0,186.0"
+                   fill="url(#bezelBody)" stroke="#151220" stroke-width="2"/>
+        </g>
+        <g transform="rotate(180 512 512)">
+          <polygon points="466.0,182.0 512.0,146.0 558.0,182.0 542.0,186.0 512.0,162.0 482.0,186.0"
+                   fill="url(#bezelBody)" stroke="#151220" stroke-width="2"/>
+        </g>
+        <g transform="rotate(270 512 512)">
+          <polygon points="466.0,182.0 512.0,146.0 558.0,182.0 542.0,186.0 512.0,162.0 482.0,186.0"
+                   fill="url(#bezelBody)" stroke="#151220" stroke-width="2"/>
+        </g>
+    </g>
+
+    <!-- Inner recessed precision ring & 4 diagonal faceted studs -->
+    <circle cx="512" cy="512" r="308" fill="none" stroke="#9B88C8" stroke-width="1.8" opacity="0.26"/>
+    <polygon points="729.8,720.3 739.3,729.8 729.8,739.3 720.3,729.8" fill="url(#tickGrad)" stroke="#1B1628" stroke-width="1.8"/><polygon points="294.2,720.3 303.7,729.8 294.2,739.3 284.7,729.8" fill="url(#tickGrad)" stroke="#1B1628" stroke-width="1.8"/><polygon points="294.2,284.7 303.7,294.2 294.2,303.7 284.7,294.2" fill="url(#tickGrad)" stroke="#1B1628" stroke-width="1.8"/><polygon points="729.8,284.7 739.3,294.2 729.8,303.7 720.3,294.2" fill="url(#tickGrad)" stroke="#1B1628" stroke-width="1.8"/>
+    <path d="M 871.0,601.5 A 370.0,370.0 0 0 1 601.5,871.0" fill="none" stroke="url(#bezelRim)" stroke-width="2.6" stroke-linecap="round" opacity="0.48"/><path d="M 422.5,871.0 A 370.0,370.0 0 0 1 153.0,601.5" fill="none" stroke="url(#bezelRim)" stroke-width="2.6" stroke-linecap="round" opacity="0.48"/><path d="M 153.0,422.5 A 370.0,370.0 0 0 1 422.5,153.0" fill="none" stroke="url(#bezelRim)" stroke-width="2.6" stroke-linecap="round" opacity="0.48"/><path d="M 601.5,153.0 A 370.0,370.0 0 0 1 871.0,422.5" fill="none" stroke="url(#bezelRim)" stroke-width="2.6" stroke-linecap="round" opacity="0.48"/>
+
+    <!-- 3. Interlocking Diagonal Chain Links (the "Chained Up" clasp weaving through the hub) -->
+    <g filter="url(#chainShadow)">
+      
+        <g id="linkSW" transform="translate(512,512) rotate(-45)">
+          <!-- Deep cast recess -->
+          <rect x="-255.0" y="-74.0" width="274" height="148" rx="74" ry="74"
+                fill="none" stroke="#141020" stroke-width="48"/>
+          <!-- Outer chamfer rim -->
+          <rect x="-255.0" y="-74.0" width="274" height="148" rx="74" ry="74"
+                fill="none" stroke="#3B2F5A" stroke-width="40"/>
+          <!-- Main brushed lavender-chrome link body -->
+          <rect x="-255.0" y="-74.0" width="274" height="148" rx="74" ry="74"
+                fill="none" stroke="url(#chainBodyWorld)" stroke-width="32"/>
+          <!-- Machined specular ridge -->
+          <rect x="-255.0" y="-74.0" width="274" height="148" rx="74" ry="74"
+                fill="none" stroke="url(#chainSpecWorld)" stroke-width="12"/>
+          <!-- Crisp inner hairline highlight -->
+          <rect x="-255.0" y="-74.0" width="274" height="148" rx="74" ry="74"
+                fill="none" stroke="#F8F5FF" stroke-width="2.2" opacity="0.52"/>
+        </g>
+      
+        <g id="linkNE" transform="translate(512,512) rotate(-45)">
+          <!-- Deep cast recess -->
+          <rect x="-19.0" y="-74.0" width="274" height="148" rx="74" ry="74"
+                fill="none" stroke="#141020" stroke-width="48"/>
+          <!-- Outer chamfer rim -->
+          <rect x="-19.0" y="-74.0" width="274" height="148" rx="74" ry="74"
+                fill="none" stroke="#3B2F5A" stroke-width="40"/>
+          <!-- Main brushed lavender-chrome link body -->
+          <rect x="-19.0" y="-74.0" width="274" height="148" rx="74" ry="74"
+                fill="none" stroke="url(#chainBodyWorld)" stroke-width="32"/>
+          <!-- Machined specular ridge -->
+          <rect x="-19.0" y="-74.0" width="274" height="148" rx="74" ry="74"
+                fill="none" stroke="url(#chainSpecWorld)" stroke-width="12"/>
+          <!-- Crisp inner hairline highlight -->
+          <rect x="-19.0" y="-74.0" width="274" height="148" rx="74" ry="74"
+                fill="none" stroke="#F8F5FF" stroke-width="2.2" opacity="0.52"/>
+        </g>
+    </g>
+
+    <!-- 4. Master 4-Point Faceted Star (exact parent geometry of all 11 plugins) -->
+    <g filter="url(#starShadow)">
+      <!-- Top arm -->
+      <polygon points="512.0,512.0 512.0,62.0 446.0,446.0" fill="url(#fTopL)"/>
+      <polygon points="512.0,512.0 512.0,62.0 578.0,446.0" fill="url(#fTopR)"/>
+      <!-- Right arm -->
+      <polygon points="512.0,512.0 962.0,512.0 578.0,446.0" fill="url(#fRightT)"/>
+      <polygon points="512.0,512.0 962.0,512.0 578.0,578.0" fill="url(#fRightB)"/>
+      <!-- Bottom arm -->
+      <polygon points="512.0,512.0 512.0,962.0 446.0,578.0" fill="url(#fBotL)"/>
+      <polygon points="512.0,512.0 512.0,962.0 578.0,578.0" fill="url(#fBotR)"/>
+      <!-- Left arm -->
+      <polygon points="512.0,512.0 62.0,512.0 446.0,446.0" fill="url(#fLeftT)"/>
+      <polygon points="512.0,512.0 62.0,512.0 446.0,578.0" fill="url(#fLeftB)"/>
+
+      <!-- Crisp machined spine highlights -->
+      <line x1="512.0" y1="64.0" x2="512.0" y2="512.0" stroke="#FFFFFF" stroke-width="1.6" opacity="0.88"/>
+      <line x1="64.0" y1="512.0" x2="512.0" y2="512.0" stroke="#FFFFFF" stroke-width="1.4" opacity="0.74"/>
+      <line x1="512.0" y1="512.0" x2="960.0" y2="512.0" stroke="#EFE8FC" stroke-width="1.2" opacity="0.52"/>
+      <line x1="512.0" y1="512.0" x2="512.0" y2="960.0" stroke="#443662" stroke-width="1.2" opacity="0.65"/>
+    </g>
+
+    <!-- 5. Radiant Hub Nexus Core (warm sunset-rose light emanating from inside the crystal vertex) -->
+    <circle cx="512" cy="512" r="98" fill="url(#coreHalo)"/>
+    <!-- Delicate 4-point internal flare along the star ridges -->
+    <polygon points="512.0,470.0 520.0,504.0 554.0,512.0 520.0,520.0 512.0,554.0 504.0,520.0 470.0,512.0 504.0,504.0"
+             fill="url(#coreFlare)" opacity="0.92"/>
+    <circle cx="512" cy="512" r="11" fill="#FFF8EE" filter="url(#softGlow)" opacity="0.92"/>
+    <circle cx="512" cy="512" r="5.5" fill="#FFFFFF"/>
+  </g>
+
+  <!-- Crisp outer tile rim -->
+  <rect x="7" y="7" width="1010" height="1010" rx="227" ry="227"
+        fill="none" stroke="url(#tileRim)" stroke-width="2.6"/>
+</svg>

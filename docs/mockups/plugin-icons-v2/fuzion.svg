@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+    <linearGradient id="tileBg" x1="12%" y1="4%" x2="88%" y2="96%">
+      <stop offset="0%" stop-color="#14141A"/>
+      <stop offset="55%" stop-color="#101014"/>
+      <stop offset="100%" stop-color="#0B0B0F"/>
+    </linearGradient>
+
+    <!-- 8-Facet Star Gradients (exact family DNA matching QUAZAR/STARBURZT/VAULTZ) -->
+    <linearGradient id="fTopL" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#F4EFFC"/>
+      <stop offset="100%" stop-color="#E3DAF5"/>
+    </linearGradient>
+    <linearGradient id="fTopR" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#CDBCF0"/>
+      <stop offset="60%" stop-color="#B098E2"/>
+      <stop offset="100%" stop-color="#947ACE"/>
+    </linearGradient>
+    <linearGradient id="fRightT" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#F5F0FD"/>
+      <stop offset="60%" stop-color="#EAE2F9"/>
+      <stop offset="100%" stop-color="#DBD0F3"/>
+    </linearGradient>
+    <linearGradient id="fRightB" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#B8A1E6"/>
+      <stop offset="55%" stop-color="#997FD2"/>
+      <stop offset="100%" stop-color="#795FB2"/>
+    </linearGradient>
+    <linearGradient id="fBotL" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#CEC0EA"/>
+      <stop offset="55%" stop-color="#B3A1D9"/>
+      <stop offset="100%" stop-color="#9480C1"/>
+    </linearGradient>
+    <linearGradient id="fBotR" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6E5D92"/>
+      <stop offset="55%" stop-color="#514270"/>
+      <stop offset="100%" stop-color="#372B50"/>
+    </linearGradient>
+    <linearGradient id="fLeftT" x1="100%" y1="50%" x2="0%" y2="50%">
+      <stop offset="0%" stop-color="#F6F2FE"/>
+      <stop offset="60%" stop-color="#E8DFF9"/>
+      <stop offset="100%" stop-color="#D9CCF3"/>
+    </linearGradient>
+    <linearGradient id="fLeftB" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A78FD7"/>
+      <stop offset="55%" stop-color="#8A71C1"/>
+      <stop offset="100%" stop-color="#6C54A2"/>
+    </linearGradient>
+
+    <radialGradient id="coolCore" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="28%" stop-color="#E7D8FF" stop-opacity="0.65"/>
+      <stop offset="65%" stop-color="#9B7BE8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#9B7BE8" stop-opacity="0"/>
+    </radialGradient>
+
+    <filter id="starShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="14" dy="18" stdDeviation="14" flood-color="#030207" flood-opacity="0.88"/>
+    </filter>
+    <filter id="deepShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#020106" flood-opacity="0.92"/>
+    </filter>
+    <filter id="glowWide" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+    <filter id="glowSoft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+    <filter id="glowTight" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+
+    <clipPath id="tileClip">
+      <rect x="6" y="6" width="1012" height="1012" rx="228" ry="228"/>
+    </clipPath>
+
+    <radialGradient id="fuzionPocket" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#B79BFF" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#6B4EC8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#101014" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="waveMain" gradientUnits="userSpaceOnUse" x1="0" y1="340" x2="1024" y2="684">
+      <stop offset="0%" stop-color="#A892DC"/>
+      <stop offset="28%" stop-color="#E4D8FC"/>
+      <stop offset="50%" stop-color="#FFFFFF"/>
+      <stop offset="72%" stop-color="#D6C6F8"/>
+      <stop offset="100%" stop-color="#9A82D2"/>
+    </linearGradient>
+    <linearGradient id="waveSec" gradientUnits="userSpaceOnUse" x1="0" y1="684" x2="1024" y2="340">
+      <stop offset="0%" stop-color="#8B74C4" stop-opacity="0.72"/>
+      <stop offset="30%" stop-color="#CBB9F2" stop-opacity="0.92"/>
+      <stop offset="50%" stop-color="#EFE8FF" stop-opacity="0.96"/>
+      <stop offset="70%" stop-color="#B7A0EA" stop-opacity="0.90"/>
+      <stop offset="100%" stop-color="#7F68BA" stop-opacity="0.72"/>
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#tileClip)">
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#tileBg)"/>
+
+    <!-- Translucent harmonic-glue field between the two converging bass layers -->
+    <path d="M -16,356 C 142,334 256,282 372,386 C 430,438 472,474 512,512 C 472,550 430,586 372,638 C 256,742 142,690 -16,668 Z" fill="url(#fuzionPocket)"/>
+    <path d="M 1040,356 C 882,334 768,282 652,386 C 594,438 552,474 512,512 C 552,550 594,586 652,638 C 768,742 882,690 1040,668 Z" fill="url(#fuzionPocket)"/>
+
+    <!-- Concentric razor-thin fusion coherence rings behind the star core -->
+    <circle cx="512" cy="512" r="186" fill="none" stroke="#9A82D6" stroke-width="1.6" stroke-dasharray="8 10" opacity="0.30"/>
+    <circle cx="512" cy="512" r="134" fill="none" stroke="#C8B4F2" stroke-width="2.4" opacity="0.46"/>
+
+    <!-- Exact Bezier-aligned vertical phase-alignment bridges -->
+    <line x1="170.9" y1="325.4" x2="170.9" y2="698.6" stroke="#A890DE" stroke-width="1.4" stroke-dasharray="5 7" opacity="0.26"/><line x1="853.1" y1="325.4" x2="853.1" y2="698.6" stroke="#A890DE" stroke-width="1.4" stroke-dasharray="5 7" opacity="0.26"/><line x1="281.1" y1="333.2" x2="281.1" y2="690.8" stroke="#A890DE" stroke-width="1.4" stroke-dasharray="5 7" opacity="0.26"/><line x1="742.9" y1="333.2" x2="742.9" y2="690.8" stroke="#A890DE" stroke-width="1.4" stroke-dasharray="5 7" opacity="0.26"/>
+
+    <!-- BACK WAVE PAIR (behind the star) -->
+    <path d="M -16,706 C 146,730 266,784 386,674 C 440,624 478,576 512,512 C 546,448 584,400 638,350 C 758,240 878,294 1040,318" fill="none" stroke="url(#waveSec)" stroke-width="3.2" opacity="0.56"/>
+    <path d="M -16,668 C 142,690 256,742 372,638 C 430,586 472,550 512,512 C 552,474 594,438 652,386 C 768,282 882,334 1040,356" fill="none" stroke="#B79BFF" stroke-width="14" opacity="0.24" filter="url(#glowTight)"/>
+    <path d="M -16,668 C 142,690 256,742 372,638 C 430,586 472,550 512,512 C 552,474 594,438 652,386 C 768,282 882,334 1040,356" fill="none" stroke="url(#waveSec)" stroke-width="7.4"/>
+    <path d="M -16,668 C 142,690 256,742 372,638 C 430,586 472,550 512,512 C 552,474 594,438 652,386 C 768,282 882,334 1040,356" fill="none" stroke="#F4EEFF" stroke-width="2.0" opacity="0.74"/>
+
+    <!-- Primary 4-point faceted star -->
+    
+    <g filter="url(#starShadow)">
+      <polygon points="512.0,512.0 512.0,86.0 450.0,450.0" fill="url(#fTopL)"/>
+      <polygon points="512.0,512.0 512.0,86.0 574.0,450.0" fill="url(#fTopR)"/>
+      <polygon points="512.0,512.0 938.0,512.0 574.0,450.0" fill="url(#fRightT)"/>
+      <polygon points="512.0,512.0 938.0,512.0 574.0,574.0" fill="url(#fRightB)"/>
+      <polygon points="512.0,512.0 512.0,938.0 450.0,574.0" fill="url(#fBotL)"/>
+      <polygon points="512.0,512.0 512.0,938.0 574.0,574.0" fill="url(#fBotR)"/>
+      <polygon points="512.0,512.0 86.0,512.0 450.0,450.0" fill="url(#fLeftT)"/>
+      <polygon points="512.0,512.0 86.0,512.0 450.0,574.0" fill="url(#fLeftB)"/>
+      <line x1="512.0" y1="88.0" x2="512.0" y2="512.0" stroke="#FFFFFF" stroke-width="1.5" opacity="0.85"/>
+      <line x1="88.0" y1="512.0" x2="512.0" y2="512.0" stroke="#FFFFFF" stroke-width="1.3" opacity="0.72"/>
+    </g>
+    
+
+
+    <!-- FRONT WAVE PAIR (weaving cleanly OVER the star's center) -->
+    <path d="M -16,318 C 146,294 266,240 386,350 C 440,400 478,448 512,512 C 546,576 584,624 638,674 C 758,784 878,730 1040,706" fill="none" stroke="url(#waveMain)" stroke-width="3.4" opacity="0.62"/>
+    <path d="M -16,356 C 142,334 256,282 372,386 C 430,438 472,474 512,512 C 552,550 594,586 652,638 C 768,742 882,690 1040,668" fill="none" stroke="#C4ACFF" stroke-width="16" opacity="0.30" filter="url(#glowSoft)"/>
+    <path d="M -16,356 C 142,334 256,282 372,386 C 430,438 472,474 512,512 C 552,550 594,586 652,638 C 768,742 882,690 1040,668" fill="none" stroke="url(#waveMain)" stroke-width="8.0"/>
+    <path d="M -16,356 C 142,334 256,282 372,386 C 430,438 472,474 512,512 C 552,550 594,586 652,638 C 768,742 882,690 1040,668" fill="none" stroke="#FFFFFF" stroke-width="2.4" opacity="0.94"/>
+
+    <!-- Exact wave-aligned upright 4-point mini-star lock nodes -->
+    <g opacity="0.46"><circle cx="170.9" cy="325.4" r="8.1" fill="#D6C4FF" opacity="0.16" filter="url(#glowTight)"/><polygon points="170.9,316.9 173.0,323.3 179.4,325.4 173.0,327.4 170.9,333.9 168.9,327.4 162.4,325.4 168.9,323.3" fill="#EAE2FF" /></g><g opacity="0.41"><circle cx="170.9" cy="698.6" r="8.1" fill="#D6C4FF" opacity="0.14" filter="url(#glowTight)"/><polygon points="170.9,690.1 173.0,696.6 179.4,698.6 173.0,700.7 170.9,707.1 168.9,700.7 162.4,698.6 168.9,696.6" fill="#DFD2FA" /></g><g opacity="0.46"><circle cx="853.1" cy="325.4" r="8.1" fill="#D6C4FF" opacity="0.16" filter="url(#glowTight)"/><polygon points="853.1,316.9 855.1,323.3 861.6,325.4 855.1,327.4 853.1,333.9 851.0,327.4 844.6,325.4 851.0,323.3" fill="#EAE2FF" /></g><g opacity="0.41"><circle cx="853.1" cy="698.6" r="8.1" fill="#D6C4FF" opacity="0.14" filter="url(#glowTight)"/><polygon points="853.1,690.1 855.1,696.6 861.6,698.6 855.1,700.7 853.1,707.1 851.0,700.7 844.6,698.6 851.0,696.6" fill="#DFD2FA" /></g><g opacity="0.58"><circle cx="281.1" cy="333.2" r="10.0" fill="#D6C4FF" opacity="0.16" filter="url(#glowTight)"/><polygon points="281.1,322.7 283.6,330.7 291.6,333.2 283.6,335.8 281.1,343.7 278.6,335.8 270.6,333.2 278.6,330.7" fill="#EAE2FF" /></g><g opacity="0.52"><circle cx="281.1" cy="690.8" r="10.0" fill="#D6C4FF" opacity="0.14" filter="url(#glowTight)"/><polygon points="281.1,680.3 283.6,688.2 291.6,690.8 283.6,693.3 281.1,701.3 278.6,693.3 270.6,690.8 278.6,688.2" fill="#DFD2FA" /></g><g opacity="0.58"><circle cx="742.9" cy="333.2" r="10.0" fill="#D6C4FF" opacity="0.16" filter="url(#glowTight)"/><polygon points="742.9,322.7 745.4,330.7 753.4,333.2 745.4,335.8 742.9,343.7 740.4,335.8 732.4,333.2 740.4,330.7" fill="#EAE2FF" /></g><g opacity="0.52"><circle cx="742.9" cy="690.8" r="10.0" fill="#D6C4FF" opacity="0.14" filter="url(#glowTight)"/><polygon points="742.9,680.3 745.4,688.2 753.4,690.8 745.4,693.3 742.9,701.3 740.4,693.3 732.4,690.8 740.4,688.2" fill="#DFD2FA" /></g>
+
+    <!-- Clean restrained star-core fusion glint -->
+    <circle cx="512" cy="512" r="74" fill="url(#coolCore)" opacity="0.92"/>
+    <circle cx="512" cy="512" r="13" fill="#FFFFFF" filter="url(#glowTight)"/>
+  </g>
+</svg>

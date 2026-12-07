@@ -219,9 +219,7 @@ export function App() {
     <div className="app-shell">
       <Sidebar
         active={screen}
-        activeFinish={suite?.activeFinish ?? "chrome"}
         onSelect={setScreen}
-        onFinishChange={handleFinishChange}
       />
 
       <div className="main-col">
