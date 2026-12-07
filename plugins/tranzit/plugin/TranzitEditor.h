@@ -135,10 +135,6 @@ private:
     float vAt(float y) const;
     std::pair<Grab, int> grabAt(juce::Point<float>) const;
     void commit();           // hand the edited curve to the processor
-    static constexpr int kShades = 24;
-    static int shadeIndex(float hz);
-    static juce::Colour shadeColour(int index);
-    std::array<cua::spec::Envelope, kShades + 1> shadeLists; // reused each frame
 
     TranzitAudioProcessor& proc;
     std::vector<Bin> bins = std::vector<Bin>(kBins);

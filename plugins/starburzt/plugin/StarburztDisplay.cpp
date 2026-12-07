@@ -30,7 +30,7 @@ StarburztDisplay::StarburztDisplay(StarburztProcessor& p) : proc(p) {
     for (int i = 0; i < kLane; ++i) laneLevel[i] = -120.0f;
     for (int i = 0; i < kCurvePts; ++i) curveHz[i] = (float) (kMinHz * std::pow(kMaxHz / kMinHz, (double) i / (kCurvePts - 1)));
     curve = proc.readCurve();
-    setOpaque(true);
+    setOpaque(false); // draws over the editor's glass display well
     startTimerHz(30);
 }
 
@@ -173,32 +173,10 @@ void StarburztDisplay::setListen(int band) {
 // ------------------------------------------------------------------------------------------ paint
 
 void StarburztDisplay::paintStatic(Graphics& g) const {
-    g.fillAll(Palette::panel);
     const auto r = plot();
 
-    // legend
-    {
-        auto lg = getLocalBounds().toFloat().withHeight(18.0f).withTrimmedLeft(r.getX() - 2);
-        g.setFont(UmbraLookAndFeel::font(12.0f));
-        auto item = [&](const String& t, Colour c) {
-            const float tw = GlyphArrangement::getStringWidth(g.getCurrentFont(), t);
-            g.setColour(c);
-            g.fillRoundedRectangle(lg.removeFromLeft(14.0f).withSizeKeepingCentre(14.0f, 4.0f), 2.0f);
-            lg.removeFromLeft(7.0f);
-            g.setColour(Palette::dim);
-            g.drawText(t, lg.removeFromLeft(tw + 2), Justification::centredLeft);
-            lg.removeFromLeft(18.0f);
-        };
-        item("Input", Cua::purple);
-        item("Cut", Cua::shade);
-        item("Boost", Cua::alt);
-        item("Sensitivity curve", Palette::curve);
-    }
-
-    g.setGradientFill(ColourGradient(Cua::well.interpolatedWith(Cua::raised, 0.35f), 0, r.getY(), Cua::well, 0, r.getBottom(), false));
-    g.fillRect(r.expanded(2.0f));
-    g.setColour(Cua::lineHi);
-    g.drawRect(r.expanded(2.0f), 1.0f);
+    Cua::paintLegend(g, r.getX() - 30.0f, 0.0f,
+                     { { Cua::purple, "Input" }, { Cua::shade, "Cut" }, { Cua::alt, "Boost" }, { Palette::curve, "Sensitivity curve" } });
 
     for (double f : { 30.0, 40.0, 60.0, 70.0, 80.0, 90.0, 300.0, 400.0, 600.0, 700.0, 800.0, 900.0, 3000.0, 4000.0, 6000.0, 7000.0, 8000.0, 9000.0 }) {
         g.setColour(Palette::grid);
@@ -248,7 +226,7 @@ void StarburztDisplay::paint(Graphics& g) {
     const float scale = jlimit(0.5f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
     if (staticLayer.isNull() || std::abs(staticScale - scale) > 1e-3f || staticGen != Cua::generation()
         || staticLayer.getWidth() != roundToInt((float) getWidth() * scale)) {
-        staticLayer = Image(Image::RGB, jmax(1, roundToInt((float) getWidth() * scale)), jmax(1, roundToInt((float) getHeight() * scale)), true);
+        staticLayer = Image(Image::ARGB, jmax(1, roundToInt((float) getWidth() * scale)), jmax(1, roundToInt((float) getHeight() * scale)), true);
         Graphics sg(staticLayer);
         sg.addTransform(AffineTransform::scale(scale));
         paintStatic(sg);

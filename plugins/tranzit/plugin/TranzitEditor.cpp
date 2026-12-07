@@ -204,28 +204,8 @@ void TranzitScope::tick() {
 }
 
 namespace {
-// Bass colour by pitch: deep pink for low notes, light pink for higher ones (30..160 Hz, log,
-// where bass fundamentals live).
-Colour bassColour(float hz) {
-    if (hz <= 0.0f) return Cua::alt;
-    const float t = jlimit(0.0f, 1.0f, std::log(hz / 30.0f) / std::log(160.0f / 30.0f));
-    return Cua::alt.interpolatedWith(Cua::purpleLo, 0.45f).interpolatedWith(Cua::alt.interpolatedWith(Cua::ink, 0.55f), t);
-}
 const Colour& kBassIn = Cua::altPale;
 } // namespace
-
-// bassColour, quantised: shades 0..kShades-1 by pitch, kShades for "no pitch"
-int TranzitScope::shadeIndex(float hz) {
-    if (hz <= 0.0f) return kShades;
-    const float t = jlimit(0.0f, 1.0f, std::log(hz / 30.0f) / std::log(160.0f / 30.0f));
-    return jlimit(0, kShades - 1, (int) (t * (float) kShades));
-}
-
-Colour TranzitScope::shadeColour(int index) {
-    if (index >= kShades) return bassColour(0.0f);
-    const float t = ((float) index + 0.5f) / (float) kShades;
-    return Cua::alt.interpolatedWith(Cua::purpleLo, 0.45f).interpolatedWith(Cua::alt.interpolatedWith(Cua::ink, 0.55f), t);
-}
 
 void TranzitScope::paint(Graphics& g) {
     if (view == View::Curve) paintCurve(g);
@@ -315,22 +295,8 @@ void TranzitScope::paintTimeline(Graphics& g) {
     for (int db : { 0, -12, -24 })
         g.drawText(String(db), Rectangle<float>(p.getRight() + 6, cutLane.getY() + cutLane.getHeight() * (float) (-db / kCutMaxDb) - 7, 36, 14),
                    Justification::centredLeft);
-    {
-        g.setFont(ChainedUpLookAndFeel::font(11.5f));
-        float x = p.getRight() - 392.0f;
-        auto item = [&](const String& name, auto swatch, float w) {
-            swatch(Rectangle<float>(x, p.getY() - 19, 14, 4));
-            g.setColour(Cua::dim);
-            g.drawText(name, Rectangle<float>(x + 19, p.getY() - 26, w, 18), Justification::centredLeft);
-            x += w + 24.0f;
-        };
-        item("kick", [&](Rectangle<float> r) { g.setColour(Cua::purple.withAlpha(0.7f)); g.fillRoundedRectangle(r, 2.0f); }, 32);
-        item("bass in", [&](Rectangle<float> r) { g.setColour(kBassIn.darker(0.15f)); g.fillRoundedRectangle(r, 2.0f); }, 48);
-        item("bass out (low to high)", [&](Rectangle<float> r) {
-            g.setGradientFill(ColourGradient(bassColour(30), r.getX(), 0, bassColour(160), r.getRight(), 0, false));
-            g.fillRoundedRectangle(r, 2.0f); }, 134);
-        item("cut", [&](Rectangle<float> r) { g.setColour(Cua::shade); g.fillRoundedRectangle(r, 2.0f); }, 24);
-    }
+    Cua::paintLegend(g, p.getX(), 4.0f, { { Cua::refTone, "Kick" }, { Cua::ink.withAlpha(0.5f), "Bass in" },
+                                         { Cua::purple, "Bass out" }, { Cua::shade, "Cut" } });
 
     // ---- sidechain hint (Audio mode only: Sync needs no sidechain)
     const bool audioMode = proc.apvts.getRawParameterValue(TzIds::trigger)->load() < 0.5f;
@@ -445,65 +411,55 @@ void TranzitScope::mouseDoubleClick(const MouseEvent& e) {
     prm->endChangeGesture();
 }
 
+// Each signal as a studio peak waveform (the refresh mock-up): a dense min/max polygon, brighter at
+// its edges, with a smoothed RMS-like core inside. Kick in the reference gold, the bass before
+// ducking as a faint ghost, the ducked bass in the accent.
 void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int last, Rectangle<float> lane, float alpha, float msPerBin) {
     const auto p = plot();
     const float binW = p.getWidth() / (float) kBins;
     auto xOf = [&](int i) { return p.getX() + p.getWidth() * ((float) i + 0.5f) / (float) kBins; };
     const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
     auto yv = [&](float v, float scale) { return mid - half * jlimit(-1.0f, 1.0f, v * scale); };
-    auto wave = [&](int a, int b, float scale, auto lo, auto hi) {
-        Path path;
-        path.startNewSubPath(xOf(a), yv(hi(from[(size_t) a]), scale));
-        for (int i = a + 1; i < b; ++i) path.lineTo(xOf(i), yv(hi(from[(size_t) i]), scale));
-        for (int i = b - 1; i >= a; --i) path.lineTo(xOf(i), yv(lo(from[(size_t) i]), scale) + 0.6f);
-        path.closeSubPath();
-        return path;
-    };
-    // Atmosphere look: the raw cycles sit back as a faint texture and a smoothed, glowing envelope
-    // carries each signal, as the spectrum traces do in the other plug-ins.
-    const bool atmos = cua::spec::atmosphere();
-    const float raw = atmos ? 0.3f : 1.0f;
-    // envelope: the loudest point within a half cycle of the lowest bass (~15 ms each side, 33 Hz),
-    // sampled every 2 px and eased, so it follows the level rather than each cycle
-    const int reach = jlimit(1, 96, roundToInt(15.0f / jmax(0.01f, msPerBin)));
+    // core: the loudest point within ~6 ms each side, eased, at 55 % of the peak
+    const int reach = jlimit(1, 48, roundToInt(6.0f / jmax(0.01f, msPerBin)));
     const int step = jmax(1, roundToInt(2.0f / jmax(1e-3f, binW)));
     std::vector<float> env;
     std::vector<int> at;
-    auto envelope = [&](int a, int b, float scale, Path& outline, Path* band, auto lo, auto hi) {
+    auto layer = [&](int a, int b, float scale, auto lo, auto hi, Colour peakC, float peakA, Colour coreC, float coreA) {
+        Path peak;
+        peak.startNewSubPath(xOf(a), yv(hi(from[(size_t) a]), scale));
+        for (int i = a + 1; i < b; ++i) peak.lineTo(xOf(i), yv(hi(from[(size_t) i]), scale));
+        for (int i = b - 1; i >= a; --i) peak.lineTo(xOf(i), yv(lo(from[(size_t) i]), scale) + 0.6f);
+        peak.closeSubPath();
+        ColourGradient pg(peakC.withAlpha(jmin(1.0f, peakA * 1.25f * alpha)), 0, mid - half, peakC.withAlpha(jmin(1.0f, peakA * 1.25f * alpha)), 0, mid + half, false);
+        pg.addColour(0.5, peakC.withAlpha(peakA * 0.55f * alpha));
+        g.setGradientFill(pg);
+        g.fillPath(peak);
+        if (coreA <= 0.0f) return;
         env.clear(); at.clear();
         for (int i = a; i < b; i += step) {
             float m = 0.0f;
             for (int k = jmax(a, i - reach), e = jmin(b - 1, i + reach); k <= e; ++k)
                 m = jmax(m, -lo(from[(size_t) k]), hi(from[(size_t) k]));
-            env.push_back(jmin(1.0f, m * scale));
+            env.push_back(jmin(1.0f, m * scale * 0.55f));
             at.push_back(i);
         }
         if (at.empty() || at.back() != b - 1) { env.push_back(env.empty() ? 0.0f : env.back()); at.push_back(b - 1); }
         for (int pass = 0; pass < 3; ++pass) // [1 2 1] three times
             for (size_t k = 1; k + 1 < env.size(); ++k) env[k] = 0.25f * env[k - 1] + 0.5f * env[k] + 0.25f * env[k + 1];
-        // top and bottom edges as separate runs, broken where the signal is silent so quiet
-        // stretches don't leave a glowing line along the centre
-        for (int side : { 1, -1 }) {
-            bool on = false;
-            for (size_t k = 0; k < env.size(); ++k) {
-                const bool loud = env[k] > 0.015f;
-                const float x = xOf(at[k]), y = mid - half * env[k] * (float) side;
-                if (loud && !on) { outline.startNewSubPath(x, y); on = true; }
-                else if (loud) outline.lineTo(x, y);
-                else on = false;
-            }
-        }
-        if (band != nullptr && !env.empty()) {
-            band->startNewSubPath(xOf(at[0]), mid - half * env[0]);
-            for (size_t k = 1; k < env.size(); ++k) band->lineTo(xOf(at[k]), mid - half * env[k]);
-            for (size_t k = env.size(); k-- > 0;) band->lineTo(xOf(at[k]), mid + half * env[k]);
-            band->closeSubPath();
-        }
+        Path core;
+        core.startNewSubPath(xOf(at[0]), mid - half * env[0]);
+        for (size_t k = 1; k < env.size(); ++k) core.lineTo(xOf(at[k]), mid - half * env[k]);
+        for (size_t k = env.size(); k-- > 0;) core.lineTo(xOf(at[k]), mid + half * env[k]);
+        core.closeSubPath();
+        ColourGradient cg(coreC.withAlpha(coreA * 0.65f * alpha), 0, mid - half * 0.55f, coreC.withAlpha(coreA * 0.65f * alpha), 0, mid + half * 0.55f, false);
+        cg.addColour(0.5, coreC.withAlpha(jmin(1.0f, coreA * 1.15f * alpha)));
+        g.setGradientFill(cg);
+        g.fillPath(core);
     };
     auto inLo = [](const Bin& x) { return x.inMin; };   auto inHi = [](const Bin& x) { return x.inMax; };
     auto outLo = [](const Bin& x) { return x.outMin; }; auto outHi = [](const Bin& x) { return x.outMax; };
     auto kLo = [](const Bin& x) { return x.kickMin; };  auto kHi = [](const Bin& x) { return x.kickMax; };
-    Path inEdge, outEdge, outBand;
     int i = 0;
     while (i < kBins) {
         while (i < kBins && !from[(size_t) i].set) ++i;
@@ -511,52 +467,9 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
         while (i < kBins && from[(size_t) i].set && !(i > a && i - 1 == last)) ++i;
         if (i <= a) continue;
         const int b = i;
-        if (!atmos) {
-            g.setColour(kBassIn.withMultipliedAlpha(alpha));
-            g.fillPath(wave(a, b, bassScale, inLo, inHi));
-        }
-        // the bass, shaded by pitch: bars grouped into kShades colours, one fill per colour
-        // (a colour change and a fill per bar was most of the frame's cost)
-        for (auto& l : shadeLists) l.restart(binW * 0.5f);
-        int prevShade = -1;
-        for (int k = a; k < b; ++k) {
-            const auto& x = from[(size_t) k];
-            const int s = shadeIndex(x.hz);
-            if (prevShade >= 0 && s != prevShade) shadeLists[(size_t) prevShade].gap();
-            prevShade = s;
-            shadeLists[(size_t) s].add(xOf(k), yv(x.outMax, bassScale), yv(x.outMin, bassScale) + 0.6f);
-        }
-        for (int c = 0; c <= kShades; ++c) {
-            const auto& shape = shadeLists[(size_t) c].done();
-            if (shape.isEmpty()) continue;
-            g.setColour(shadeColour(c).withMultipliedAlpha(alpha * raw));
-            g.fillPath(shape);
-        }
-        // the kick keeps its real waveform (every cycle visible); the atmosphere look adds a neon
-        // halo around that shape and a bright rim, rather than replacing it with an envelope
-        const Path kick = wave(a, b, kickScale, kLo, kHi);
-        if (atmos) {
-            for (const auto& gl : { std::pair<float, float> { 7.0f, 0.06f }, { 3.5f, 0.12f } }) {
-                g.setColour(Cua::purple.withAlpha(gl.second * alpha));
-                g.strokePath(kick, PathStrokeType(gl.first, PathStrokeType::curved, PathStrokeType::rounded));
-            }
-        }
-        g.setColour(Cua::purple.withAlpha(0.5f * alpha));
-        g.fillPath(kick);
-        if (atmos) {
-            g.setColour(Cua::purple.interpolatedWith(Colours::white, 0.35f).withAlpha(0.55f * alpha));
-            g.strokePath(kick, PathStrokeType(0.8f, PathStrokeType::curved, PathStrokeType::rounded));
-            envelope(a, b, bassScale, inEdge, nullptr, inLo, inHi);
-            envelope(a, b, bassScale, outEdge, &outBand, outLo, outHi);
-        }
-    }
-    if (atmos) {
-        // bass before ducking: a thin pale outline, so each dip under a kick reads as the gap
-        g.setColour(kBassIn.withMultipliedAlpha(0.75f * alpha));
-        g.strokePath(inEdge, PathStrokeType(1.0f, PathStrokeType::curved, PathStrokeType::rounded));
-        g.setColour(Cua::alt.withAlpha(cua::spec::fillAlpha(0.22f) * alpha));
-        g.fillPath(outBand);
-        cua::spec::neon(g, outEdge, Cua::alt.withAlpha(0.9f * alpha), 1.3f);
+        layer(a, b, kickScale, kLo, kHi, Cua::refTone, 0.34f, Cua::refTone, 0.30f);
+        layer(a, b, bassScale, inLo, inHi, Cua::ink, 0.11f, Cua::ink, 0.06f);
+        layer(a, b, bassScale, outLo, outHi, Cua::purple, 0.58f, Cua::purpleHi, 0.52f);
     }
 }
 
@@ -581,7 +494,7 @@ void TranzitScope::paintCurve(Graphics& g) {
     paintWaves(g, fold, lastFold, p.reduced(0, 10), 0.75f, (float) lenMs / (float) kBins);
 
     // ---- the curve: the shaded area is how much is taken out at each moment
-    Path line, area;
+    Path line;
     auto vAtT = [&](float t) {
         if (canEdit) return shape.eval(t);
         // Follow kick: preview of attack / hold / release over the curve length
@@ -598,16 +511,9 @@ void TranzitScope::paintCurve(Graphics& g) {
         const float y = yOfV(vAtT(tAt(x)));
         if (first) { line.startNewSubPath(x, y); first = false; } else line.lineTo(x, y);
     }
-    area = line;
-    area.lineTo(p.getRight(), yOfV(0));
-    area.lineTo(p.getX(), yOfV(0));
-    area.closeSubPath();
-    g.setGradientFill(ColourGradient(Cua::shade.withAlpha(0.06f), 0, yOfV(0), Cua::shade.withAlpha(0.22f), 0, yOfV(1), false));
-    g.fillPath(area);
-    g.setColour(Cua::shade);
+    g.setColour(Cua::purpleHi);
     if (canEdit) {
-        if (cua::spec::atmosphere()) cua::spec::neon(g, line, Cua::shade, 2.4f);
-        else g.strokePath(line, PathStrokeType(2.8f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.strokePath(line, PathStrokeType(1.6f, PathStrokeType::curved, PathStrokeType::rounded));
     } else {
         Path dashed;
         const float dash[] = { 7.0f, 5.0f };
@@ -618,10 +524,13 @@ void TranzitScope::paintCurve(Graphics& g) {
     // ---- where the curve is right now
     if (lastFold >= 0) {
         const float t = ((float) lastFold + 0.5f) / (float) kBins;
-        g.setColour(Cua::purpleLo.withAlpha(0.5f));
-        g.fillRect(Rectangle<float>(xOfT(t), p.getY(), 1.5f, p.getHeight()));
-        g.setColour(Cua::purple);
-        g.fillEllipse(Rectangle<float>(0, 0, 9, 9).withCentre({ xOfT(t), yOfV(vAtT(t)) }));
+        const float x = xOfT(t);
+        g.setGradientFill(ColourGradient(Colours::transparentBlack, x - 30.0f, 0, Cua::ink.withAlpha(0.07f), x, 0, false));
+        g.fillRect(Rectangle<float>(x - 30.0f, p.getY(), 30.0f, p.getHeight()));
+        g.setColour(Cua::ink.withAlpha(0.55f));
+        g.fillRect(Rectangle<float>(x, p.getY(), 1.0f, p.getHeight()));
+        g.setColour(Cua::purpleHi);
+        g.fillEllipse(Rectangle<float>(0, 0, 7.2f, 7.2f).withCentre({ x, yOfV(vAtT(t)) }));
     }
 
     // ---- handles: points (drag), bend dots between them (drag up / down)
@@ -632,22 +541,23 @@ void TranzitScope::paintCurve(Graphics& g) {
             if (std::abs(b.v - a.v) < 0.01f) continue;
             const float tm = 0.5f * (a.t + b.t);
             const bool hot = (hover == Grab::Bend && hoverIndex == i) || (grab == Grab::Bend && grabIndex == i);
-            const auto r = Rectangle<float>(0, 0, hot ? 11.0f : 8.0f, hot ? 11.0f : 8.0f).withCentre({ xOfT(tm), yOfV(shape.eval(tm)) });
-            g.setColour(Cua::well);
-            g.fillEllipse(r);
+            const auto r = Rectangle<float>(0, 0, hot ? 9.0f : 6.0f, hot ? 9.0f : 6.0f).withCentre({ xOfT(tm), yOfV(shape.eval(tm)) });
             g.setColour(Cua::purple);
-            g.drawEllipse(r, 1.8f);
+            g.fillEllipse(r);
         }
         for (int i = 0; i < shape.count; ++i) {
             const auto& pt = shape.pts[(size_t) i];
             const bool hot = (hover == Grab::Point && hoverIndex == i) || (grab == Grab::Point && grabIndex == i);
-            const auto r = Rectangle<float>(0, 0, hot ? 15.0f : 12.0f, hot ? 15.0f : 12.0f).withCentre({ xOfT(pt.t), yOfV(pt.v) });
+            const auto r = Rectangle<float>(0, 0, hot ? 13.0f : 10.4f, hot ? 13.0f : 10.4f).withCentre({ xOfT(pt.t), yOfV(pt.v) });
             g.setColour(hot ? Cua::purple : Cua::well);
             g.fillEllipse(r);
-            g.setColour(Cua::shade);
-            g.drawEllipse(r, 2.0f);
+            g.setColour(Cua::ink);
+            g.drawEllipse(r, 1.5f);
         }
     }
+
+    Cua::paintLegend(g, p.getX(), 4.0f, { { Cua::refTone, "Kick transient" }, { Cua::ink.withAlpha(0.5f), "Pre-duck bass" },
+                                         { Cua::purple, "Ducked bass" }, { Cua::purpleHi, "Ducking curve" } });
 
     // ---- labels: position along the curve under it, cut depth on the right
     g.setFont(ChainedUpLookAndFeel::font(11.0f));
@@ -1321,8 +1231,7 @@ void TranzitPanel::paint(Graphics& g) {
                Justification::centredLeft);
 
     // waveform card
-    g.setColour(Cua::line);
-    g.drawRoundedRectangle(scope.getBounds().toFloat().expanded(1.0f), Cua::kR, 1.0f);
+    Cua::paintDisplayWell(g, scope.getBounds().toFloat().expanded(1.0f));
 }
 
 void TranzitPanel::resized() {

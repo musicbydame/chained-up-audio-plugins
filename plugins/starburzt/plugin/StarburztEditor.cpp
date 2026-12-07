@@ -353,9 +353,8 @@ void StarburztPanel::paint(Graphics& g) {
         g.fillEllipse(Rectangle<float>(0, 0, 8, 8).withCentre({ pill.getX() + 16, pill.getCentreY() }));
     }
 
-    g.setColour(Cua::line);
-    g.drawRoundedRectangle(displayCard.toFloat().reduced(0.5f), Cua::kR, 1.0f);
-    g.drawRoundedRectangle(bandCard.toFloat().reduced(0.5f), Cua::kR, 1.0f);
+    Cua::paintDisplayWell(g, displayCard.toFloat());
+    Cua::paintCard(g, bandCard.toFloat());
     g.setColour(Palette::divider);
     g.fillRect(divider);
     g.setColour(Palette::dim);

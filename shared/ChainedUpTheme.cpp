@@ -251,26 +251,22 @@ void paintChassis(Graphics& g, Rectangle<int> bounds, int sideW) {
         g.setGradientFill(sky);
         g.fillRect(sb);
     }
-    g.setGradientFill(ColourGradient(ink.withAlpha(0.03f), 0, sb.getY(), Colours::black.withAlpha(0.25f), 0, sb.getBottom(), false));
+    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.06f), sb.getX(), sb.getY(), Colours::black.withAlpha(0.3f),
+                                     sb.getX() + sb.getWidth() * 0.2f, sb.getBottom(), false));
     g.fillRect(sb);
+    // accent glow from the top-left of the sidebar (radial-gradient(120% 55% at 15% 0%, --acc-glow))
+    g.setGradientFill(ColourGradient(purple.withAlpha(0.22f), sb.getX() + sb.getWidth() * 0.15f, sb.getY(), Colours::transparentBlack,
+                                     sb.getX() + sb.getWidth() * 0.15f, sb.getY() + jmin(sb.getHeight() * 0.32f, sb.getWidth() * 1.1f), true));
+    g.fillRect(sb);
+    // and from the top centre of the main column
+    const auto mainR = r.withTrimmedLeft((float) sideW);
+    g.setGradientFill(ColourGradient(purple.withAlpha(0.10f), mainR.getCentreX(), mainR.getY(), Colours::transparentBlack,
+                                     mainR.getCentreX() + mainR.getWidth() * 0.45f, mainR.getY(), true));
+    g.fillRect(mainR.withHeight(mainR.getHeight() * 0.5f));
     g.setColour(line);
     g.fillRect(Rectangle<float>(16.0f, 68.0f, (float) sideW - 32.0f, 1.0f));
     g.setColour(lineHi);
     g.fillRect(Rectangle<float>((float) sideW, r.getY(), 1.0f, r.getHeight()));
-
-    // rivets
-    auto rivet = [&](float x, float y) {
-        const auto c = Rectangle<float>(0, 0, 7, 7).withCentre({ x, y });
-        g.setGradientFill(ColourGradient(knobHi, c.getX() + 2, c.getY() + 2, knobLo, c.getRight(), c.getBottom(), true));
-        g.fillEllipse(c);
-        g.setColour(Colours::black.withAlpha(0.85f));
-        g.drawEllipse(c, 1.0f);
-        g.drawLine(c.getX() + 1.5f, c.getCentreY() + 1.0f, c.getRight() - 1.5f, c.getCentreY() - 1.0f, 0.8f);
-    };
-    rivet(r.getX() + 10, r.getY() + 10);
-    rivet(r.getRight() - 10, r.getY() + 10);
-    rivet(r.getX() + 10, r.getBottom() - 10);
-    rivet(r.getRight() - 10, r.getBottom() - 10);
 }
 
 static Image finishIcon(const unsigned char* data, int size) {
@@ -420,7 +416,64 @@ void paintChip(Graphics& g, Rectangle<float> r, Colour dot, const String& text) 
     g.drawText(text, r.withTrimmedLeft(26).withTrimmedRight(6), Justification::centredLeft);
 }
 
+void paintDisplayWell(Graphics& g, Rectangle<float> r) {
+    constexpr float rad = 10.0f;
+    g.setGradientFill(ColourGradient(Colour(0xff030305), 0, r.getY(), well.interpolatedWith(voidCol, 0.3f).brighter(0.08f), 0, r.getBottom(), false));
+    g.fillRoundedRectangle(r, rad);
+    {   // radial-gradient(75% 48% at 50% 100%, --acc-glow)
+        Graphics::ScopedSaveState ss(g);
+        Path clip;
+        clip.addRoundedRectangle(r, rad);
+        g.reduceClipRegion(clip);
+        const float sy = 0.48f * r.getHeight() / (0.75f * r.getWidth()); // squash a circle into the 75% x 48% ellipse
+        g.addTransform(AffineTransform::scale(1.0f, sy, r.getCentreX(), r.getBottom()));
+        g.setGradientFill(ColourGradient(purple.withAlpha(0.22f), r.getCentreX(), r.getBottom(), Colours::transparentBlack,
+                                         r.getCentreX() + r.getWidth() * 0.75f, r.getBottom(), true));
+        g.fillRect(Rectangle<float>(r.getX(), r.getBottom() - r.getHeight() / sy, r.getWidth(), r.getHeight() / sy));
+    }
+    // inset 0 18px 42px black: the well falls away under its top edge
+    g.setGradientFill(ColourGradient(Colours::black.withAlpha(0.6f), 0, r.getY(), Colours::transparentBlack, 0, r.getY() + 42.0f, false));
+    g.fillRoundedRectangle(r.withHeight(jmin(42.0f, r.getHeight())), rad);
+    g.setColour(Colours::white.withAlpha(0.15f));
+    g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
+    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.16f), r.getCentreX(), r.getY(), Colours::transparentWhite, r.getX() + rad, r.getY(), false));
+    g.fillRect(Rectangle<float>(r.getX() + rad, r.getY() + 0.5f, r.getWidth() - rad * 2.0f, 1.0f));
+}
+
+Rectangle<float> paintLegend(Graphics& g, float x, float y, std::initializer_list<std::pair<Colour, String>> items) {
+    const auto f = ChainedUpLookAndFeel::font(11.0f);
+    float w = 24.0f - 14.0f;
+    for (auto& it : items) w += 10.0f + 6.0f + GlyphArrangement::getStringWidth(f, it.second) + 14.0f;
+    const auto pill = Rectangle<float>(x, y, w, 24.0f);
+    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.07f), 0, pill.getY(), Colour(0xff08080d).withAlpha(0.72f), 0, pill.getBottom(), false));
+    g.fillRoundedRectangle(pill, 7.0f);
+    g.setColour(Colours::white.withAlpha(0.11f));
+    g.drawRoundedRectangle(pill.reduced(0.5f), 7.0f, 1.0f);
+    g.setColour(Colours::white.withAlpha(0.18f));
+    g.fillRect(Rectangle<float>(pill.getX() + 7.0f, pill.getY() + 0.5f, pill.getWidth() - 14.0f, 1.0f));
+    g.setFont(f);
+    float cx = pill.getX() + 12.0f;
+    for (auto& it : items) {
+        g.setColour(it.first);
+        g.fillRoundedRectangle(Rectangle<float>(cx, pill.getCentreY() - 1.25f, 10.0f, 2.5f), 1.25f);
+        cx += 16.0f;
+        const float tw = GlyphArrangement::getStringWidth(f, it.second);
+        g.setColour(dim);
+        g.drawText(it.second, Rectangle<float>(cx, pill.getY(), tw + 2.0f, pill.getHeight()), Justification::centredLeft);
+        cx += tw + 14.0f;
+    }
+    return pill;
+}
+
 void paintHeading(Graphics& g, const String& text, Rectangle<float> r, Justification j, float size) {
+    if (j.testFlags(Justification::left)) { // section title: a short glowing accent bar before the words
+        const auto bar = Rectangle<float>(2.5f, size * 0.46f).withPosition(r.getX(), r.getCentreY() - size * 0.23f - 1.0f);
+        g.setColour(purple.withAlpha(0.22f));
+        g.fillRoundedRectangle(bar.expanded(2.0f), 2.0f);
+        g.setColour(purple);
+        g.fillRoundedRectangle(bar, 1.0f);
+        r.removeFromLeft(9.5f);
+    }
     g.setColour(ink);
     g.setFont(display(size));
     g.drawText(text.toUpperCase(), r, j);
@@ -778,85 +831,77 @@ Label* ChainedUpLookAndFeel::createSliderTextBox(Slider& s) {
     return l;
 }
 
-// The 2027 knob: tick ring, track and glowing value arc, a machined metal body, a dark cap and a
-// bone pointer with an accent tip. Drawn in an 84-unit design box, scaled to the slider.
+// The refresh knob (docs/mockups/refresh knobHtml): accent-lit tick ring, a thin track with a glowing
+// value arc, a dark glass cap with a lit rim and top sheen, and a bone pointer. Proportions follow the
+// mock-up: arc radius 0.39 of the dial, cap 0.8 of the arc.
 void ChainedUpLookAndFeel::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float start, float end, Slider& s) {
     // even size on a whole-pixel centre, so rings, ticks and the cap land on the pixel grid
     const float size = (float) (jmin(w, h) / 2 * 2);
     const auto c = Point<float>((float) (x + w / 2), (float) (y + h / 2));
-    const float k = size / 84.0f;
     const float angle = start + pos * (end - start);
     const bool enabled = s.isEnabled();
+    const bool hero = size >= 90.0f;
     if (!enabled) g.beginTransparencyLayer(0.42f);
-    auto pt = [&](float a, float rad) { return Point<float>(c.x + std::sin(a) * rad * k, c.y - std::cos(a) * rad * k); };
+    auto pt = [&](float a, float rad) { return Point<float>(c.x + std::sin(a) * rad, c.y - std::cos(a) * rad); };
+    const auto col = s.isColourSpecified(Slider::rotarySliderFillColourId) ? s.findColour(Slider::rotarySliderFillColourId) : Cua::purple;
+    const float r = size * 0.39f;
+    const float k = size / 46.0f; // stroke widths are specified for the 46 px dial
 
-    // tick ring
-    for (int i = 0; i <= 10; ++i) {
-        const float a = start + (end - start) * (float) i / 10.0f;
-        const bool major = i % 5 == 0;
-        g.setColour((i == 5 ? Cua::dim : Cua::faint).withAlpha(major ? 0.75f : 0.45f));
-        g.drawLine(Line<float>(pt(a, major ? 36.5f : 37.4f), pt(a, 39.8f)), (major ? 1.4f : 0.9f) * jmax(0.8f, k));
+    // tick ring: ticks up to the value light in the accent
+    const int ticks = hero ? 15 : 11;
+    const float tIn = r + (hero ? 6.0f : 4.2f) * jmin(1.0f, k), tOut = r + (hero ? 9.0f : 6.2f) * jmin(1.0f, k);
+    for (int i = 0; i < ticks; ++i) {
+        const float a = start + (end - start) * (float) i / (float) (ticks - 1);
+        const bool lit = a <= angle + 0.02f;
+        g.setColour(lit ? col.withAlpha(0.72f) : Colours::white.withAlpha(0.14f * 0.6f));
+        g.drawLine(Line<float>(pt(a, tIn), pt(a, tOut)), hero ? 1.25f : 1.0f);
     }
 
     // track and value arc (from the start, or from the centre for bipolar ranges)
-    const float arcR = 33.5f * k, thick = jmax(2.2f, 4.0f * k);
+    const float arcR = r + 1.0f, thick = hero ? 3.4f : jmax(1.8f, 2.4f * jmin(1.4f, k));
     Path trackArc;
     trackArc.addCentredArc(c.x, c.y, arcR, arcR, 0.0f, start, end, true);
-    g.setColour(Cua::line);
+    g.setColour(Colours::white.withAlpha(0.09f));
     g.strokePath(trackArc, PathStrokeType(thick, PathStrokeType::curved, PathStrokeType::rounded));
     const bool bipolar = s.getMinimum() < 0.0 && s.getMaximum() > 0.0;
     const float from = bipolar ? start + (float) s.valueToProportionOfLength(0.0) * (end - start) : start;
     if (std::abs(angle - from) > 0.001f) {
         Path valueArc;
         valueArc.addCentredArc(c.x, c.y, arcR, arcR, 0.0f, jmin(from, angle), jmax(from, angle), true);
-        const auto col = s.isColourSpecified(Slider::rotarySliderFillColourId) ? s.findColour(Slider::rotarySliderFillColourId) : Cua::purple;
-        g.setColour(col.withAlpha(0.22f));
-        g.strokePath(valueArc, PathStrokeType(thick * 2.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour(col.withAlpha(0.24f));
+        g.strokePath(valueArc, PathStrokeType(thick * 2.0f, PathStrokeType::curved, PathStrokeType::rounded));
         g.setColour(col);
         g.strokePath(valueArc, PathStrokeType(thick, PathStrokeType::curved, PathStrokeType::rounded));
     }
 
-    // body: drop shadow, machined radial gradient, rim and cap
-    const float bodyR = 26.0f * k;
-    Path body;
-    body.addEllipse(c.x - bodyR, c.y - bodyR, bodyR * 2, bodyR * 2);
-    {   // soft shadow under the body: a radial gradient (cheap; a blurred path cost an image blur per repaint)
-        const auto sc = c.translated(0, 4.0f * k);
-        const float sr = bodyR + 7.0f * k;
-        ColourGradient sh(Colours::black.withAlpha(0.6f), sc.x, sc.y, Colours::transparentBlack, sc.x + sr, sc.y, true);
-        sh.addColour((double) (bodyR / sr), Colours::black.withAlpha(0.45f));
+    // cap: soft drop shadow, dark glass body, lit rim, top sheen
+    const float capR = r * 0.80f;
+    const auto cap = Rectangle<float>(capR * 2, capR * 2).withCentre(c);
+    {   // drop-shadow(0 6px 10px) as a cheap radial gradient
+        const auto sc = c.translated(0, 0.13f * size);
+        const float sr = capR + 0.2f * size;
+        ColourGradient sh(Colours::black.withAlpha(0.55f), sc.x, sc.y, Colours::transparentBlack, sc.x + sr, sc.y, true);
+        sh.addColour((double) (capR / sr), Colours::black.withAlpha(0.35f));
         g.setGradientFill(sh);
         g.fillEllipse(Rectangle<float>(sr * 2, sr * 2).withCentre(sc));
     }
-    ColourGradient metal(Cua::knobHi, c.x - bodyR * 0.36f, c.y - bodyR * 0.52f, Colour(0xff060608), c.x - bodyR * 0.36f + bodyR * 1.64f,
-                         c.y - bodyR * 0.52f, true);
-    metal.addColour(0.34, Cua::knobMid);
-    metal.addColour(0.72, Cua::knobLo);
-    g.setGradientFill(metal);
-    g.fillPath(body);
-    g.setColour(Colours::black);
-    g.strokePath(body, PathStrokeType(1.6f * k));
-    g.setColour(Cua::knobRim);
-    g.drawEllipse(Rectangle<float>(0, 0, 45.6f * k, 45.6f * k).withCentre(c), 1.0f);
-    const auto cap = Rectangle<float>(0, 0, 37.2f * k, 37.2f * k).withCentre(c);
-    g.setGradientFill(ColourGradient(Cua::raised.interpolatedWith(Colours::white, 0.14f), cap.getX(), cap.getY(),
-                                     Cua::well, cap.getX(), cap.getBottom(), false));
+    ColourGradient body(Colours::white.withAlpha(0.20f), cap.getX(), cap.getY(), Cua::well, cap.getX() + cap.getWidth() * 0.2f, cap.getBottom(), false);
+    body.addColour(0.32, Cua::raised);
+    g.setColour(Cua::well);
     g.fillEllipse(cap);
-    // Sapphire Liquid Glass curved top specular highlight crescent
-    const auto glassArc = Rectangle<float>(cap.getWidth() * 0.62f, cap.getHeight() * 0.34f)
-                              .withCentre({ c.x, cap.getY() + cap.getHeight() * 0.27f });
-    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.22f), glassArc.getCentreX(), glassArc.getY(),
-                                     Colours::transparentWhite, glassArc.getCentreX(), glassArc.getBottom(), false));
-    g.fillEllipse(glassArc);
-    g.setColour(Colours::white.withAlpha(0.22f));
-    g.drawEllipse(cap, 1.15f * jmax(0.8f, k));
+    g.setGradientFill(body);
+    g.fillEllipse(cap);
+    ColourGradient rim(Colours::white.withAlpha(0.44f), 0, cap.getY(), Colours::black.withAlpha(0.75f), 0, cap.getBottom(), false);
+    rim.addColour(0.48, Colours::white.withAlpha(0.08f));
+    g.setGradientFill(rim);
+    g.drawEllipse(cap, 1.25f);
+    const auto glass = Rectangle<float>(r, r * 0.56f).withCentre({ c.x, c.y - r * 0.30f });
+    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.26f), 0, glass.getY(), Colours::transparentWhite, 0, glass.getBottom(), false));
+    g.fillEllipse(glass);
 
     // pointer
     g.setColour(Cua::ink);
-    g.drawLine(Line<float>(pt(angle, 6.0f), pt(angle, 16.5f)), jmax(1.8f, 2.8f * k));
-    const auto tip = pt(angle, 16.2f);
-    g.setColour(Cua::purple);
-    g.fillEllipse(Rectangle<float>(0, 0, 3.4f * k + 0.6f, 3.4f * k + 0.6f).withCentre(tip));
+    g.drawLine(Line<float>(pt(angle, r * 0.28f), pt(angle, r * 0.72f)), hero ? 2.4f : 1.8f);
     if (!enabled) g.endTransparencyLayer();
 }
 
@@ -965,16 +1010,16 @@ void ChainedUpLookAndFeel::drawButtonText(Graphics& g, TextButton& b, bool hi, b
 
 void ChainedUpLookAndFeel::drawComboBox(Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box) {
     auto r = Rectangle<float>(0, 0, (float) w, (float) h).reduced(0.5f);
-    constexpr float rad = 6.0f;
+    constexpr float rad = 5.0f;
     if (!box.isEnabled()) g.beginTransparencyLayer(0.42f);
-    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.05f), 0, r.getY(), Cua::well, 0, r.getBottom(), false));
+    g.setColour(Cua::well);
     g.fillRoundedRectangle(r, rad);
-    g.setColour(box.isMouseOver(true) ? Colours::white.withAlpha(0.24f) : Colours::white.withAlpha(0.12f));
+    g.setColour(box.isMouseOver(true) ? Colours::white.withAlpha(0.2f) : Colours::white.withAlpha(0.08f));
     g.drawRoundedRectangle(r, rad, 1.0f);
-    const float ax = (float) w - 15.0f, ay = (float) h * 0.5f;
-    Path arrow;
-    arrow.addTriangle(ax - 4.5f, ay - 2.5f, ax + 4.5f, ay - 2.5f, ax, ay + 3.0f);
-    g.setColour(Cua::dim);
+    const float ax = (float) w - 13.0f, ay = (float) h * 0.5f;
+    Path arrow; // the mock-up's small "▾"
+    arrow.addTriangle(ax - 3.0f, ay - 1.6f, ax + 3.0f, ay - 1.6f, ax, ay + 2.2f);
+    g.setColour(Cua::faint);
     g.fillPath(arrow);
     // filter-type boxes show the selected shape before its name
     if (box.getProperties().contains("eqIcons") && box.getSelectedItemIndex() >= 0)

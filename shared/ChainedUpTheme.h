@@ -77,6 +77,11 @@ void paintCard(juce::Graphics&, juce::Rectangle<float>, bool tick = true);
 void paintWell(juce::Graphics&, juce::Rectangle<float>);
 // Status chip: well with a coloured dot and text.
 void paintChip(juce::Graphics&, juce::Rectangle<float>, juce::Colour dot, const juce::String& text);
+// The refresh display aperture: rounded glass well, deep inner shade, accent glow rising from the bottom.
+void paintDisplayWell(juce::Graphics&, juce::Rectangle<float>);
+// A glass legend pill at (x, y): one swatch colour + label per item. Returns the pill's bounds.
+juce::Rectangle<float> paintLegend(juce::Graphics&, float x, float y,
+                                   std::initializer_list<std::pair<juce::Colour, juce::String>> items);
 // Section heading in the display face, uppercase.
 void paintHeading(juce::Graphics&, const juce::String&, juce::Rectangle<float>, juce::Justification = juce::Justification::centredLeft,
                   float size = 19.0f);

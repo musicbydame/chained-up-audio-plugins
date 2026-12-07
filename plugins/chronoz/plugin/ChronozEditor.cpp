@@ -692,8 +692,7 @@ void ChronozPanel::paint(Graphics& g) {
     Cua::paintBrand(g, "CHRONOZ", "auto vocal warper", 20.0f, kSide);
     Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, (float) kSide - 32.0f, 30.0f));
 
-    g.setColour(Cua::line);
-    g.drawRoundedRectangle(view.getBounds().toFloat().expanded(1.0f), Cua::kR, 1.0f);
+    Cua::paintDisplayWell(g, view.getBounds().toFloat().expanded(1.0f));
 }
 
 void ChronozPanel::resized() {

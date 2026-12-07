@@ -11,10 +11,10 @@
 using FzAPVTS = juce::AudioProcessorValueTreeState;
 
 namespace FzColours {
-inline const juce::Colour& sub = Cua::alt;    // the sub (pink, as in TRANZIT)
-inline const juce::Colour& subPale = Cua::altPale;
-inline const juce::Colour& top = Cua::purple;     // the mid/top
-inline const juce::Colour& topPale = Cua::bass;
+inline const juce::Colour& sub = Cua::purple;  // the sub, in the accent (refresh mock-up)
+inline const juce::Colour& subPale = Cua::bass;
+inline const juce::Colour& top = Cua::dim;     // the mid/top, in silver
+inline const juce::Colour& topPale = Cua::line;
 } // namespace FzColours
 
 // Caption, dial, value pill.

@@ -328,9 +328,8 @@ void UmbraPanel::paint(Graphics& g) {
     }
 
     // ---- cards
-    g.setColour(Cua::line);
-    g.drawRoundedRectangle(displayCard.toFloat().reduced(0.5f), Cua::kR, 1.0f);
-    g.drawRoundedRectangle(bandCard.toFloat().reduced(0.5f), Cua::kR, 1.0f);
+    Cua::paintDisplayWell(g, displayCard.toFloat());
+    Cua::paintCard(g, bandCard.toFloat());
     g.setColour(Palette::divider);
     g.fillRect(dynDivider);
 

@@ -261,19 +261,7 @@ void FzScope::paint(Graphics& g) {
     auto spectrum = a.withTrimmedTop(waves.getHeight() + 10.0f).withHeight(a.getHeight() * 0.36f);
     auto gains = a.withTrimmedTop(spectrum.getBottom() - a.getY() + 10.0f);
 
-    // legend
-    auto legend = Rectangle<float>(a.getX(), 10, 360, 14);
-    g.setFont(ChainedUpLookAndFeel::caption());
-    auto item = [&](const String& text, Colour c, float w) {
-        g.setColour(c);
-        g.fillRoundedRectangle(legend.getX(), legend.getCentreY() - 2, 14, 4, 2);
-        g.setColour(Cua::dim);
-        g.drawText(String(text).toUpperCase(), legend.withTrimmedLeft(20), Justification::centredLeft);
-        legend.removeFromLeft(w);
-    };
-    item("sub", FzColours::sub, 58);
-    item("top", FzColours::top, 58);
-    item("input", FzColours::topPale, 70);
+    Cua::paintLegend(g, a.getX(), 4.0f, { { FzColours::sub, "Sub" }, { FzColours::top, "Top bass" }, { FzColours::topPale.brighter(0.6f), "Input" } });
 
     paintWaves(g, waves);
     paintSpectrum(g, spectrum);
@@ -673,8 +661,7 @@ void FuzionPanel::paint(Graphics& g) {
     g.setFont(ChainedUpLookAndFeel::caption());
     g.drawText("LISTEN", rx + 4, 548, 200, 16, Justification::centredLeft);
 
-    g.setColour(Cua::line);
-    g.drawRoundedRectangle(scope.getBounds().toFloat().expanded(1.0f), Cua::kR, 1.0f);
+    Cua::paintDisplayWell(g, scope.getBounds().toFloat().expanded(1.0f));
 
     if (proc.layersMode() && !proc.meters().sidechainSignal.load()) {
         g.setColour(Cua::warn);

@@ -5,7 +5,7 @@
 
 # Chained Up Audio Plugins
 
-> **Status: in development, pre-release testing.** Builds are shared privately with friends as an unsigned, not-yet-notarized macOS pre-release (`tools/package-prerelease.sh`). Expect changes; there is no public release yet.
+> **macOS prerelease.** The Hub includes all twelve plug-ins in AU and VST3 formats for Apple Silicon and Intel. The Hub app requires Apple Silicon. The download is unsigned and has not been notarized. [Download the Hub prerelease](https://github.com/musicbydame/chained-up-audio/releases/tag/v2.0.0-pre.2).
 
 Twelve plug-ins by Chained Up Audio, made for bass-heavy electronic music: seven for mixing, three for writing (PRYZM, SEIZMIC and SEIZMIC FX), one vocal warper, and one sample library organizer.
 VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three hardware finishes (Chrome, Frost and Lime: pick one with the swatches at the top of any plug-in's sidebar and every plug-in follows), a preset browser, and the same resizing: drag to any size and the whole window scales, keeping its proportions.
@@ -119,6 +119,8 @@ House bassline generator and live DAW-synced MIDI FX, using the Ableton / Yamaha
 - **Two workflows in one:** **SEIZMIC** (VST3, AU) includes six built-in mono-legato preview bass voices + a 909-style house drum groove and drag-out 960 TPQ `.mid` export with its own export `OCTAVE`. **SEIZMIC FX** (Ableton-compatible VST3 + Logic Pro AU MIDI FX `aumi`) locks sample-accurately to your DAW transport, survives cycle-loop wraps with zero truncated or stuck notes, and passes manual MIDI through untouched.
 
 ![SEIZMIC](docs/images/seizmic.png)
+
+![SEIZMIC FX live MIDI editor](docs/images/seizmic-fx.png)
 
 ### CHRONOZ
 Auto-vocal warper that locks any acapella dead-on the metronome at any BPM. Drop any audio file (WAV, AIFF, FLAC, MP3, M4A) anywhere on the window: CHRONOZ detects vocal perceptual centers (P-centers — the voiced vowel nucleus where the ear hears the beat, not early sibilant consonants), finds the true source BPM and Bar 1.1.1 phase, and runs a Viterbi beat-synchronous warp path so even drifting or rubato vocals hit dead-on the click.

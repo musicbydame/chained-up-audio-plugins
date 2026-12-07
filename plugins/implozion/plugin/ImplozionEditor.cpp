@@ -580,8 +580,7 @@ void ImplozionPanel::paint(Graphics& g) {
     g.drawText("lookahead " + String(proc.latencySeconds(), 1) + " s", rx + 4, maxLen.getBottom() + 4, 212, 14,
                Justification::centredLeft);
 
-    g.setColour(Cua::line);
-    g.drawRoundedRectangle(view.getBounds().toFloat().expanded(1.0f), Cua::kR, 1.0f);
+    Cua::paintDisplayWell(g, view.getBounds().toFloat().expanded(1.0f));
 }
 
 void ImplozionPanel::resized() {
