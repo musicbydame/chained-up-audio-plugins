@@ -127,7 +127,7 @@ void CzDragHandle::paint(Graphics& g) {
     g.setColour(ready ? Cua::ink : Cua::faint);
     g.setFont(ChainedUpLookAndFeel::font(12.5f));
     const String text = proc.isBusy() ? "warping..."
-                      : ready ? "drag warped vocal into Live"
+                      : ready ? "DRAG VOCAL"
                               : "drop an acapella to warp";
     g.drawText(text, r.withTrimmedLeft(30.0f).withTrimmedRight(10.0f), Justification::centred);
 }
@@ -302,7 +302,7 @@ void WarpView::paint(Graphics& g) {
         g.drawText("DROP ANY ACAPELLA HERE", wave.withTrimmedBottom(24.0f), Justification::centred);
         g.setColour(Cua::faint);
         g.setFont(ChainedUpLookAndFeel::font(12.5f));
-        g.drawText("WAV · AIFF · FLAC · MP3 · M4A  —  auto-detects BPM, locks P-centers to the metronome, drag straight into Live",
+        g.drawText("WAV · AIFF · FLAC · MP3 · M4A",
                    wave.withTrimmedTop(30.0f), Justification::centred);
         if (dropHover) {
             g.setColour(Cua::purple);
@@ -673,8 +673,8 @@ void ChronozPanel::timerCallback() {
     const String st = fresh ? transientNote
                     : proc.lastError().isNotEmpty() ? proc.lastError()
                     : proc.isBusy() ? String("Analyzing P-centers & warping vocal...")
-                    : proc.hasVocal() ? (proc.vocalName() + kDot + String(d.markers.size()) + " warp pins" + kDot + "drag handle to drop in Live")
-                                      : String("Drop any acapella anywhere on CHRONOZ");
+                    : proc.hasVocal() ? (proc.vocalName() + kDot + String(d.markers.size()) + " warp pins")
+                                      : String();
     statusLabel.setText(st, dontSendNotification);
     statusLabel.setColour(Label::textColourId, proc.lastError().isNotEmpty() && !fresh ? Cua::warn : Cua::dim);
 

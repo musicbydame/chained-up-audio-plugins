@@ -193,9 +193,6 @@ void StarburztDisplay::paintStatic(Graphics& g) const {
         item("Cut", Cua::shade);
         item("Boost", Cua::alt);
         item("Sensitivity curve", Palette::curve);
-        g.setColour(Palette::dim);
-        g.drawText(String(CharPointer_UTF8("Drag a node  \xc2\xb7  wheel for width  \xc2\xb7  alt-drag to listen")),
-                   lg.withTrimmedRight((float) getWidth() - r.getRight()), Justification::centredRight);
     }
 
     g.setGradientFill(ColourGradient(Cua::well.interpolatedWith(Cua::raised, 0.35f), 0, r.getY(), Cua::well, 0, r.getBottom(), false));

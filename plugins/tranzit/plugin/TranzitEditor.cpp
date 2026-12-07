@@ -663,14 +663,6 @@ void TranzitScope::paintCurve(Graphics& g) {
         g.drawText(k == 0 ? String("0") : String(-depth * (float) k / 2.0f, 1), Rectangle<float>(p.getRight() + 12, yOfV((float) k / 2.0f) - 7, 34, 14),
                    Justification::centredLeft);
 
-    // ---- header: what this view is, how to use it
-    g.setFont(ChainedUpLookAndFeel::font(11.5f));
-    g.setColour(Cua::dim);
-    const String help = canEdit
-        ? String(CharPointer_UTF8("drag points  \xc2\xb7  drag the small dots to bend a segment  \xc2\xb7  double-click to add or remove a point"))
-        : String("Follow kick: attack, hold and release shape this. Pick a curve to draw your own.");
-    g.drawText(help, Rectangle<float>(p.getX(), p.getY() - 28, p.getWidth(), 18), Justification::centredLeft);
-
     // ---- sidechain hint (Audio mode only)
     const bool audioMode = proc.apvts.getRawParameterValue(TzIds::trigger)->load() < 0.5f;
     if (audioMode && !proc.sidechainConnected()) {

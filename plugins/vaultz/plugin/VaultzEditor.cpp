@@ -718,7 +718,7 @@ void SampleDragHandle::paint(Graphics& g) {
     g.setColour(hasSel ? pal.bone : pal.dim);
     g.setFont(ChainedUpLookAndFeel::font(12.0f));
     const String txt = !hasSel ? (rec.cloudOnly ? "download from iCloud first" : "select a sample to drag")
-                               : "drag sample into DAW";
+                               : "DRAG SAMPLE";
     g.drawText(txt, r.withTrimmedLeft(28.0f).withTrimmedRight(10.0f), Justification::centred, true);
 }
 
@@ -1699,9 +1699,7 @@ void VaultzPanel::paint(Graphics& g) {
     g.drawFittedText(crumb, Rectangle<int>(896, 656, 236, 20), Justification::centredLeft, 1, 0.8f);
 
     // ---- Bottom Bar Hint ----
-    const String hint = proc_.lastScanSummary().isNotEmpty()
-        ? proc_.lastScanSummary() + kDot + "Drag any row to DAW"
-        : String("Click or Up/Down to audition") + kDot + "Drag any row to DAW" + kDot + "Drop folders to scan";
+    const String hint = proc_.lastScanSummary();
     g.setColour(pal.dim);
     g.setFont(ChainedUpLookAndFeel::font(11.5f));
     g.drawFittedText(hint, Rectangle<int>(348, 697, 504, 28), Justification::centredLeft, 1, 0.85f);

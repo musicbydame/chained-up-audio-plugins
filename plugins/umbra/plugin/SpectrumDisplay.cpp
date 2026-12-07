@@ -213,9 +213,6 @@ void SpectrumDisplay::paintStatic(Graphics& g, bool resOn) const {
         item("Input", [&](Rectangle<float> s) { g.setColour(Palette::faint); g.fillRoundedRectangle(s, 2.0f); });
         item("Resonance cut", [&](Rectangle<float> s) { g.setColour(Palette::coral); g.fillRoundedRectangle(s, 2.0f); });
         item("EQ curve", [&](Rectangle<float> s) { g.setColour(Palette::curve); g.fillRoundedRectangle(s, 2.0f); });
-        g.setColour(Palette::dim);
-        g.drawText(String(CharPointer_UTF8("Drag a node  \xc2\xb7  wheel for Q  \xc2\xb7  double-click to add a band")), lg.withTrimmedRight((float) getWidth() - r.getRight()),
-                   Justification::centredRight);
     }
 
     // plot background

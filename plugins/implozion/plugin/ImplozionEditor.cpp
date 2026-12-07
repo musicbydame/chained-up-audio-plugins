@@ -129,7 +129,7 @@ void DragHandle::paint(Graphics& g) {
         for (int col = 0; col < 2; ++col) g.fillEllipse(r.getX() + 16.0f + (float) col * 6.0f, r.getCentreY() - 7.0f + (float) row * 6.0f, 3.0f, 3.0f);
     g.setColour(on ? Colours::white : Cua::faint);
     g.setFont(ChainedUpLookAndFeel::font(13.5f, true));
-    g.drawText("drag riser into Live", r.withTrimmedLeft(34), Justification::centredLeft);
+    g.drawText("DRAG RISER", r.withTrimmedLeft(34), Justification::centredLeft);
 }
 
 void DragHandle::mouseDrag(const MouseEvent& e) {
@@ -543,8 +543,8 @@ void ImplozionPanel::timerCallback() {
         const String text = fresh ? note
                           : proc.lastError().isNotEmpty() ? proc.lastError()
                           : proc.sampleBusy() ? String("rendering...")
-                          : proc.hasSample() ? proc.sampleName() + (proc.sampleMode() ? kDot + "MIDI notes play it" : String())
-                                              : String("drop a sample anywhere on IMPLOZION");
+                          : proc.hasSample() ? proc.sampleName()
+                                              : String();
         status.setText(text, dontSendNotification);
         status.setColour(Label::textColourId, proc.lastError().isNotEmpty() && !fresh ? Cua::warn : Cua::dim);
     }
@@ -579,7 +579,7 @@ void ImplozionPanel::paint(Graphics& g) {
     caption(g, "max length", rx + 4, maxLen.getY() + 6);
     g.setFont(ChainedUpLookAndFeel::font(11.0f));
     g.setColour(Cua::dim);
-    g.drawText("live lookahead " + String(proc.latencySeconds(), 1) + " s  (Live compensates it)", rx + 4, maxLen.getBottom() + 4, 212, 14,
+    g.drawText("lookahead " + String(proc.latencySeconds(), 1) + " s", rx + 4, maxLen.getBottom() + 4, 212, 14,
                Justification::centredLeft);
 
     g.setColour(Cua::line);

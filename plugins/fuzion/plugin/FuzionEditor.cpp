@@ -144,11 +144,11 @@ void AlignCard::paint(Graphics& g) {
     const bool on = proc.layersMode();
     g.setFont(ChainedUpLookAndFeel::caption());
     g.setColour(Cua::dim);
-    g.drawText("PHASE AT CROSSOVER", r.removeFromTop(16), Justification::centredLeft);
+    g.drawText("PHASE", r.removeFromTop(16), Justification::centredLeft);
     if (!on) {
         g.setColour(Cua::faint);
         g.setFont(ChainedUpLookAndFeel::font(11.5f));
-        g.drawFittedText("needs layers mode: the layers are already summed on a bus", r.toNearestInt().withTrimmedTop(4), Justification::topLeft, 3);
+        g.drawFittedText("LAYERS MODE", r.toNearestInt().withTrimmedTop(4), Justification::topLeft, 1);
         return;
     }
     const bool signal = proc.meters().sidechainSignal.load();
@@ -577,9 +577,6 @@ void FzScope::paintCohesion(Graphics& g, Rectangle<float> box) {
         g.setColour(Cua::ink);
         g.fillRect(bar.getX() + bar.getWidth() * jlimit(0.0f, 1.0f, cohIn) - 1.0f, bar.getY() - 2, 2.0f, bar.getHeight() + 4);
     }
-    g.setFont(ChainedUpLookAndFeel::font(10.5f));
-    g.setColour(Cua::faint);
-    g.drawText("how closely sub and top move", in.removeFromTop(14), Justification::centredLeft);
 }
 
 // ------------------------------------------------------------------------------------ panel
