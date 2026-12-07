@@ -127,7 +127,16 @@ for b in "${VST3_BUNDLES[@]}" "${AU_BUNDLES[@]}"; do
     echo "Error: Missing built bundle: $b" >&2
     exit 1
   fi
-  ditto "$b" "$EMBEDDED_BUNDLES_DIR/$(basename "$b")"
+  name="$(basename "$b")"
+  # an interrupted build leaves a bundle shell with no binary; never ship that
+  if [[ ! -s "$b/Contents/MacOS/${name%.*}" ]]; then
+    echo "Error: Bundle has no binary: $b" >&2
+    exit 1
+  fi
+  ditto "$b" "$EMBEDDED_BUNDLES_DIR/$name"
+  # JUCE writes moduleinfo.json after signing, breaking the VST3 seal; re-seal ad-hoc
+  codesign --force --deep -s - "$EMBEDDED_BUNDLES_DIR/$name"
+  codesign --verify --deep --strict "$EMBEDDED_BUNDLES_DIR/$name"
 done
 
 cat > "$STAGE_DIR/README-TESTERS.txt" << EOF
