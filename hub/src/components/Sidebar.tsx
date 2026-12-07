@@ -29,11 +29,11 @@ export function Sidebar({ active, onSelect }: Props) {
           onKeyDown={(e) => e.key === "Enter" && onSelect("plugins")}
         >
           <img
-            src="/assets/dame-logo-white.svg"
-            alt="DAME"
+            src="/assets/icons/hub.png"
+            alt=""
             className="brand-logo"
           />
-          <span className="brand-sub">Hub</span>
+          <span className="brand-name">Chained Up Audio Hub</span>
         </div>
       </div>
 
