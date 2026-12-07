@@ -265,46 +265,30 @@ void StarburztDisplay::paint(Graphics& g) {
         Graphics::ScopedSaveState ss(g);
         g.reduceClipRegion(r.toNearestInt());
 
-        // input spectrum: filled in the finish's colour sweep, a neon line on top
-        Point<float> pts[P];
-        for (int i = 0; i < P; ++i) pts[i] = { xForFreq(Frame::pointHz(i)), yForSpecDb(specIn[i]) };
-        Path line, fill;
-        cua::spec::addSmooth(line, pts, P);
-        fill.startNewSubPath(pts[0].x, r.getBottom());
-        cua::spec::addSmooth(fill, pts, P, false);
-        fill.lineTo(r.getRight(), r.getBottom());
-        fill.closeSubPath();
-        ColourGradient cg(Cua::purpleHi.withAlpha(cua::spec::fillAlpha(0.26f)), r.getX(), 0, Cua::purpleLo.withAlpha(cua::spec::fillAlpha(0.2f)), r.getRight(), 0, false);
-        cg.addColour(0.5, Cua::purple.withAlpha(cua::spec::fillAlpha(0.26f)));
-        g.setGradientFill(cg);
-        g.fillPath(fill);
-        cua::spec::fadeDown(g, fill, r.getY() + r.getHeight() * 0.25f, r.getBottom(), 0.5f);
-        cua::spec::trace(g, line, Cua::purple.withAlpha(0.9f), 1.3f);
+        // Perceptually ERB-smoothed live spectrum + downward theme-reactive transient suppression
+        float smIn[P], smCh[P];
+        cua::spec::smoothERB(smIn, specIn, P, 1.45f);
+        cua::spec::smoothERB(smCh, change, P, 1.25f);
 
-        if ((int) peak.v.size() == P) {
-            Point<float> pk[P];
-            for (int i = 0; i < P; ++i) pk[i] = { xForFreq(Frame::pointHz(i)), yForSpecDb(peak.v[(size_t) i]) };
-            Path pp, dotted;
-            cua::spec::addSmooth(pp, pk, P);
-            const float dashes[] = { 2.0f, 3.0f };
-            PathStrokeType(1.0f, PathStrokeType::curved, PathStrokeType::rounded).createDashedStroke(dotted, pp, dashes, 2);
-            g.setColour(Palette::ink.withAlpha(0.22f));
-            g.fillPath(dotted);
+        const Colour loCol = boost ? Cua::altPale : Cua::purpleLo;
+        const Colour midCol = boost ? Cua::alt : Cua::purple;
+        const Colour hiCol = boost ? Cua::alt.interpolatedWith(Colours::white, 0.35f) : Cua::purpleHi;
+
+        Point<float> inPts[P], outPts[P], cp[P];
+        for (int i = 0; i < P; ++i) {
+            const float x = xForFreq(Frame::pointHz(i));
+            const float inY = yForSpecDb(smIn[i]);
+            const float deltaDb = smCh[i] * (boost ? 0.0f : 1.0f);
+            inPts[i] = { x, inY };
+            outPts[i] = { x, yForSpecDb(smIn[i] - deltaDb) };
+            cp[i] = { x, r.getY() + hForChange(smCh[i]) };
         }
 
-        // the processing map: what is being cut (or boosted) right now, hanging from the top
-        Path ch;
-        ch.startNewSubPath(r.getX(), r.getY());
-        Point<float> cp[P];
-        for (int i = 0; i < P; ++i) cp[i] = { xForFreq(Frame::pointHz(i)), r.getY() + hForChange(change[i]) };
-        cua::spec::addSmooth(ch, cp, P, false);
-        ch.lineTo(r.getRight(), r.getY());
-        ch.closeSubPath();
-        g.setGradientFill(ColourGradient(changeCol.withAlpha(0.42f), 0, r.getY(), changeCol.withAlpha(0.10f), 0, r.getY() + r.getHeight() * 0.5f, false));
-        g.fillPath(ch);
-        Path cl;
-        cua::spec::addSmooth(cl, cp, P);
-        cua::spec::trace(g, cl, changeCol, 1.6f);
+        // 1. Live spectrum with 1:1 downward theme-reactive suppression shading (in Cut mode)
+        cua::spec::paintDownwardSpectrumSuppression(g, r, inPts, outPts, P, loCol, midCol, hiCol);
+
+        // 2. Top theme-reactive velvet transient curtain hanging from 0 dB
+        cua::spec::paintThemeCurtain(g, r, cp, P, r.getY(), r.getHeight() * 0.54f, loCol, midCol, hiCol);
 
         // sensitivity curve: selected band's own shape, then the total
         auto curvePath = [&](const float* db) {

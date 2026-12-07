@@ -292,96 +292,43 @@ void SpectrumDisplay::paint(Graphics& g) {
         g.fillRect(Rectangle<float>(xForFreq(fHi), r.getY(), r.getRight() - xForFreq(fHi), r.getHeight()));
     }
 
-    // spectra: input as a grey line, output filled with the colour sweep
-    // smooth curves through the analysis points (they still pass through every measured value)
-    auto specPath = [&](const float* db, bool closed) {
-        Point<float> pts[P];
-        for (int i = 0; i < P; ++i) pts[i] = { xForFreq(AnalysisFrame::pointHz(i)), yForSpecDb(db[i]) };
-        Path p;
-        if (closed) {
-            p.startNewSubPath(pts[0].x, r.getBottom());
-            cua::spec::addSmooth(p, pts, P, false);
-            p.lineTo(r.getRight(), r.getBottom());
-            p.closeSubPath();
-        } else {
-            cua::spec::addSmooth(p, pts, P);
-        }
-        return p;
-    };
-    auto sweep = [&](float alpha) {
-        ColourGradient cg(Cua::purpleHi.withAlpha(alpha), r.getX(), 0, Cua::purpleLo.withAlpha(alpha * 0.8f), r.getRight(), 0, false);
-        cg.addColour(0.5, Cua::purple.withAlpha(alpha));
-        return cg;
-    };
-    const float* main = resOn ? specOut : specIn;
-    const Path mainFill = specPath(main, true), mainLine = specPath(main, false);
-    g.setGradientFill(sweep(cua::spec::fillAlpha(0.26f)));
-    g.fillPath(mainFill);
-    cua::spec::fadeDown(g, mainFill, r.getY() + r.getHeight() * 0.25f, r.getBottom(), 0.5f);
-    if (resOn) {
-        if (cua::spec::atmosphere()) {
-            cua::spec::neon(g, specPath(specIn, false), Cua::alt.withAlpha(0.75f), 1.1f);
-        } else {
-            g.setColour(Palette::faint);
-            g.strokePath(specPath(specIn, false), PathStrokeType(1.1f, PathStrokeType::curved, PathStrokeType::rounded));
-        }
-    }
-    // The outline's colour sweep is blitted through the stroke shape, which is much cheaper than a
-    // gradient stroke every frame. The sweep is horizontal, so a 1-pixel-tall strip stretched to
-    // the full height is enough: a few KB instead of a second full-size bitmap.
-    if (sweepStrip.getWidth() != staticLayer.getWidth()) {
-        sweepStrip = Image(Image::ARGB, staticLayer.getWidth(), 1, true);
-        Graphics sg(sweepStrip);
-        sg.addTransform(AffineTransform::scale(staticScale, 1.0f));
-        sg.setGradientFill(sweep(1.0f));
-        sg.fillRect(getLocalBounds().withHeight(1));
-    }
-    // peak hold, dotted, hanging a moment before it falls
-    if ((int) peak.v.size() == P) {
-        Point<float> pts[P];
-        for (int i = 0; i < P; ++i) pts[i] = { xForFreq(AnalysisFrame::pointHz(i)), yForSpecDb(peak.v[(size_t) i]) };
-        Path pk, dotted;
-        cua::spec::addSmooth(pk, pts, P);
-        const float dashes[] = { 2.0f, 3.0f };
-        PathStrokeType(1.0f, PathStrokeType::curved, PathStrokeType::rounded).createDashedStroke(dotted, pk, dashes, 2);
-        g.setColour(Palette::ink.withAlpha(0.26f));
-        g.fillPath(dotted);
-    }
-    // soft glow under the output line, then the crisp line in the colour sweep
-    if (cua::spec::atmosphere()) {
-        for (const auto& b : { std::pair<float, float> { 12.6f, 0.045f }, { 7.0f, 0.09f }, { 3.6f, 0.2f } }) {
-            g.setColour(Cua::purple.withAlpha(b.second));
-            g.strokePath(mainLine, PathStrokeType(b.first, PathStrokeType::curved, PathStrokeType::rounded));
-        }
-    } else {
-        g.setColour(Cua::purple.withAlpha(0.13f));
-        g.strokePath(mainLine, PathStrokeType(4.8f, PathStrokeType::curved, PathStrokeType::rounded));
-    }
-    {
-        Path line;
-        PathStrokeType(1.4f, PathStrokeType::curved, PathStrokeType::rounded).createStrokedPath(line, mainLine);
-        Graphics::ScopedSaveState ss(g);
-        g.reduceClipRegion(line);
-        g.drawImageTransformed(sweepStrip, AffineTransform::scale(1.0f / staticScale, (float) getHeight()));
+    // Perceptually ERB-smoothed live spectra + downward theme-reactive suppression
+    float smIn[P], smOut[P], smGr[P];
+    cua::spec::smoothERB(smIn, specIn, P, 1.45f);
+    cua::spec::smoothERB(smOut, specOut, P, 1.45f);
+    cua::spec::smoothERB(smGr, gr, P, 1.25f);
+
+    Point<float> inPts[P], outPts[P], grPts[P];
+    for (int i = 0; i < P; ++i) {
+        const float x = xForFreq(AnalysisFrame::pointHz(i));
+        const float inY = yForSpecDb(smIn[i]);
+        // Output dips cleanly downward below input wherever suppression acts
+        const float outDb = resOn ? jmin(smIn[i], smOut[i]) : smIn[i];
+        inPts[i] = { x, inY };
+        outPts[i] = { x, yForSpecDb(outDb) };
+        grPts[i] = { x, yForGr(smGr[i]) };
     }
 
-    // resonance gain reduction, hanging from the top
     if (resOn) {
-        Path grp;
-        grp.startNewSubPath(r.getX(), r.getY());
-        for (int i = 0; i < P; ++i) grp.lineTo(xForFreq(AnalysisFrame::pointHz(i)), yForGr(gr[i]));
-        grp.lineTo(r.getRight(), r.getY());
-        grp.closeSubPath();
-        g.setGradientFill(ColourGradient(Cua::shade.withAlpha(0.30f), 0, r.getY(), Cua::shade.withAlpha(0.12f),
-                                         0, yForGr(-kGrRange * 0.5), false));
-        g.fillPath(grp);
-        Path grl;
-        for (int i = 0; i < P; ++i) {
-            const float x = xForFreq(AnalysisFrame::pointHz(i)), y = yForGr(gr[i]);
-            if (i == 0) grl.startNewSubPath(x, y); else grl.lineTo(x, y);
-        }
-        g.setColour(Palette::coral);
-        g.strokePath(grl, PathStrokeType(1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+        // 1. Live frequency spectrum with 1:1 downward theme-reactive suppression shading
+        cua::spec::paintDownwardSpectrumSuppression(g, r, inPts, outPts, P, Cua::purpleLo, Cua::purple, Cua::purpleHi);
+
+        // 2. Top theme-reactive velvet resonance suppression curtain hanging from 0 dB
+        cua::spec::paintThemeCurtain(g, r, grPts, P, r.getY(), yForGr(-kGrRange * 0.72) - r.getY(),
+                                     Cua::purpleLo, Cua::purple, Cua::purpleHi);
+    } else {
+        Path mainFill, mainLine;
+        mainFill.startNewSubPath(inPts[0].x, r.getBottom());
+        cua::spec::addSmooth(mainFill, inPts, P, false);
+        mainFill.lineTo(r.getRight(), r.getBottom());
+        mainFill.closeSubPath();
+        ColourGradient vel(Cua::purpleHi.withAlpha(0.54f), 0.0f, r.getY() + r.getHeight() * 0.2f,
+                           Cua::purpleLo.withAlpha(0.04f), 0.0f, r.getBottom(), false);
+        vel.addColour(0.45, Cua::purple.withAlpha(0.30f));
+        g.setGradientFill(vel);
+        g.fillPath(mainFill);
+        cua::spec::addSmooth(mainLine, inPts, P);
+        cua::spec::trace(g, mainLine, Cua::purpleHi.withAlpha(0.92f), 1.35f);
     }
 
     // EQ: selected band's own curve, then the total (static thin, live thick), all from the cache

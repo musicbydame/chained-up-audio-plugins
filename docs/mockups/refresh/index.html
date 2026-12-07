@@ -1,0 +1,1597 @@
+<!doctype html>
+<html lang="en" data-finish="chrome">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chained Up Audio — 2027 UI & Spectrograph Refresh</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="showcase-bar">
+    <div class="showcase-title">
+      <h1>CHAINED UP AUDIO · UI &amp; SPECTROGRAPH REFRESH</h1>
+      <span>Retained Chrome / Frost / Lime palettes · Perceptually smoothed 120fps visuals</span>
+    </div>
+    <div class="showcase-controls">
+      <div class="plugin-tabs" id="plugin-tabs" style="flex-wrap:wrap;">
+        <button class="plugin-tab" data-p="hub">HUB</button>
+        <button class="plugin-tab active" data-p="umbra">UMBRA</button>
+        <button class="plugin-tab" data-p="tranzit">TRANZIT</button>
+        <button class="plugin-tab" data-p="eclipze">ECLIPZE</button>
+        <button class="plugin-tab" data-p="quazar">QUAZAR</button>
+        <button class="plugin-tab" data-p="fuzion">FUZION</button>
+        <button class="plugin-tab" data-p="implozion">IMPLOZION</button>
+        <button class="plugin-tab" data-p="pryzm">PRYZM</button>
+        <button class="plugin-tab" data-p="starburzt">STARBURZT</button>
+        <button class="plugin-tab" data-p="seizmic">SEIZMIC</button>
+        <button class="plugin-tab" data-p="seizmicfx">SEIZMIC FX</button>
+        <button class="plugin-tab" data-p="chronoz">CHRONOZ</button>
+      </div>
+      <div class="finish-pills" title="Hardware Finish">
+        <div class="finish-dot active" data-f="chrome" title="Chrome — Liquid mercury + UV"></div>
+        <div class="finish-dot" data-f="frost" title="Frost — Cryo titanium + ice"></div>
+        <div class="finish-dot" data-f="lime" title="Lime — Gunmetal + anodized lime"></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="plugin-mount"></div>
+  </main>
+
+  <script src="visuals.js"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    const params = new URLSearchParams(location.search);
+    const isStandalone = params.get('standalone') === '1';
+    let currentPlugin = (params.get('plugin') || 'umbra').toLowerCase();
+    let currentFinish = (params.get('finish') || 'chrome').toLowerCase();
+    const fixedT = params.has('t') ? parseFloat(params.get('t')) : null;
+
+    if (isStandalone) document.body.classList.add('standalone');
+
+    // Precision machined rotary knob SVG generator
+    function knobHtml({ label, val, pct = 0.5, size = 48, hero = false, accent = null, dimmed = false, id = '' }) {
+      const r = size * 0.39;
+      const cx = size / 2;
+      const cy = size / 2;
+      const startDeg = 135;
+      const sweep = 270;
+      const endDeg = startDeg + sweep * Math.max(0, Math.min(1, pct));
+
+      function polar(deg, rad) {
+        const a = (deg * Math.PI) / 180;
+        return [cx + Math.cos(a) * rad, cy + Math.sin(a) * rad];
+      }
+
+      function arcPath(a0, a1, rad) {
+        const [x0, y0] = polar(a0, rad);
+        const [x1, y1] = polar(a1, rad);
+        const large = a1 - a0 > 180 ? 1 : 0;
+        return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${rad.toFixed(2)} ${rad.toFixed(2)} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+      }
+
+      // Micro radial ticks around outer perimeter
+      let ticks = '';
+      const tickCount = hero ? 15 : 11;
+      for (let i = 0; i < tickCount; i++) {
+        const a = startDeg + (sweep * i) / (tickCount - 1);
+        const [tx0, ty0] = polar(a, r + (hero ? 6 : 4.2));
+        const [tx1, ty1] = polar(a, r + (hero ? 9 : 6.2));
+        const lit = a <= endDeg + 1;
+        ticks += `<line x1="${tx0.toFixed(1)}" y1="${ty0.toFixed(1)}" x2="${tx1.toFixed(1)}" y2="${ty1.toFixed(1)}"
+          stroke="${lit ? (accent || 'var(--acc)') : 'rgba(255,255,255,0.14)'}"
+          stroke-opacity="${lit ? (dimmed ? 0.25 : 0.72) : 0.6}"
+          stroke-width="${hero ? 1.25 : 1}" stroke-linecap="round"/>`;
+      }
+
+      const [nx0, ny0] = polar(endDeg, r * 0.28);
+      const [nx1, ny1] = polar(endDeg, r * 0.72);
+      const strokeCol = accent || 'var(--acc)';
+      const uid = 'k' + Math.random().toString(36).slice(2, 8);
+
+      return `
+        <div class="knob-wrap ${hero ? 'hero' : ''}" ${id ? `id="${id}"` : ''} style="${dimmed ? 'opacity:0.42' : ''}">
+          ${label ? `<div class="knob-label">${label}</div>` : ''}
+          <svg class="knob-svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+            <defs>
+              <linearGradient id="${uid}-cap" x1="0" y1="0" x2="0.2" y2="1">
+                <stop offset="0%" stop-color="rgba(255,255,255,0.20)"/>
+                <stop offset="32%" stop-color="var(--panel-hi)"/>
+                <stop offset="100%" stop-color="var(--well)"/>
+              </linearGradient>
+              <linearGradient id="${uid}-rim" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="rgba(255,255,255,0.44)"/>
+                <stop offset="48%" stop-color="rgba(255,255,255,0.08)"/>
+                <stop offset="100%" stop-color="rgba(0,0,0,0.75)"/>
+              </linearGradient>
+              <linearGradient id="${uid}-glass" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="rgba(255,255,255,0.26)"/>
+                <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
+              </linearGradient>
+            </defs>
+            ${ticks}
+            <path d="${arcPath(startDeg, startDeg + sweep, r + 1)}" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="${hero ? 3.4 : 2.4}" stroke-linecap="round"/>
+            ${pct > 0.01 ? `<path d="${arcPath(startDeg, endDeg, r + 1)}" fill="none" stroke="${strokeCol}" stroke-opacity="0.24" stroke-width="${hero ? 7.0 : 4.8}" stroke-linecap="round"/>` : ''}
+            ${pct > 0.01 ? `<path d="${arcPath(startDeg, endDeg, r + 1)}" fill="none" stroke="${strokeCol}" stroke-width="${hero ? 3.4 : 2.4}" stroke-linecap="round"/>` : ''}
+            <circle cx="${cx}" cy="${cy}" r="${(r * 0.80).toFixed(2)}" fill="url(#${uid}-cap)" stroke="url(#${uid}-rim)" stroke-width="1.25"/>
+            <ellipse cx="${cx}" cy="${(cy - r * 0.30).toFixed(2)}" rx="${(r * 0.50).toFixed(2)}" ry="${(r * 0.28).toFixed(2)}" fill="url(#${uid}-glass)"/>
+            <line x1="${nx0.toFixed(2)}" y1="${ny0.toFixed(2)}" x2="${nx1.toFixed(2)}" y2="${ny1.toFixed(2)}"
+              stroke="var(--bone)" stroke-width="${hero ? 2.4 : 1.8}" stroke-linecap="round"/>
+          </svg>
+          <div class="knob-val">${val}</div>
+        </div>
+      `;
+    }
+
+    const STAR_SVG = `<svg class="maker-star" viewBox="0 0 24 24"><path d="M12 1 L13.9 10.1 L23 12 L13.9 13.9 L12 23 L10.1 13.9 L1 12 L10.1 10.1 Z"/></svg>`;
+
+    function brandHeader(name, sub, iconFile) {
+      return `
+        <div class="brand-header">
+          <div class="brand-icon"><img src="../../../assets/icons/${iconFile}" alt="${name}"></div>
+          <div class="brand-titles">
+            <div class="brand-name">${name}</div>
+            <div class="brand-sub">${sub}</div>
+          </div>
+          <div class="finish-badge" id="sidebar-finish-cycle" title="Switch Finish">
+            <div class="finish-swatch"></div>
+            <div class="finish-lines"><i></i><i></i><i></i></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function makerFooter() {
+      return `
+        <div class="maker-footer">
+          <span>CHAINED UP AUDIO</span>
+          <span style="color:var(--dim);font-size:11px;">×</span>
+          ${STAR_SVG}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // PLUGIN TEMPLATES
+    // =========================================================================
+    const TEMPLATES = {
+      hub() {
+        const plugins = [
+          { name: 'UMBRA', cat: 'EQ / Resonance', desc: 'Resonance suppressor + 8-band dynamic EQ', icon: 'umbra.png', fmts: ['VST3', 'AU'] },
+          { name: 'TRANZIT', cat: 'Dynamics / Ducker', desc: 'Kick/bass spectral ducker with drawable curve', icon: 'tranzit.png', fmts: ['VST3', 'AU'] },
+          { name: 'FUZION', cat: 'Dynamics / Glue', desc: 'Glue compressor uniting sub and mid/top bass', icon: 'fuzion.png', fmts: ['VST3', 'AU'] },
+          { name: 'ECLIPZE', cat: 'Analyzer / Reference', desc: 'Reference A/B checker with de-master mode', icon: 'eclipze.png', fmts: ['VST3', 'AU'] },
+          { name: 'QUAZAR', cat: 'Bass Enhancer', desc: 'Pitch-tracking phase-locked sub & harmonics', icon: 'quazar.png', fmts: ['VST3', 'AU'] },
+          { name: 'IMPLOZION', cat: 'Reverb / Risers', desc: 'Reverse-reverb risers locked to the hit', icon: 'implozion.png', fmts: ['VST3', 'AU'] },
+          { name: 'PRYZM', cat: 'Writing / Chords', desc: 'Chord progressions written under vocals or leads', icon: 'pryzm.png', fmts: ['VST3', 'AU'] },
+          { name: 'STARBURZT', cat: 'Dynamics / Transient', desc: 'Adaptive multi-band transient processor', icon: 'starburzt.png', fmts: ['VST3', 'AU'] },
+          { name: 'SEIZMIC', cat: 'Writing / Bassline', desc: 'House bassline generator + preview synth & MIDI', icon: 'seizmic.png', fmts: ['VST3', 'AU'] },
+          { name: 'SEIZMIC FX', cat: 'Writing / MIDI FX', desc: 'Live DAW-synced MIDI FX streaming into any synth', icon: 'seizmic.png', fmts: ['VST3', 'AU MIDI FX'] },
+          { name: 'CHRONOZ', cat: 'Timing / Vocal', desc: 'Auto-vocal warper locked dead-on the grid', icon: 'seizmic.png', fmts: ['VST3', 'AU'] }
+        ];
+        const cards = plugins.map(pl => `
+          <div class="hub-card" style="padding:10px 12px;gap:6px;">
+            <div class="hub-card-top">
+              <div class="hub-card-icon" style="width:32px;height:32px;"><img src="../../../assets/icons/${pl.icon}" alt="${pl.name}"></div>
+              <div style="min-width:0;flex:1;">
+                <div class="hub-card-name-row">
+                  <span class="hub-card-name" style="font-size:17px;">${pl.name}</span>
+                  <span class="hub-ver">✓ v2.0.0</span>
+                </div>
+                <div class="hub-cat">${pl.cat}</div>
+              </div>
+            </div>
+            <div class="hub-desc" style="font-size:11px;">${pl.desc}</div>
+            <div class="hub-card-foot">
+              <div class="hub-fmt-row">
+                ${pl.fmts.map(f => `<span class="hub-fmt"><i></i>${f}</span>`).join('')}
+              </div>
+              <div class="hub-installed"><span>Installed</span><span style="letter-spacing:2px;">···</span></div>
+            </div>
+          </div>
+        `).join('');
+
+        return `
+          <div class="hub-window">
+            <aside class="hub-sidebar">
+              <div class="mac-lights">
+                <span class="mac-dot" style="background:#ff5f57;"></span>
+                <span class="mac-dot" style="background:#febc2e;"></span>
+                <span class="mac-dot" style="background:#28c840;"></span>
+              </div>
+              <div class="hub-brand">
+                <img src="../../../assets/icons/hub.png" alt="Chained Up Audio Hub">
+                <div>
+                  <div class="hub-brand-title">AUDIO HUB</div>
+                  <div class="hub-brand-sub">Chained Up Suite v2.0</div>
+                </div>
+              </div>
+              <nav class="hub-nav">
+                <div class="hub-nav-item active">
+                  <span class="hub-nav-left"><span class="hub-nav-dot"></span>Plugins</span>
+                  <span class="hub-kbd">⌘1</span>
+                </div>
+                <div class="hub-nav-item">
+                  <span class="hub-nav-left" style="padding-left:15px;">Licenses</span>
+                  <span class="hub-kbd">⌘2</span>
+                </div>
+                <div class="hub-nav-item">
+                  <span class="hub-nav-left" style="padding-left:15px;">Settings</span>
+                  <span class="hub-kbd">⌘3</span>
+                </div>
+              </nav>
+
+              <div class="hub-finish-card">
+                <div class="hub-finish-title">GLOBAL HARDWARE FINISH</div>
+                <div class="hub-finish-list">
+                  <div class="hub-finish-opt ${currentFinish === 'chrome' ? 'active' : ''}" data-hub-f="chrome">
+                    <span class="hub-finish-chip" style="background:#a288e3;"></span>
+                    <span>Chrome · Mercury UV</span>
+                  </div>
+                  <div class="hub-finish-opt ${currentFinish === 'frost' ? 'active' : ''}" data-hub-f="frost">
+                    <span class="hub-finish-chip" style="background:#a4daff;"></span>
+                    <span>Frost · Cryo Ice</span>
+                  </div>
+                  <div class="hub-finish-opt ${currentFinish === 'lime' ? 'active' : ''}" data-hub-f="lime">
+                    <span class="hub-finish-chip" style="background:#b6ff00;"></span>
+                    <span>Lime · Anodized</span>
+                  </div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="hub-main">
+              <div class="hub-topbar">
+                <div class="status-pill"><span class="status-dot ok"></span><span>11 / 11 plugins synced · VST3, AU &amp; AU MIDI FX</span></div>
+                <div class="spacer"></div>
+                <div class="hub-search"><span>⌕</span><span>Search plugins…</span><span class="spacer"></span><span style="font-size:10px;opacity:0.7;">⌘K</span></div>
+                <button class="btn">RESCAN</button>
+                <button class="btn active">ACTIVATE KEY</button>
+              </div>
+
+              <div class="hub-hero-row">
+                <div>
+                  <div class="hub-h1">PLUGINS</div>
+                  <div class="hub-suite-meta">Shared Liquid Glass finish · Auto-scaled macOS AU, AU MIDI FX &amp; VST3</div>
+                </div>
+                <div class="seg-group">
+                  <div class="seg-btn active">ALL (11)</div>
+                  <div class="seg-btn">MIXING (7)</div>
+                  <div class="seg-btn">WRITING (4)</div>
+                </div>
+              </div>
+
+              <div class="hub-grid" style="grid-template-columns:repeat(3,1fr);gap:9px;align-content:start;">
+                ${cards}
+              </div>
+            </section>
+          </div>
+        `;
+      },
+
+      umbra() {
+        return `
+          <div class="plugin-chassis">
+            <aside class="sidebar">
+              ${brandHeader('UMBRA', 'resonance suppressor + EQ', 'umbra.png')}
+              <div class="sidebar-body">
+                <div class="side-section">
+                  <div class="section-head">
+                    <div class="section-title">RESONANCE</div>
+                    <button class="btn sm active">ON</button>
+                  </div>
+                  <div class="meter-row">
+                    <span class="meter-lbl">max cut</span>
+                    <div class="meter-track"><div class="meter-fill" id="umbra-max-cut-bar" style="width:58%"></div></div>
+                    <span class="meter-num" id="umbra-max-cut">-6.6 dB</span>
+                  </div>
+                  <div class="knob-grid-2" style="gap:8px;">
+                    <div>
+                      <div class="knob-label" style="margin-bottom:4px;">MODE</div>
+                      <div class="select-box" style="width:100%;">Soft</div>
+                    </div>
+                    <div>
+                      <div class="knob-label" style="margin-bottom:4px;">STEREO</div>
+                      <div class="select-box" style="width:100%;">L/R</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="side-section" style="align-items:center;padding-top:8px;">
+                  ${knobHtml({ label: 'DEPTH', val: '8.0 dB', pct: 0.67, size: 108, hero: true, id: 'umbra-depth-knob' })}
+                </div>
+
+                <div class="side-section">
+                  <div class="knob-grid-3">
+                    ${knobHtml({ label: 'SHARP', val: '5.00', pct: 0.5, size: 46 })}
+                    ${knobHtml({ label: 'SELECT', val: '6.00', pct: 0.6, size: 46 })}
+                    ${knobHtml({ label: 'LINK', val: '100 %', pct: 1.0, size: 46 })}
+                  </div>
+                  <div class="knob-grid-2" style="margin-top:4px;padding:0 12px;">
+                    ${knobHtml({ label: 'ATTACK', val: '5.0 ms', pct: 0.25, size: 46 })}
+                    ${knobHtml({ label: 'RELEASE', val: '100 ms', pct: 0.45, size: 46 })}
+                  </div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="main-area">
+              <div class="top-bar">
+                <div class="status-pill"><span class="status-dot"></span><span>latency 2048 smp · 42.7 ms</span></div>
+                <div class="preset-group">
+                  <div class="preset-nav">‹</div>
+                  <div class="preset-name">VOCAL DE-HARSH</div>
+                  <div class="preset-nav">›</div>
+                </div>
+                <button class="btn">SAVE</button>
+                <div class="spacer"></div>
+                <span class="kv-label">QUALITY</span>
+                <div class="select-box">Standard</div>
+                <button class="btn">SIDECHAIN</button>
+              </div>
+
+              <div class="display-well">
+                <div class="display-hud-top">
+                  <div class="legend-row">
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--acc-hi)"></span>Output</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--alt);opacity:0.6"></span>Input ghost</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:linear-gradient(90deg,var(--acc),var(--alt))"></span>Suppression curtain</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--bone)"></span>EQ curve</div>
+                  </div>
+                  <div class="hud-hint">Drag node · scroll Q · double-click to add</div>
+                </div>
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+
+              <div class="deck-card">
+                <div class="band-row">
+                  <div class="band-tab active">1<span class="band-dot" style="background:var(--acc)"></span></div>
+                  <div class="band-tab">2<span class="band-dot" style="background:#60a5fa"></span></div>
+                  <div class="band-tab">3<span class="band-dot" style="background:var(--dim)"></span></div>
+                  <div class="band-tab">4<span class="band-dot" style="background:#4ade80"></span></div>
+                  <div class="band-tab">5<span class="band-dot" style="background:var(--dim)"></span></div>
+                  <div class="band-tab">6<span class="band-dot" style="background:var(--dim)"></span></div>
+                  <div class="band-tab">7<span class="band-dot" style="background:#f062a8"></span></div>
+                  <div class="band-tab">8<span class="band-dot" style="background:var(--dim)"></span></div>
+                  <button class="btn sm active" style="margin-left:6px;">ON</button>
+                  <div class="select-box" style="height:26px;min-width:110px;">Low Cut</div>
+                  <div class="select-box" style="height:26px;min-width:96px;">24 dB/oct</div>
+                  <div class="spacer"></div>
+                  <button class="btn sm">AUTO RELEASE</button>
+                  <button class="btn sm subtle-active">DYNAMIC</button>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(3,1fr) 74px 1px repeat(4,1fr);align-items:center;gap:6px;">
+                  ${knobHtml({ label: 'FREQ', val: '58 Hz', pct: 0.22, size: 46 })}
+                  ${knobHtml({ label: 'GAIN', val: '0.0 dB', pct: 0.5, size: 46, dimmed: true })}
+                  ${knobHtml({ label: 'Q', val: '0.71', pct: 0.34, size: 46 })}
+                  <div class="knob-wrap">
+                    <div class="knob-label">LIVE GAIN</div>
+                    <div style="width:14px;height:44px;border-radius:3px;background:var(--well);border:1px solid var(--edge);position:relative;overflow:hidden;">
+                      <div style="position:absolute;left:2px;right:2px;top:50%;height:12px;background:var(--acc);border-radius:1px;opacity:0.75;"></div>
+                    </div>
+                    <div class="knob-val" style="min-width:48px;">-4.2 dB</div>
+                  </div>
+                  <div style="height:64px;background:var(--edge);"></div>
+                  ${knobHtml({ label: 'THRESH', val: '-30.0 dB', pct: 0.45, size: 46, dimmed: true })}
+                  ${knobHtml({ label: 'RANGE', val: '-6.0 dB', pct: 0.32, size: 46, dimmed: true })}
+                  ${knobHtml({ label: 'ATTACK', val: '10.0 ms', pct: 0.28, size: 46, dimmed: true })}
+                  ${knobHtml({ label: 'RELEASE', val: '120 ms', pct: 0.46, size: 46, dimmed: true })}
+                </div>
+              </div>
+
+              <div class="bottom-bar">
+                <button class="btn">BYPASS</button>
+                <button class="btn">DELTA</button>
+                <div class="spacer"></div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">MIX</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:100%"></div><span>100 %</span></div>
+                </div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">OUT</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:50%"></div><span>0.0 dB</span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        `;
+      },
+
+      tranzit() {
+        return `
+          <div class="plugin-chassis">
+            <aside class="sidebar">
+              ${brandHeader('TRANZIT', 'kick / bass spectral ducker', 'tranzit.png')}
+              <div class="sidebar-body">
+                <div class="side-section" style="align-items:center;">
+                  ${knobHtml({ label: 'DEPTH', val: '12.0 dB', pct: 0.78, size: 108, hero: true })}
+                </div>
+                <div class="side-section">
+                  <div class="knob-grid-3">
+                    ${knobHtml({ label: 'THRESH', val: '-18 dB', pct: 0.48, size: 44 })}
+                    ${knobHtml({ label: 'RANGE', val: '18 dB', pct: 0.62, size: 44 })}
+                    ${knobHtml({ label: 'PREC', val: '50 %', pct: 0.50, size: 44 })}
+                  </div>
+                </div>
+                <div class="side-section" style="gap:7px;">
+                  <div class="kv-row"><span class="kv-label">TRIGGER</span><div class="select-box" style="width:130px;">Audio</div></div>
+                  <div class="kv-row"><span class="kv-label">CURVE</span><div class="select-box" style="width:130px;">Tight</div></div>
+                  <div class="kv-row"><span class="kv-label">LENGTH</span><div class="select-box" style="width:130px;">1/4</div></div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:2px;">
+                    <button class="btn sm active">DUCK BELOW</button>
+                    <div class="slider-pill-box" style="width:100%;height:24px;"><div class="slider-pill-fill" style="width:68%"></div><span>320 Hz</span></div>
+                  </div>
+                </div>
+                <div class="side-section">
+                  <div class="knob-grid-3">
+                    ${knobHtml({ label: 'ATTACK', val: '1.0 ms', pct: 0.14, size: 42, dimmed: true })}
+                    ${knobHtml({ label: 'HOLD', val: '15 ms', pct: 0.28, size: 42, dimmed: true })}
+                    ${knobHtml({ label: 'RELEASE', val: '90 ms', pct: 0.44, size: 42, dimmed: true })}
+                  </div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="main-area">
+              <div class="top-bar">
+                <div class="status-pill"><span class="status-dot ok"></span><span>kick detected · phase locked</span></div>
+                <div class="spacer"></div>
+                <span class="kv-label">VIEW</span>
+                <div class="seg-group">
+                  <div class="seg-btn active">CURVE</div>
+                  <div class="seg-btn">SPECTRUM</div>
+                </div>
+                <span class="kv-label" style="margin-left:6px;">LOOKAHEAD</span>
+                <div class="select-box">10 ms</div>
+                <button class="btn">LISTEN TO KICK</button>
+              </div>
+
+              <div class="display-well">
+                <div class="display-hud-top">
+                  <div class="legend-row">
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--ref)"></span>Kick transient</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--alt);opacity:0.65"></span>Pre-duck bass</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--acc)"></span>Ducked bass</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--bone)"></span>Ducking curve</div>
+                  </div>
+                  <div class="hud-hint">Drag points · bend handles · double-click to add</div>
+                </div>
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+
+              <div class="bottom-bar">
+                <button class="btn">BYPASS</button>
+                <button class="btn">DELTA</button>
+                <div class="spacer"></div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">MIX</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:100%"></div><span>100 %</span></div>
+                </div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">OUT</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:50%"></div><span>0.0 dB</span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        `;
+      },
+
+      quazar() {
+        return `
+          <div class="plugin-chassis three-col">
+            <aside class="sidebar">
+              ${brandHeader('QUAZAR', 'pitch-tracking bass', 'quazar.png')}
+              <div class="sidebar-body" style="gap:10px;">
+                <div class="side-section">
+                  <div class="section-head">
+                    <button class="btn sm active" style="flex:1;">SUB</button>
+                    <div class="seg-group">
+                      <div class="seg-btn">0</div>
+                      <div class="seg-btn active">-1</div>
+                      <div class="seg-btn">-2</div>
+                    </div>
+                  </div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'LEVEL', val: '0.0 dB', pct: 0.65, size: 44 })}
+                    ${knobHtml({ label: 'SHAPE', val: '24 %', pct: 0.24, size: 44 })}
+                  </div>
+                </div>
+                <div class="side-section">
+                  <div class="section-title" style="font-size:14px;">ROOT BOOST</div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'GAIN', val: '+6.0 dB', pct: 0.62, size: 44 })}
+                    ${knobHtml({ label: 'WIDTH', val: '50 %', pct: 0.50, size: 44 })}
+                  </div>
+                </div>
+                <div class="side-section">
+                  <div class="section-title" style="font-size:14px;">HARMONICS</div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'LEVEL', val: '-6.0 dB', pct: 0.42, size: 44 })}
+                    ${knobHtml({ label: 'TONE', val: '40 %', pct: 0.40, size: 44 })}
+                  </div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="main-area">
+              <div class="top-bar">
+                <div class="preset-group">
+                  <div class="preset-nav">‹</div>
+                  <div class="preset-name">DEEP SUB LOCK</div>
+                  <div class="preset-nav">›</div>
+                </div>
+                <button class="btn">SAVE</button>
+                <div class="spacer"></div>
+                <button class="btn subtle-active">LISTEN &amp; FIT</button>
+                <div class="seg-group">
+                  <div class="seg-btn active">AUDIO</div>
+                  <div class="seg-btn">MIDI</div>
+                </div>
+              </div>
+
+              <div class="display-well">
+                <div class="display-hud-top">
+                  <div class="legend-row">
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--alt)"></span>Input bass</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--acc-hi)"></span>Phase-locked sub + harmonics</div>
+                  </div>
+                </div>
+                <div class="float-hud" style="top:54px;right:56px;min-width:142px;">
+                  <div class="float-hud-kicker">TRACKED PITCH</div>
+                  <div style="display:flex;align-items:baseline;gap:10px;margin-top:3px;">
+                    <div class="float-hud-big">A1</div>
+                    <div class="float-hud-sub">55.0 Hz · +0 ct</div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:10.5px;color:var(--ok);">
+                    <span class="status-dot ok"></span>phase locked
+                  </div>
+                </div>
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+
+              <div class="bottom-bar">
+                <button class="btn">BYPASS</button>
+                <button class="btn active">AUTO GAIN</button>
+                <div class="spacer"></div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">MIX</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:100%"></div><span>100 %</span></div>
+                </div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">OUT</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:50%"></div><span>0.0 dB</span></div>
+                </div>
+              </div>
+            </section>
+
+            <aside class="right-panel">
+              <div class="side-section">
+                <div class="section-title" style="font-size:15px;">SATURATION</div>
+                <div class="seg-group" style="width:100%;">
+                  <div class="seg-btn active" style="flex:1;">WARM</div>
+                  <div class="seg-btn" style="flex:1;">TUBE</div>
+                  <div class="seg-btn" style="flex:1;">FUZZ</div>
+                </div>
+                <div class="knob-grid-2" style="margin-top:6px;">
+                  ${knobHtml({ label: 'DRIVE', val: '18 %', pct: 0.18, size: 50 })}
+                  ${knobHtml({ label: 'COMPRESS', val: '25 %', pct: 0.25, size: 50 })}
+                </div>
+              </div>
+              <div class="side-section">
+                <div class="section-title" style="font-size:15px;">TONE</div>
+                <div class="knob-grid-3">
+                  ${knobHtml({ label: 'LOW', val: '+1.2', pct: 0.56, size: 42 })}
+                  ${knobHtml({ label: 'MID', val: '0.0', pct: 0.50, size: 42 })}
+                  ${knobHtml({ label: 'HIGH', val: '-0.8', pct: 0.45, size: 42 })}
+                </div>
+              </div>
+              <div class="side-section" style="gap:8px;">
+                <div class="section-title" style="font-size:15px;">TRACKING</div>
+                <div class="kv-row"><span class="kv-label">RANGE</span><div class="select-box" style="width:118px;">35–500 Hz</div></div>
+                <div class="kv-row"><span class="kv-label">LOOKAHEAD</span><div class="select-box" style="width:118px;">10 ms</div></div>
+                <div class="kv-row"><span class="kv-label">SENSITIVITY</span><div class="slider-pill-box" style="width:118px;height:24px;"><div class="slider-pill-fill" style="width:55%"></div><span>55 %</span></div></div>
+                <div class="kv-row"><span class="kv-label">GLIDE</span><div class="slider-pill-box" style="width:118px;height:24px;"><div class="slider-pill-fill" style="width:28%"></div><span>10 ms</span></div></div>
+              </div>
+            </aside>
+          </div>
+        `;
+      },
+
+      starburzt() {
+        return `
+          <div class="plugin-chassis">
+            <aside class="sidebar">
+              ${brandHeader('STARBURZT', 'adaptive transient shaper', 'starburzt.png')}
+              <div class="sidebar-body">
+                <div class="side-section">
+                  <div class="section-head">
+                    <div class="section-title">TRANSIENTS</div>
+                    <div class="seg-group">
+                      <div class="seg-btn active">CUT</div>
+                      <div class="seg-btn">BOOST</div>
+                    </div>
+                  </div>
+                  <div class="meter-row">
+                    <span class="meter-lbl">peak cut</span>
+                    <div class="meter-track"><div class="meter-fill" style="width:74%"></div></div>
+                    <span class="meter-num">-10.2 dB</span>
+                  </div>
+                </div>
+                <div class="side-section" style="align-items:center;padding-top:6px;">
+                  ${knobHtml({ label: 'DEPTH', val: '10.0 dB', pct: 0.72, size: 108, hero: true })}
+                </div>
+                <div class="side-section">
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'SENSITIVITY', val: '6.00', pct: 0.60, size: 46 })}
+                    ${knobHtml({ label: 'SHARPNESS', val: '3.50', pct: 0.38, size: 46 })}
+                    ${knobHtml({ label: 'DECAY', val: '2.50', pct: 0.30, size: 46 })}
+                    ${knobHtml({ label: 'DECAY LF/HF', val: '5.00', pct: 0.50, size: 46 })}
+                  </div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="main-area">
+              <div class="top-bar">
+                <div class="status-pill"><span class="status-dot"></span><span>latency 1024 smp · 21.3 ms</span></div>
+                <div class="preset-group">
+                  <div class="preset-nav">‹</div>
+                  <div class="preset-name">TAME HI-HAT BITE</div>
+                  <div class="preset-nav">›</div>
+                </div>
+                <button class="btn">SAVE</button>
+                <div class="spacer"></div>
+                <div class="select-box">medium window</div>
+                <button class="btn">HI-RES</button>
+              </div>
+
+              <div class="display-well">
+                <div class="display-hud-top">
+                  <div class="legend-row">
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--acc)"></span>Input</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:linear-gradient(90deg,var(--acc),var(--alt))"></span>Transient cut</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--bone)"></span>Sensitivity curve</div>
+                  </div>
+                  <div class="hud-hint">Drag node · wheel width · alt-drag listen</div>
+                </div>
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+
+              <div class="deck-card">
+                <div class="band-row">
+                  <div class="band-tab">L<span class="band-dot" style="background:var(--acc)"></span></div>
+                  <div class="band-tab">1<span class="band-dot" style="background:#60a5fa"></span></div>
+                  <div class="band-tab active" style="background:#2dd4bf;border-color:#5eead4;color:#051412;">2<span class="band-dot" style="background:#051412"></span></div>
+                  <div class="band-tab">3<span class="band-dot" style="background:#4ade80"></span></div>
+                  <div class="band-tab">H<span class="band-dot" style="background:var(--ref)"></span></div>
+                  <button class="btn sm active" style="margin-left:6px;background:#2dd4bf;border-color:#5eead4;color:#051412;">ON</button>
+                  <div class="select-box" style="height:26px;">Bell</div>
+                  <button class="btn sm">LISTEN</button>
+                  <div class="spacer"></div>
+                  <span class="kv-label">STEREO</span>
+                  <div class="select-box" style="height:26px;min-width:74px;">L/R</div>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(3,1fr) 1px repeat(3,1fr);align-items:center;gap:8px;">
+                  ${knobHtml({ label: 'FREQ', val: '1.20 kHz', pct: 0.56, size: 46, accent: '#2dd4bf' })}
+                  ${knobHtml({ label: 'WEIGHT', val: '2.0 dB', pct: 0.62, size: 46, accent: '#2dd4bf' })}
+                  ${knobHtml({ label: 'WIDTH', val: '1.00', pct: 0.46, size: 46, accent: '#2dd4bf' })}
+                  <div style="height:60px;background:var(--edge);"></div>
+                  ${knobHtml({ label: 'LINK', val: '100 %', pct: 1.0, size: 46 })}
+                  ${knobHtml({ label: 'LEFT', val: '100 %', pct: 1.0, size: 46 })}
+                  ${knobHtml({ label: 'RIGHT', val: '100 %', pct: 1.0, size: 46 })}
+                </div>
+              </div>
+
+              <div class="bottom-bar">
+                <button class="btn">BYPASS</button>
+                <button class="btn">DELTA</button>
+                <div class="spacer"></div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">MIX</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:100%"></div><span>100 %</span></div>
+                </div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">TRIM</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:50%"></div><span>0.0 dB</span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        `;
+      },
+
+      fuzion() {
+        return `
+          <div class="plugin-chassis three-col">
+            <aside class="sidebar">
+              ${brandHeader('FUZION', 'sub + top bass glue', 'fuzion.png')}
+              <div class="sidebar-body" style="gap:10px;">
+                <div class="side-section">
+                  <div class="section-head">
+                    <div class="section-title" style="font-size:15px;">COMPRESS</div>
+                    <button class="btn sm active">AUTO REL</button>
+                  </div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'THRESH', val: '-20 dB', pct: 0.52, size: 42 })}
+                    ${knobHtml({ label: 'RATIO', val: '3.0:1', pct: 0.44, size: 42 })}
+                    ${knobHtml({ label: 'ATTACK', val: '10 ms', pct: 0.25, size: 42 })}
+                    ${knobHtml({ label: 'RELEASE', val: '120 ms', pct: 0.45, size: 42 })}
+                  </div>
+                </div>
+                <div class="side-section">
+                  <div class="section-title" style="font-size:15px;">LINK &amp; FOLLOW</div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'LINK', val: '100 %', pct: 1.0, size: 42 })}
+                    ${knobHtml({ label: 'FOLLOW', val: '50 %', pct: 0.50, size: 42 })}
+                  </div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="main-area">
+              <div class="top-bar">
+                <div class="preset-group">
+                  <div class="preset-nav">‹</div>
+                  <div class="preset-name">ONE UNIT</div>
+                  <div class="preset-nav">›</div>
+                </div>
+                <button class="btn">SAVE</button>
+                <div class="spacer"></div>
+                <div class="seg-group">
+                  <div class="seg-btn active">BUS</div>
+                  <div class="seg-btn">LAYERS</div>
+                </div>
+              </div>
+
+              <div class="display-well">
+                <div class="display-hud-top">
+                  <div class="legend-row">
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--alt)"></span>Sub (phase locked)</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--acc-hi)"></span>Top bass</div>
+                  </div>
+                </div>
+                <div class="float-hud" style="top:44px;right:40px;width:186px;">
+                  <div style="display:flex;justify-content:space-between;align-items:baseline;">
+                    <div class="float-hud-kicker">COHESION</div>
+                    <div style="font-size:10px;color:var(--dim);">was 12 %</div>
+                  </div>
+                  <div class="float-hud-big" style="margin-top:2px;">89 %</div>
+                  <div class="meter-track" style="margin-top:6px;"><div class="meter-fill" style="width:89%"></div></div>
+                </div>
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+
+              <div class="bottom-bar">
+                <button class="btn">BYPASS</button>
+                <button class="btn active">AUTO GAIN</button>
+                <div class="spacer"></div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">MIX</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:100%"></div><span>100 %</span></div>
+                </div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">OUT</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:50%"></div><span>0.0 dB</span></div>
+                </div>
+              </div>
+            </section>
+
+            <aside class="right-panel">
+              <div class="kv-row">
+                <span class="kv-label">CROSSOVER</span>
+                <div class="slider-pill-box" style="width:110px;height:26px;"><div class="slider-pill-fill" style="width:48%"></div><span>110 Hz</span></div>
+              </div>
+              <div class="side-section">
+                <div class="section-head">
+                  <div class="section-title" style="font-size:15px;">ALIGN</div>
+                  <button class="btn sm">AUTO</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;">
+                  ${knobHtml({ label: 'ROTATE', val: '0°', pct: 0.5, size: 46, dimmed: true })}
+                  <div style="font-size:10.5px;color:var(--dim);line-height:1.35;">Phase lock active in Layers mode.</div>
+                </div>
+              </div>
+              <div class="side-section">
+                <div class="section-title" style="font-size:15px;">BIND</div>
+                <div class="knob-grid-2">
+                  ${knobHtml({ label: 'BRIDGE', val: '25 %', pct: 0.25, size: 46 })}
+                  ${knobHtml({ label: 'GLUE', val: '35 %', pct: 0.35, size: 46 })}
+                </div>
+              </div>
+              <div class="side-section">
+                <div class="section-head">
+                  <div class="section-title" style="font-size:15px;">STEREO</div>
+                  <button class="btn sm active">MONO SUB</button>
+                </div>
+                <div style="display:flex;justify-content:center;">
+                  ${knobHtml({ label: 'TAPER', val: '1.0 oct', pct: 0.45, size: 46 })}
+                </div>
+              </div>
+              <div class="side-section" style="margin-top:auto;">
+                <div class="kv-label" style="margin-bottom:4px;">LISTEN</div>
+                <div class="seg-group" style="width:100%;">
+                  <div class="seg-btn active" style="flex:1;">BOTH</div>
+                  <div class="seg-btn" style="flex:1;">SUB</div>
+                  <div class="seg-btn" style="flex:1;">TOP</div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        `;
+      },
+
+      eclipze() {
+        return `
+          <div class="plugin-chassis">
+            <aside class="sidebar">
+              ${brandHeader('ECLIPZE', 'reference A/B checker', 'eclipze.png')}
+              <div class="sidebar-body">
+                <div class="ab-split">
+                  <div class="ab-btn active">
+                    <div class="ab-btn-big">MIX</div>
+                    <div class="ab-btn-sub">your track</div>
+                  </div>
+                  <div class="ab-btn">
+                    <div class="ab-btn-big" style="color:var(--steel);">REF</div>
+                    <div class="ab-btn-sub" style="color:var(--dim);">Club Master…</div>
+                  </div>
+                </div>
+
+                <div class="deck-card" style="padding:10px 11px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;">
+                    <span class="kv-label">LEVEL MATCH</span>
+                    <button class="btn sm">MATCH</button>
+                  </div>
+                  <div style="font-family:var(--font-display);font-size:25px;color:var(--ref);margin-top:4px;line-height:1;">REF +12.7 dB</div>
+                  <div style="font-size:10.5px;color:var(--dim);margin-top:4px;">louder than your mix, as released</div>
+                </div>
+
+                <div class="side-section" style="align-items:center;">
+                  <button class="btn" style="width:100%;">DE-MASTER</button>
+                  ${knobHtml({ label: 'AMOUNT', val: '60 %', pct: 0.60, size: 96, hero: true })}
+                </div>
+
+                <div class="side-section" style="gap:7px;">
+                  <div class="kv-label">HEARD LOUDNESS (SHORT-TERM)</div>
+                  <div class="meter-row">
+                    <span class="meter-lbl" style="width:24px;">mix</span>
+                    <div class="meter-track"><div class="meter-fill" style="width:48%"></div></div>
+                    <span class="meter-num">-18.8</span>
+                  </div>
+                  <div class="meter-row">
+                    <span class="meter-lbl" style="width:24px;">ref</span>
+                    <div class="meter-track"><div class="meter-fill" style="width:82%;background:var(--ref);"></div></div>
+                    <span class="meter-num">-6.1</span>
+                  </div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="main-area">
+              <div class="top-bar">
+                <div class="status-pill"><span class="status-dot ok"></span><span>reference at own level</span></div>
+                <div class="seg-group">
+                  <div class="seg-btn active">1</div>
+                  <div class="seg-btn">2</div>
+                  <div class="seg-btn">3</div>
+                  <div class="seg-btn">4</div>
+                </div>
+                <button class="btn">LOAD…</button>
+                <button class="btn">CLEAR</button>
+                <div class="spacer"></div>
+                <span class="kv-label">MATCH OVER</span>
+                <div class="select-box">10 s</div>
+              </div>
+
+              <div class="display-well">
+                <div class="display-hud-top">
+                  <div class="legend-row">
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--acc-hi)"></span>Mix</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--ref)"></span>Reference</div>
+                  </div>
+                </div>
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+
+              <div class="bottom-bar">
+                <button class="btn">BYPASS</button>
+                <button class="btn">MONO</button>
+                <div class="spacer"></div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">REF TRIM</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:50%"></div><span>0.0 dB</span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        `;
+      },
+
+      implozion() {
+        return `
+          <div class="plugin-chassis three-col">
+            <aside class="sidebar">
+              ${brandHeader('IMPLOZION', 'reverse reverb riser', 'implozion.png')}
+              <div class="sidebar-body" style="gap:10px;">
+                <div class="side-section">
+                  <div class="section-head">
+                    <div class="section-title" style="font-size:15px;">SPACE</div>
+                    <div class="select-box" style="min-width:86px;height:24px;">Hall</div>
+                  </div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'DECAY', val: '3.00 s', pct: 0.62, size: 42 })}
+                    ${knobHtml({ label: 'TONE', val: 'neutral', pct: 0.50, size: 42 })}
+                    ${knobHtml({ label: 'WIDTH', val: '80 %', pct: 0.80, size: 42 })}
+                    ${knobHtml({ label: 'LOW CUT', val: '150 Hz', pct: 0.34, size: 42 })}
+                  </div>
+                </div>
+                <div class="side-section">
+                  <div class="section-head">
+                    <div class="section-title" style="font-size:15px;">RISER</div>
+                    <div class="select-box" style="min-width:86px;height:24px;">1/2</div>
+                  </div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'TIME', val: '1.00 s', pct: 0.50, size: 42 })}
+                    ${knobHtml({ label: 'TENSION', val: '28 %', pct: 0.28, size: 42 })}
+                    ${knobHtml({ label: 'SWEEP', val: '40 %', pct: 0.40, size: 42 })}
+                    ${knobHtml({ label: 'GAP', val: '0 ms', pct: 0.0, size: 42 })}
+                  </div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="main-area">
+              <div class="top-bar">
+                <div class="preset-group">
+                  <div class="preset-nav">‹</div>
+                  <div class="preset-name">HALL SWELL</div>
+                  <div class="preset-nav">›</div>
+                </div>
+                <button class="btn">SAVE</button>
+                <div class="spacer"></div>
+                <button class="btn active">LIVE LISTEN</button>
+              </div>
+
+              <div class="display-well">
+                <div class="display-hud-top">
+                  <div class="legend-row">
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--acc)"></span>Reverse riser</div>
+                    <div class="legend-item"><span class="legend-swatch" style="background:var(--ref)"></span>Impact hit</div>
+                  </div>
+                  <div class="hud-hint">listening · 7 risers locked</div>
+                </div>
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+
+              <div style="display:grid;grid-template-columns:190px 1fr;gap:10px;">
+                <div class="deck-card">
+                  <div class="section-head" style="margin-bottom:8px;">
+                    <div class="section-title" style="font-size:14px;">FX</div>
+                    <div class="select-box" style="min-width:82px;height:24px;">Shimmer</div>
+                  </div>
+                  <div style="display:flex;justify-content:center;">
+                    ${knobHtml({ label: 'AMOUNT', val: '50 %', pct: 0.50, size: 44 })}
+                  </div>
+                </div>
+                <div class="deck-card">
+                  <div class="section-head" style="margin-bottom:8px;">
+                    <div class="section-title" style="font-size:14px;">TREMOLO</div>
+                    <div class="seg-group">
+                      <div class="seg-btn active">SMOOTH</div>
+                      <div class="seg-btn">GATE</div>
+                      <div class="seg-btn">RAMP</div>
+                    </div>
+                  </div>
+                  <div style="display:grid;grid-template-columns:1fr 90px 1fr;align-items:center;gap:6px;">
+                    ${knobHtml({ label: 'DEPTH', val: '35 %', pct: 0.35, size: 44 })}
+                    <div style="display:flex;flex-direction:column;align-items:center;gap:5px;">
+                      <span class="knob-label">RATE</span>
+                      <div class="select-box" style="min-width:74px;height:26px;">1/16</div>
+                    </div>
+                    ${knobHtml({ label: 'ACCEL', val: '20 %', pct: 0.20, size: 44 })}
+                  </div>
+                </div>
+              </div>
+
+              <div class="bottom-bar">
+                <button class="btn">BYPASS</button>
+                <button class="btn active">HITS</button>
+                <div class="spacer"></div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">RISER</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:55%"></div><span>0.0 dB</span></div>
+                </div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">OUT</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:50%"></div><span>0.0 dB</span></div>
+                </div>
+              </div>
+            </section>
+
+            <aside class="right-panel">
+              <div class="side-section" style="gap:8px;">
+                <div class="section-title" style="font-size:15px;">SAMPLE</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                  <button class="btn sm">LOAD…</button>
+                  <button class="btn sm">PLAY</button>
+                </div>
+                <div class="btn" style="height:40px;justify-content:center;border-style:dashed;color:var(--bone);">⋮⋮ drag riser into Live</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                  <button class="btn sm">SAVE .WAV</button>
+                  <button class="btn sm subtle-active">WITH HIT</button>
+                </div>
+              </div>
+              <div class="side-section">
+                <div class="section-head">
+                  <div class="section-title" style="font-size:14px;">LIVE LISTEN</div>
+                  <div class="seg-group">
+                    <div class="seg-btn active">AUD</div>
+                    <div class="seg-btn">MIDI</div>
+                  </div>
+                </div>
+                <div class="knob-grid-3" style="margin-top:4px;">
+                  ${knobHtml({ label: 'THRESH', val: '-24 dB', pct: 0.44, size: 40 })}
+                  ${knobHtml({ label: 'SPACE', val: '500 ms', pct: 0.50, size: 40 })}
+                  ${knobHtml({ label: 'SRC', val: '250 ms', pct: 0.35, size: 40 })}
+                </div>
+              </div>
+              <div class="side-section" style="margin-top:auto;">
+                <div class="kv-row"><span class="kv-label">MAX LEN</span><div class="select-box" style="width:82px;height:24px;">4 s</div></div>
+                <div style="font-size:10px;color:var(--dim);line-height:1.35;">Live lookahead 5.5 s (DAW compensated)</div>
+              </div>
+            </aside>
+          </div>
+        `;
+      },
+
+      chronoz() {
+        return `
+          <div class="plugin-chassis">
+            <aside class="sidebar">
+              ${brandHeader('CHRONOZ', 'auto vocal warper', 'seizmic.png')}
+              <div class="sidebar-body">
+                <div class="side-section" style="gap:8px;">
+                  <div class="section-head">
+                    <div class="section-title">TEMPO</div>
+                    <button class="btn sm active">SYNC</button>
+                  </div>
+                  <div class="kv-row">
+                    <span class="kv-label">TARGET</span>
+                    <div class="slider-pill-box" style="width:128px;height:26px;"><div class="slider-pill-fill" style="width:62%"></div><span>128.0 BPM</span></div>
+                  </div>
+                  <div class="seg-group" style="width:100%;">
+                    <div class="seg-btn" style="flex:1;">½×</div>
+                    <div class="seg-btn active" style="flex:1;">1×</div>
+                    <div class="seg-btn" style="flex:1;">2×</div>
+                  </div>
+                  <div class="status-pill" style="justify-content:center;font-size:10.5px;">121.0 → 128.0 BPM (DAW)</div>
+                </div>
+
+                <div class="side-section">
+                  <div class="section-head">
+                    <div class="section-title">WARP</div>
+                    <div class="select-box" style="min-width:102px;height:24px;">Vocal Pro</div>
+                  </div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'TIGHTEN', val: '100 %', pct: 1.0, size: 46 })}
+                    ${knobHtml({ label: 'TRANSIENT', val: '85 %', pct: 0.85, size: 46 })}
+                    ${knobHtml({ label: 'SWING', val: '0 %', pct: 0.0, size: 46 })}
+                    ${knobHtml({ label: 'PHASE', val: '0 ms', pct: 0.50, size: 46 })}
+                  </div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="main-area">
+              <div class="top-bar">
+                <div class="preset-group">
+                  <div class="preset-nav">‹</div>
+                  <div class="preset-name">AUTO VOCAL LOCK</div>
+                  <div class="preset-nav">›</div>
+                </div>
+                <button class="btn">SAVE</button>
+                <div class="spacer"></div>
+                <button class="btn active">LOOP</button>
+                <button class="btn active">CLICK</button>
+                <button class="btn">PLAY</button>
+              </div>
+
+              <div class="display-well">
+                <div class="display-hud-top">
+                  <div class="legend-row">
+                    <div class="legend-item" style="color:var(--bone);">chronoz-demo-vocal-118bpm · 121.0 → 128.0 BPM · 5 bars</div>
+                  </div>
+                  <div class="status-pill" style="height:24px;font-size:10.5px;"><span class="status-dot ok"></span><span>LOCKED · 0.0 ms</span></div>
+                </div>
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+
+              <div style="display:grid;grid-template-columns:1fr 1.1fr 1.1fr;gap:10px;">
+                <div class="deck-card">
+                  <div class="section-title" style="font-size:14px;margin-bottom:8px;">PHASE NUDGE</div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                    <button class="btn sm">-1/16</button>
+                    <button class="btn sm">+1/16</button>
+                    <button class="btn sm">-1 BEAT</button>
+                    <button class="btn sm">+1 BEAT</button>
+                  </div>
+                  <button class="btn sm" style="width:100%;margin-top:6px;">RESET MARKERS</button>
+                </div>
+
+                <div class="deck-card">
+                  <div class="section-head" style="margin-bottom:6px;">
+                    <div class="section-title" style="font-size:14px;">PITCH / FORMANT</div>
+                    <div style="display:flex;gap:4px;">
+                      <button class="btn sm subtle-active">LOCK</button>
+                      <button class="btn sm">ON</button>
+                    </div>
+                  </div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'PITCH', val: '0.0 st', pct: 0.5, size: 42, dimmed: true })}
+                    ${knobHtml({ label: 'FORMANT', val: '0.0 st', pct: 0.5, size: 42, dimmed: true })}
+                  </div>
+                </div>
+
+                <div class="deck-card" style="display:flex;flex-direction:column;gap:7px;">
+                  <div class="section-title" style="font-size:14px;">VOCAL EXPORT</div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                    <button class="btn sm">LOAD…</button>
+                    <button class="btn sm">SAVE .WAV</button>
+                  </div>
+                  <div class="btn" style="flex:1;border-style:dashed;color:var(--bone);">⋮⋮ drag warped vocal into Live</div>
+                </div>
+              </div>
+
+              <div class="bottom-bar">
+                <button class="btn">BYPASS</button>
+                <span style="font-size:11px;color:var(--dim);margin-left:6px;">30 warp pins · Viterbi P-center lock</span>
+                <div class="spacer"></div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">CLICK</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:52%"></div><span>-8.0 dB</span></div>
+                </div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">OUT</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:50%"></div><span>0.0 dB</span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        `;
+      },
+
+      pryzm() {
+        const cards = [
+          { id: 'A', ch: 'Am Dm G Am Dm G Am Dm', active: true },
+          { id: 'B', ch: 'Dm C Am Dm Gm Em C Am' },
+          { id: 'C', ch: 'Am Dm F Dm' },
+          { id: 'D', ch: 'C F Em C F Dm G F' },
+          { id: 'E', ch: 'Em Am Dm Gm C F Em Am' },
+          { id: 'F', ch: 'F Csus C F Csus Am Em C' },
+          { id: 'G', ch: 'C F' },
+          { id: 'H', ch: 'Gsus Am B♭ Dm' }
+        ].map((c, idx) => `
+          <div class="pryzm-card ${c.active ? 'active' : ''}">
+            <div class="pryzm-card-head">
+              <span class="pryzm-badge">${c.id}</span>
+              <span style="font-size:11px;color:var(--dim);">⋮⋮</span>
+            </div>
+            <div class="pryzm-mini-bars">
+              <div style="position:absolute;left:8%;top:22%;width:24%;height:2px;background:var(--bone);opacity:0.7;"></div>
+              <div style="position:absolute;left:36%;top:38%;width:28%;height:2px;background:var(--acc);opacity:0.85;"></div>
+              <div style="position:absolute;left:12%;top:58%;width:72%;height:2px;background:var(--acc);opacity:0.45;"></div>
+              <div style="position:absolute;left:22%;top:76%;width:60%;height:2px;background:${idx === 1 ? 'var(--alt)' : 'var(--acc)'};opacity:0.55;"></div>
+            </div>
+            <div class="pryzm-chords">${c.ch}</div>
+          </div>
+        `).join('');
+
+        return `
+          <div class="plugin-chassis">
+            <aside class="sidebar">
+              ${brandHeader('PRYZM', 'chord writer', 'pryzm.png')}
+              <div class="sidebar-body">
+                <div class="side-section">
+                  <div class="section-title">KEY</div>
+                  <div class="knob-grid-2">
+                    <div class="select-box" style="min-width:0;">Auto</div>
+                    <div class="select-box" style="min-width:0;">Auto</div>
+                  </div>
+                  <div style="display:flex;align-items:baseline;gap:6px;margin-top:2px;">
+                    <span style="font-family:var(--font-display);font-size:26px;color:var(--bone);">A</span>
+                    <span style="font-size:12px;color:var(--steel);">minor · 440 Hz</span>
+                  </div>
+                </div>
+
+                <div class="side-section">
+                  <div class="section-head">
+                    <div class="section-title">SHAPE</div>
+                    <div class="select-box" style="min-width:96px;height:24px;">Deep</div>
+                  </div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'DENSITY', val: '65 rich', pct: 0.65, size: 48 })}
+                    ${knobHtml({ label: 'COLOUR', val: '35 subtle', pct: 0.35, size: 48 })}
+                  </div>
+                  <button class="btn active" style="width:100%;">AUTO FIT</button>
+                </div>
+
+                <div class="side-section">
+                  <div class="section-title">SOURCE</div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                    <button class="btn sm">LOAD</button>
+                    <button class="btn sm">CAPTURE</button>
+                  </div>
+                  <div class="kv-row"><span class="kv-label">LENGTH</span><div class="select-box" style="width:100px;height:24px;">4 bars</div></div>
+                  <div style="font-size:10.5px;color:var(--dim);">pryzm vocal hook Am 124bpm</div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="main-area">
+              <div class="top-bar">
+                <div class="preset-group">
+                  <div class="preset-nav">‹</div>
+                  <div class="preset-name">AUTO: DEEP STABS</div>
+                  <div class="preset-nav">›</div>
+                </div>
+                <button class="btn">SAVE</button>
+                <button class="btn">UNDO</button>
+                <div class="spacer"></div>
+                <button class="btn subtle-active">NEW IDEAS</button>
+              </div>
+
+              <div class="pryzm-grid">${cards}</div>
+
+              <div class="display-well">
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+
+              <div class="bottom-bar">
+                <button class="btn">BYPASS</button>
+                <button class="btn">PLAY</button>
+                <button class="btn active">PREVIEW</button>
+                <div class="select-box" style="height:26px;min-width:86px;">Stabs</div>
+                <div class="select-box" style="height:26px;min-width:86px;">Pluck</div>
+                <button class="btn">SAVE .MID</button>
+                <div class="spacer"></div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">CHORDS</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:52%"></div><span>-8.0 dB</span></div>
+                </div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">OUT</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:50%"></div><span>0.0 dB</span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        `;
+      },
+
+      seizmic() {
+        return `
+          <div class="plugin-chassis">
+            <aside class="sidebar">
+              ${brandHeader('SEIZMIC', 'house bassline generator', 'seizmic.png')}
+              <div class="sidebar-body">
+                <div class="side-section" style="gap:8px;">
+                  <div class="section-title">STYLE</div>
+                  <div class="select-box" style="width:100%;">TECH HOUSE</div>
+                  <button class="btn active" style="height:40px;font-family:var(--font-display);font-size:22px;letter-spacing:0.06em;">ROLL</button>
+                  <div class="kv-row">
+                    <span class="kv-label">SEED</span>
+                    <div class="preset-group" style="max-width:146px;height:26px;">
+                      <div class="preset-name" style="font-size:11px;">482913</div>
+                      <div class="preset-nav">‹</div>
+                      <div class="preset-nav">›</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="side-section">
+                  <div class="section-title">GROOVE</div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'DENSITY', val: '50 %', pct: 0.50, size: 46 })}
+                    ${knobHtml({ label: 'LENGTH', val: '35 %', pct: 0.35, size: 46 })}
+                    ${knobHtml({ label: 'SLIDE', val: '25 %', pct: 0.25, size: 46 })}
+                    ${knobHtml({ label: 'SWING', val: '0 %', pct: 0.0, size: 46 })}
+                  </div>
+                </div>
+
+                <div class="side-section" style="gap:7px;">
+                  <div class="section-title">EXPORT</div>
+                  <button class="btn active" style="height:34px;">⋮⋮ Drag MIDI to your DAW</button>
+                  <div class="kv-row">
+                    <button class="btn sm">SAVE .MID</button>
+                    <div class="select-box" style="min-width:68px;height:24px;">C2</div>
+                  </div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="main-area">
+              <div class="top-bar">
+                <div class="preset-group">
+                  <div class="preset-nav">‹</div>
+                  <div class="preset-name">TECH GROOVE</div>
+                  <div class="preset-nav">›</div>
+                </div>
+                <button class="btn">SAVE</button>
+                <div class="spacer"></div>
+                <button class="btn">IMPORT MIDI</button>
+                <button class="btn">FAVORITE</button>
+                <button class="btn">LIBRARY</button>
+              </div>
+
+              <div class="deck-card" style="padding:8px 12px;display:flex;align-items:center;gap:12px;">
+                <div><div class="knob-label" style="margin-bottom:3px;">KEY</div><div class="select-box" style="min-width:62px;height:26px;">F</div></div>
+                <div><div class="knob-label" style="margin-bottom:3px;">SCALE</div><div class="select-box" style="min-width:110px;height:26px;">Minor</div></div>
+                <div><div class="knob-label" style="margin-bottom:3px;">OCTAVE</div><div class="select-box" style="min-width:74px;height:26px;">C2</div></div>
+                <div><div class="knob-label" style="margin-bottom:3px;">RANGE</div><div class="select-box" style="min-width:86px;height:26px;">2 OCT</div></div>
+                <div class="spacer"></div>
+                <div>
+                  <div class="knob-label" style="margin-bottom:3px;">LOOP LENGTH</div>
+                  <div class="seg-group">
+                    <div class="seg-btn">1 BAR</div>
+                    <div class="seg-btn active">2 BARS</div>
+                    <div class="seg-btn">4 BARS</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="display-well">
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+
+              <div class="bottom-bar">
+                <button class="btn">BYPASS</button>
+                <button class="btn subtle-active">STOP</button>
+                <button class="btn subtle-active">DRUMS</button>
+                <button class="btn">MUTE</button>
+                <div class="select-box" style="height:26px;min-width:106px;">TECH PLUCK</div>
+                <div class="spacer"></div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">BASS</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:80%"></div><span>80 %</span></div>
+                </div>
+                <div class="slider-pill">
+                  <span class="slider-pill-lbl">DRUMS</span>
+                  <div class="slider-pill-box"><div class="slider-pill-fill" style="width:60%"></div><span>60 %</span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        `;
+      },
+
+      seizmicfx() {
+        return `
+          <div class="plugin-chassis">
+            <aside class="sidebar">
+              ${brandHeader('SEIZMIC FX', 'live DAW-synced MIDI FX', 'seizmic.png')}
+              <div class="sidebar-body">
+                <div class="side-section" style="gap:8px;">
+                  <div class="section-title">STYLE</div>
+                  <div class="select-box" style="width:100%;">TECH HOUSE</div>
+                  <button class="btn active" style="height:40px;font-family:var(--font-display);font-size:22px;letter-spacing:0.06em;">ROLL</button>
+                  <div class="kv-row">
+                    <span class="kv-label">SEED</span>
+                    <div class="preset-group" style="max-width:146px;height:26px;">
+                      <div class="preset-name" style="font-size:11px;">482913</div>
+                      <div class="preset-nav">‹</div>
+                      <div class="preset-nav">›</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="side-section">
+                  <div class="section-title">GROOVE</div>
+                  <div class="knob-grid-2">
+                    ${knobHtml({ label: 'DENSITY', val: '50 %', pct: 0.50, size: 46 })}
+                    ${knobHtml({ label: 'LENGTH', val: '35 %', pct: 0.35, size: 46 })}
+                    ${knobHtml({ label: 'SLIDE', val: '25 %', pct: 0.25, size: 46 })}
+                    ${knobHtml({ label: 'SWING', val: '0 %', pct: 0.0, size: 46 })}
+                  </div>
+                </div>
+
+                <div class="side-section" style="gap:7px;">
+                  <div class="section-title">LIVE MIDI OUT</div>
+                  <div class="status-pill" style="justify-content:center;font-size:10.5px;"><span class="status-dot ok"></span><span>Streaming to track synth</span></div>
+                  <div class="kv-row">
+                    <button class="btn sm">SAVE .MID</button>
+                    <div class="select-box" style="min-width:68px;height:24px;">C2</div>
+                  </div>
+                </div>
+              </div>
+              ${makerFooter()}
+            </aside>
+
+            <section class="main-area">
+              <div class="top-bar">
+                <div class="status-pill"><span class="status-dot ok"></span><span>DAW SYNC · 126.0 BPM · AU MIDI FX</span></div>
+                <div class="preset-group">
+                  <div class="preset-nav">‹</div>
+                  <div class="preset-name">LIVE TECH GROOVE</div>
+                  <div class="preset-nav">›</div>
+                </div>
+                <button class="btn">SAVE</button>
+                <div class="spacer"></div>
+                <button class="btn">IMPORT MIDI</button>
+                <button class="btn">LIBRARY</button>
+              </div>
+
+              <div class="deck-card" style="padding:8px 12px;display:flex;align-items:center;gap:12px;">
+                <div><div class="knob-label" style="margin-bottom:3px;">KEY</div><div class="select-box" style="min-width:62px;height:26px;">F</div></div>
+                <div><div class="knob-label" style="margin-bottom:3px;">SCALE</div><div class="select-box" style="min-width:110px;height:26px;">Minor</div></div>
+                <div><div class="knob-label" style="margin-bottom:3px;">OCTAVE</div><div class="select-box" style="min-width:74px;height:26px;">C2</div></div>
+                <div><div class="knob-label" style="margin-bottom:3px;">RANGE</div><div class="select-box" style="min-width:86px;height:26px;">2 OCT</div></div>
+                <div class="spacer"></div>
+                <div>
+                  <div class="knob-label" style="margin-bottom:3px;">LOOP LENGTH</div>
+                  <div class="seg-group">
+                    <div class="seg-btn">1 BAR</div>
+                    <div class="seg-btn active">2 BARS</div>
+                    <div class="seg-btn">4 BARS</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="display-well">
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+
+              <div class="bottom-bar">
+                <button class="btn">BYPASS</button>
+                <button class="btn active">LIVE STREAM</button>
+                <button class="btn subtle-active">MIDI THRU</button>
+                <div class="spacer"></div>
+                <span style="font-size:11px;color:var(--dim);">Cycle-loop safe · sample-accurate DAW transport lock</span>
+              </div>
+            </section>
+          </div>
+        `;
+      }
+    };
+
+    const mount = document.getElementById('plugin-mount');
+    let canvas, ctx, rafId = null;
+    let lastTs = 0;
+
+    function setFinish(f) {
+      currentFinish = f;
+      document.documentElement.setAttribute('data-finish', f);
+      document.querySelectorAll('.finish-dot').forEach(el => {
+        el.classList.toggle('active', el.dataset.f === f);
+      });
+    }
+
+    function mountPlugin(p) {
+      currentPlugin = TEMPLATES[p] ? p : 'umbra';
+      mount.innerHTML = TEMPLATES[currentPlugin]();
+      document.querySelectorAll('.plugin-tab').forEach(el => {
+        el.classList.toggle('active', el.dataset.p === currentPlugin);
+      });
+
+      const cycleBtn = document.getElementById('sidebar-finish-cycle');
+      if (cycleBtn) {
+        cycleBtn.addEventListener('click', () => {
+          const order = ['chrome', 'frost', 'lime'];
+          setFinish(order[(order.indexOf(currentFinish) + 1) % order.length]);
+        });
+      }
+
+      document.querySelectorAll('[data-hub-f]').forEach(el => {
+        el.addEventListener('click', () => {
+          setFinish(el.dataset.hubF);
+          mountPlugin('hub');
+        });
+      });
+
+      canvas = document.getElementById('main-canvas');
+      if (!canvas) {
+        if (rafId) cancelAnimationFrame(rafId);
+        return;
+      }
+      ctx = canvas.getContext('2d');
+
+      const renderNow = () => {
+        resizeCanvas();
+        if (fixedT !== null) {
+          drawFrame(fixedT, 0.016, true);
+        }
+      };
+
+      renderNow();
+      requestAnimationFrame(renderNow);
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(renderNow);
+      }
+
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(renderNow);
+        ro.observe(canvas.parentElement);
+      }
+
+      if (fixedT === null) {
+        if (rafId) cancelAnimationFrame(rafId);
+        lastTs = performance.now();
+        rafId = requestAnimationFrame(loop);
+      }
+    }
+
+    function resizeCanvas() {
+      if (!canvas) return false;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return false;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nw = Math.round(rect.width * dpr);
+      const nh = Math.round(rect.height * dpr);
+      if (canvas.width !== nw || canvas.height !== nh) {
+        canvas.width = nw;
+        canvas.height = nh;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return true;
+    }
+
+    function drawFrame(t, dt, snap = false) {
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return;
+      const pal = window.CuaVisuals.PALETTES[currentFinish] || window.CuaVisuals.PALETTES.chrome;
+      const fnMap = {
+        umbra: window.CuaVisuals.renderUmbra,
+        tranzit: window.CuaVisuals.renderTranzit,
+        quazar: window.CuaVisuals.renderQuazar,
+        starburzt: window.CuaVisuals.renderStarburzt,
+        fuzion: window.CuaVisuals.renderFuzion,
+        eclipze: window.CuaVisuals.renderEclipze,
+        implozion: window.CuaVisuals.renderImplozion,
+        chronoz: window.CuaVisuals.renderChronoz,
+        pryzm: window.CuaVisuals.renderPryzm,
+        seizmic: window.CuaVisuals.renderSeizmic,
+        seizmicfx: window.CuaVisuals.renderSeizmic
+      };
+      fnMap[currentPlugin](ctx, rect.width, rect.height, t, dt, pal, { snap });
+    }
+
+    function loop(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+      lastTs = now;
+      drawFrame(now / 1000, dt, false);
+      rafId = requestAnimationFrame(loop);
+    }
+
+    document.querySelectorAll('.plugin-tab').forEach(btn => {
+      btn.addEventListener('click', () => mountPlugin(btn.dataset.p));
+    });
+    document.querySelectorAll('.finish-dot').forEach(dot => {
+      dot.addEventListener('click', () => setFinish(dot.dataset.f));
+    });
+
+    window.addEventListener('resize', () => {
+      if (resizeCanvas() && fixedT !== null) drawFrame(fixedT, 0.016, true);
+    });
+
+    setFinish(currentFinish);
+    mountPlugin(currentPlugin);
+  })();
+  </script>
+</body>
+</html>

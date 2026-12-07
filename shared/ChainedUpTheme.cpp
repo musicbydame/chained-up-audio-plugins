@@ -374,37 +374,50 @@ void paintMakerMark(Graphics& g, Rectangle<float> gap) {
 }
 
 void paintCard(Graphics& g, Rectangle<float> r, bool tick) {
-    g.setGradientFill(ColourGradient(bg.interpolatedWith(raised, 0.55f), 0, r.getY(), bg.interpolatedWith(voidCol, 0.35f), 0, r.getBottom(), false));
-    g.fillRect(r);
-    g.setColour(line);
-    g.drawRect(r, 1.0f);
-    g.setColour(lineHi.withAlpha(0.7f));
-    g.fillRect(r.withHeight(1.0f));
+    constexpr float rad = 9.0f;
+    // Liquid Glass translucent card body with directional specular top sheen
+    ColourGradient glass(Colours::white.withAlpha(0.085f), r.getX(), r.getY(),
+                         voidCol.withAlpha(0.72f), r.getX(), r.getBottom(), false);
+    glass.addColour(0.32, bg.interpolatedWith(raised, 0.35f).withAlpha(0.82f));
+    g.setGradientFill(glass);
+    g.fillRoundedRectangle(r, rad);
+
+    // Subtle specular top rim highlight + crisp glass edge
+    g.setColour(Colours::white.withAlpha(0.14f));
+    g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
+    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.24f), r.getX() + 12.0f, r.getY() + 1.0f,
+                                     Colours::transparentWhite, r.getRight() - 12.0f, r.getY() + 1.0f, false));
+    g.fillRect(Rectangle<float>(r.getX() + rad, r.getY() + 0.5f, jmax(0.0f, r.getWidth() - rad * 2.0f), 1.0f));
     if (tick) {
         g.setColour(purple);
-        g.fillRect(Rectangle<float>(r.getX(), r.getY() - 1.0f, 28.0f, 2.0f));
+        g.fillRoundedRectangle(Rectangle<float>(r.getX() + 12.0f, r.getY(), 26.0f, 2.0f), 1.0f);
     }
 }
 
 void paintWell(Graphics& g, Rectangle<float> r) {
+    constexpr float rad = 7.0f;
     g.setColour(well);
-    g.fillRect(r);
-    g.setGradientFill(ColourGradient(Colours::black.withAlpha(0.55f), 0, r.getY(), Colours::transparentBlack, 0, r.getY() + 16.0f, false));
-    g.fillRect(r.withHeight(jmin(16.0f, r.getHeight())));
-    g.setColour(lineHi);
-    g.drawRect(r, 1.0f);
+    g.fillRoundedRectangle(r, rad);
+    g.setGradientFill(ColourGradient(Colours::black.withAlpha(0.52f), 0, r.getY(), Colours::transparentBlack, 0, r.getY() + 18.0f, false));
+    g.fillRoundedRectangle(r.withHeight(jmin(18.0f, r.getHeight())), rad);
+    g.setColour(Colours::white.withAlpha(0.13f));
+    g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
 }
 
 void paintChip(Graphics& g, Rectangle<float> r, Colour dot, const String& text) {
-    paintWell(g, r);
-    const auto d = Rectangle<float>(0, 0, 7, 7).withCentre({ r.getX() + 15, r.getCentreY() });
-    g.setColour(dot.withAlpha(0.35f));
+    constexpr float rad = 6.0f;
+    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.07f), 0, r.getY(), well.withAlpha(0.88f), 0, r.getBottom(), false));
+    g.fillRoundedRectangle(r, rad);
+    g.setColour(Colours::white.withAlpha(0.12f));
+    g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
+    const auto d = Rectangle<float>(0, 0, 6.5f, 6.5f).withCentre({ r.getX() + 14.0f, r.getCentreY() });
+    g.setColour(dot.withAlpha(0.32f));
     g.fillEllipse(d.expanded(3.0f));
     g.setColour(dot);
     g.fillEllipse(d);
     g.setColour(ink);
     g.setFont(mono(11.5f));
-    g.drawText(text, r.withTrimmedLeft(28).withTrimmedRight(6), Justification::centredLeft);
+    g.drawText(text, r.withTrimmedLeft(26).withTrimmedRight(6), Justification::centredLeft);
 }
 
 void paintHeading(Graphics& g, const String& text, Rectangle<float> r, Justification j, float size) {
@@ -826,10 +839,17 @@ void ChainedUpLookAndFeel::drawRotarySlider(Graphics& g, int x, int y, int w, in
     g.setColour(Cua::knobRim);
     g.drawEllipse(Rectangle<float>(0, 0, 45.6f * k, 45.6f * k).withCentre(c), 1.0f);
     const auto cap = Rectangle<float>(0, 0, 37.2f * k, 37.2f * k).withCentre(c);
-    g.setColour(Cua::knobCap);
+    g.setGradientFill(ColourGradient(Cua::raised.interpolatedWith(Colours::white, 0.14f), cap.getX(), cap.getY(),
+                                     Cua::well, cap.getX(), cap.getBottom(), false));
     g.fillEllipse(cap);
-    g.setColour(Cua::lineHi);
-    g.drawEllipse(cap, 1.2f * jmax(0.8f, k));
+    // Sapphire Liquid Glass curved top specular highlight crescent
+    const auto glassArc = Rectangle<float>(cap.getWidth() * 0.62f, cap.getHeight() * 0.34f)
+                              .withCentre({ c.x, cap.getY() + cap.getHeight() * 0.27f });
+    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.22f), glassArc.getCentreX(), glassArc.getY(),
+                                     Colours::transparentWhite, glassArc.getCentreX(), glassArc.getBottom(), false));
+    g.fillEllipse(glassArc);
+    g.setColour(Colours::white.withAlpha(0.22f));
+    g.drawEllipse(cap, 1.15f * jmax(0.8f, k));
 
     // pointer
     g.setColour(Cua::ink);
@@ -844,13 +864,15 @@ void ChainedUpLookAndFeel::drawLabel(Graphics& g, Label& l) {
     if (auto* s = dynamic_cast<Slider*>(l.getParentComponent()); s != nullptr) {
         const float a = s->isEnabled() ? 1.0f : 0.42f;
         if (s->isRotary()) {
-            // the value well under a knob
+            // Liquid Glass value pill under a knob
             const auto r = l.getLocalBounds().toFloat().reduced(0.5f);
-            g.setColour(Cua::well);
-            g.fillRect(r);
+            g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.06f * a), 0, r.getY(),
+                                             Cua::well.withAlpha(0.92f * a), 0, r.getBottom(), false));
+            g.fillRoundedRectangle(r, 5.5f);
             const bool accent = s->isColourSpecified(Slider::rotarySliderFillColourId);
-            g.setColour(accent ? s->findColour(Slider::rotarySliderFillColourId).withAlpha(0.55f * a) : Cua::lineHi.withMultipliedAlpha(a));
-            g.drawRect(r, 1.0f);
+            g.setColour(accent ? s->findColour(Slider::rotarySliderFillColourId).withAlpha(0.55f * a)
+                               : Colours::white.withAlpha(0.12f * a));
+            g.drawRoundedRectangle(r, 5.5f, 1.0f);
         }
         if (!l.isBeingEdited()) {
             g.setColour(Cua::ink.withMultipliedAlpha(a));
@@ -873,14 +895,21 @@ void ChainedUpLookAndFeel::drawLinearSlider(Graphics& g, int x, int y, int w, in
                                           Slider::SliderStyle style, Slider& s) {
     if (style != Slider::LinearBar) { LookAndFeel_V4::drawLinearSlider(g, x, y, w, h, pos, 0, 0, style, s); return; }
     auto r = Rectangle<float>((float) x, (float) y, (float) w, (float) h).reduced(0.5f);
+    constexpr float rad = 5.5f;
     g.setColour(Cua::well);
-    g.fillRect(r);
+    g.fillRoundedRectangle(r, rad);
     const float frac = (float) s.valueToProportionOfLength(s.getValue());
-    const auto fill = r.withWidth(r.getWidth() * frac);
-    g.setGradientFill(ColourGradient(Cua::purpleLo.withAlpha(0.5f), fill.getX(), 0, Cua::purple.withAlpha(0.42f), fill.getRight(), 0, false));
-    g.fillRect(fill);
-    g.setColour(s.isMouseOverOrDragging() ? Cua::dim : Cua::lineHi);
-    g.drawRect(r, 1.0f);
+    if (frac > 0.005f) {
+        Graphics::ScopedSaveState ss(g);
+        Path clip;
+        clip.addRoundedRectangle(r, rad);
+        g.reduceClipRegion(clip);
+        const auto fill = r.withWidth(r.getWidth() * frac);
+        g.setGradientFill(ColourGradient(Cua::purpleLo.withAlpha(0.52f), fill.getX(), 0, Cua::purple.withAlpha(0.46f), fill.getRight(), 0, false));
+        g.fillRect(fill);
+    }
+    g.setColour(s.isMouseOverOrDragging() ? Colours::white.withAlpha(0.24f) : Colours::white.withAlpha(0.12f));
+    g.drawRoundedRectangle(r, rad, 1.0f);
 }
 
 // ------------------------------------------------------------------------------------ buttons
@@ -889,16 +918,17 @@ void ChainedUpLookAndFeel::drawButtonBackground(Graphics& g, Button& b, const Co
     auto r = b.getLocalBounds().toFloat().reduced(0.5f);
     const bool on = b.getToggleState();
     const auto accent = b.findColour(TextButton::buttonOnColourId);
+    constexpr float rad = 6.0f;
     if (!b.isEnabled()) g.beginTransparencyLayer(0.4f);
     if (b.getProperties().contains("tab")) {
         const bool bandOn = b.getProperties()["bandOn"];
         g.setColour(on ? accent : Cua::well);
-        g.fillRect(r);
-        g.setColour(on ? accent : hi ? Cua::dim : Cua::lineHi);
-        g.drawRect(r, 1.0f);
+        g.fillRoundedRectangle(r, 5.0f);
+        g.setColour(on ? accent.brighter(0.25f) : hi ? Colours::white.withAlpha(0.22f) : Colours::white.withAlpha(0.11f));
+        g.drawRoundedRectangle(r, 5.0f, 1.0f);
         if (!on && b.getProperties().contains("bandOn")) {
             const auto c = bandOn ? accent : Cua::faint.withAlpha(0.5f);
-            if (b.getProperties().contains("eqType")) // the band's filter shape in place of the dot
+            if (b.getProperties().contains("eqType"))
                 cua::eq::drawShape(g, (int) b.getProperties()["eqType"], Rectangle<float>(0, 0, 14, 7).withCentre({ r.getCentreX(), r.getBottom() - 7.0f }), c, 1.3f);
             else {
                 g.setColour(c);
@@ -906,17 +936,17 @@ void ChainedUpLookAndFeel::drawButtonBackground(Graphics& g, Button& b, const Co
             }
         }
     } else if (on) {
-        g.setColour(down ? accent.darker(0.15f) : hi ? accent.brighter(0.08f) : accent);
-        g.fillRect(r);
-        g.setColour(Colours::white.withAlpha(0.35f));
-        g.fillRect(r.withHeight(1.0f));
+        const auto topC = down ? accent.darker(0.10f) : accent.interpolatedWith(Colours::white, hi ? 0.30f : 0.22f);
+        g.setGradientFill(ColourGradient(topC, 0, r.getY(), down ? accent.darker(0.20f) : accent, 0, r.getBottom(), false));
+        g.fillRoundedRectangle(r, rad);
+        g.setColour(Colours::white.withAlpha(0.38f));
+        g.drawRoundedRectangle(r, rad, 1.0f);
     } else {
-        g.setGradientFill(ColourGradient(down ? Cua::bg : Cua::raised, 0, r.getY(), down ? Cua::raised : Cua::bg, 0, r.getBottom(), false));
-        g.fillRect(r);
-        g.setColour(Colours::white.withAlpha(0.05f));
-        g.fillRect(r.withHeight(1.0f).translated(0, 1.0f));
-        g.setColour(hi ? Cua::dim : Cua::lineHi);
-        g.drawRect(r, 1.0f);
+        g.setGradientFill(ColourGradient(Colours::white.withAlpha(down ? 0.03f : hi ? 0.11f : 0.075f), 0, r.getY(),
+                                         Cua::well.withAlpha(0.75f), 0, r.getBottom(), false));
+        g.fillRoundedRectangle(r, rad);
+        g.setColour(hi ? Colours::white.withAlpha(0.24f) : Colours::white.withAlpha(0.12f));
+        g.drawRoundedRectangle(r, rad, 1.0f);
     }
     if (!b.isEnabled()) g.endTransparencyLayer();
 }
@@ -935,11 +965,12 @@ void ChainedUpLookAndFeel::drawButtonText(Graphics& g, TextButton& b, bool hi, b
 
 void ChainedUpLookAndFeel::drawComboBox(Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box) {
     auto r = Rectangle<float>(0, 0, (float) w, (float) h).reduced(0.5f);
+    constexpr float rad = 6.0f;
     if (!box.isEnabled()) g.beginTransparencyLayer(0.42f);
-    g.setColour(Cua::well);
-    g.fillRect(r);
-    g.setColour(box.isMouseOver(true) ? Cua::dim : Cua::lineHi);
-    g.drawRect(r, 1.0f);
+    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.05f), 0, r.getY(), Cua::well, 0, r.getBottom(), false));
+    g.fillRoundedRectangle(r, rad);
+    g.setColour(box.isMouseOver(true) ? Colours::white.withAlpha(0.24f) : Colours::white.withAlpha(0.12f));
+    g.drawRoundedRectangle(r, rad, 1.0f);
     const float ax = (float) w - 15.0f, ay = (float) h * 0.5f;
     Path arrow;
     arrow.addTriangle(ax - 4.5f, ay - 2.5f, ax + 4.5f, ay - 2.5f, ax, ay + 3.0f);

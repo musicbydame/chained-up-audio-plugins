@@ -1,9 +1,11 @@
 import { KeyRound, Layers, Sliders } from "lucide-react";
-import type { NavScreen } from "../lib/types";
+import type { Finish, NavScreen } from "../lib/types";
 
 interface Props {
   active: NavScreen;
+  activeFinish?: Finish;
   onSelect: (screen: NavScreen) => void;
+  onFinishChange?: (finish: Finish) => void;
 }
 
 const NAV_ITEMS: {
@@ -17,7 +19,13 @@ const NAV_ITEMS: {
   { id: "suite", label: "Settings", kbd: "⌘3", icon: Sliders },
 ];
 
-export function Sidebar({ active, onSelect }: Props) {
+const FINISHES: { id: Finish; label: string; color: string }[] = [
+  { id: "chrome", label: "Chrome · Mercury UV", color: "#a288e3" },
+  { id: "frost", label: "Frost · Cryo Ice", color: "#a4daff" },
+  { id: "lime", label: "Lime · Anodized", color: "#b6ff00" },
+];
+
+export function Sidebar({ active, activeFinish = "chrome", onSelect, onFinishChange }: Props) {
   return (
     <aside className="sidebar">
       <div className="sidebar-top" data-tauri-drag-region>
@@ -55,6 +63,23 @@ export function Sidebar({ active, onSelect }: Props) {
           );
         })}
       </nav>
+
+      {onFinishChange && (
+        <div className="sidebar-finish" aria-label="Global Hardware Finish">
+          <div className="sidebar-finish-title">Hardware Finish</div>
+          {FINISHES.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={`sidebar-finish-opt ${activeFinish === f.id ? "active" : ""}`}
+              onClick={() => onFinishChange(f.id)}
+            >
+              <span className="sidebar-finish-swatch" style={{ background: f.color }} />
+              <span>{f.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </aside>
   );
 }

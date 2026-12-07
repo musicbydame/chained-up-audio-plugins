@@ -65,6 +65,10 @@ export function App() {
   }, [loadState]);
 
   useEffect(() => {
+    document.documentElement.setAttribute("data-finish", suite?.activeFinish ?? "chrome");
+  }, [suite?.activeFinish]);
+
+  useEffect(() => {
     if (!isTauriRuntime()) return;
     let unlisten: (() => void) | undefined;
     listen<string>("deep-link-activate", (event) => {
@@ -213,7 +217,12 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar active={screen} onSelect={setScreen} />
+      <Sidebar
+        active={screen}
+        activeFinish={suite?.activeFinish ?? "chrome"}
+        onSelect={setScreen}
+        onFinishChange={handleFinishChange}
+      />
 
       <div className="main-col">
         <header className="topbar" data-tauri-drag-region>
