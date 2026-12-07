@@ -7,7 +7,7 @@
 
 > **Status: in development, pre-release testing.** Builds are shared privately with friends as an unsigned, not-yet-notarized macOS pre-release (`tools/package-prerelease.sh`). Expect changes; there is no public release yet.
 
-Eleven plug-ins by Chained Up Audio (twelve products including SEIZMIC FX), made for bass-heavy electronic music: seven for mixing, two for writing, one vocal warper, and one sample library organizer.
+Twelve plug-ins by Chained Up Audio, made for bass-heavy electronic music: seven for mixing, three for writing (PRYZM, SEIZMIC and SEIZMIC FX), one vocal warper, and one sample library organizer.
 VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three hardware finishes (Chrome, Frost and Lime: pick one with the swatches at the top of any plug-in's sidebar and every plug-in follows), a preset browser, and the same resizing: drag to any size and the whole window scales, keeping its proportions.
 
 | Plug-in | What it does |
@@ -146,19 +146,19 @@ cmake -S . -B build/release -G Ninja
 cmake --build build/release
 ```
 
-This builds all eleven plug-ins (twelve products including **SEIZMIC** and **SEIZMIC FX** for Ableton VST3 and Logic AU MIDI FX) and copies them to `~/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/Components`. To skip the copy, add `-DCHAINEDUP_INSTALL_PLUGINS=OFF`. In Ableton Live, rescan your plug-ins afterwards.
+This builds all twelve plug-ins (including **SEIZMIC** and **SEIZMIC FX** for Ableton VST3 and Logic AU MIDI FX) and copies them to `~/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/Components`. To skip the copy, add `-DCHAINEDUP_INSTALL_PLUGINS=OFF`. In Ableton Live, rescan your plug-ins afterwards.
 
 **Checks**
 - Each plug-in has core tests: `build/release/<name>_tests` (or `ctest --test-dir build/release`).
 - Each has a snapshot tool that renders its UI to a PNG: `build/release/<Name>Snapshot_artefacts/Release/<Name>Snapshot out.png`.
 - `--fps 4` on a snapshot tool measures the frame rate the editor draws at on your fastest display.
-- All eleven pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 (VST3 and AU) and `auval`.
+- All twelve pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 (VST3 and AU) and `auval`.
 - `build/release/pryzm-cli` prints the progressions PRYZM writes for a WAV; `build/release/seizmic-cli` prints ASCII piano rolls, groove audits, and WAV previews for SEIZMIC.
 
 ## Layout
 
 ```
-plugins/      all eleven plug-ins (umbra, tranzit, eclipze, quazar, fuzion, implozion, pryzm, starburzt, seizmic, chronoz, vaultz)
+plugins/      all plug-in sources (umbra, tranzit, eclipze, quazar, fuzion, implozion, pryzm, starburzt, seizmic, chronoz, vaultz; seizmic also builds SEIZMIC FX)
               each: core/ (DSP / music theory, no JUCE)  plugin/  tests/  tools/
 shared/       theme, presets, state restore, licensing, shared DSP (dsp/), test harness (testing/)
 hub/          Chained Up Audio Hub desktop app (Tauri + React)

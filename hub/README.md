@@ -90,7 +90,7 @@ Requests from the Hub go to `musicbydame.us@gmail.com` with the subject "Chained
 
 ## Opt-In C++ Plugin Licensing (`CHAINEDUP_ENABLE_LICENSING`)
 
-C++ plugin license verification lives in `../shared/ChainedUpLicense.h` (wired into all 9 plugins) and is **`OFF` by default** so normal local DSP iteration is unaffected.
+C++ plugin license verification lives in `../shared/ChainedUpLicense.h` (wired into all 12 plugins) and is **`OFF` by default** so normal local DSP iteration is unaffected.
 
 To build with offline `.cualic` enforcement enabled:
 ```sh
