@@ -22,6 +22,7 @@ VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three h
 | [**STARBURZT**](#starburzt) | Adaptive transient processor: cut or boost the attacks, per band |
 | [**SEIZMIC / SEIZMIC FX**](#seizmic) | House bassline generator + live DAW-synced MIDI FX with interactive grid editing |
 | [**CHRONOZ**](#chronoz) | Auto-vocal warper that locks any acapella dead-on the metronome |
+| [**VAULTZ**](#vaultz) | Sample library organizer for Splice & iCloud Drive |
 
 <p>
   <img src="assets/icons/hub.png" width="64" alt="Hub">
@@ -34,6 +35,8 @@ VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three h
   <img src="assets/icons/pryzm.png" width="64" alt="PRYZM">
   <img src="assets/icons/starburzt.png" width="64" alt="STARBURZT">
   <img src="assets/icons/seizmic.png" width="64" alt="SEIZMIC">
+  <img src="assets/icons/chronoz.png" width="64" alt="CHRONOZ">
+  <img src="assets/icons/vaultz.png" width="64" alt="VAULTZ">
 </p>
 
 ### Chained Up Audio Hub
@@ -126,6 +129,11 @@ Auto-vocal warper that locks any acapella dead-on the metronome at any BPM. Drop
 - **Optional Pitch / Formant Shift:** bypassed by default (pure time-warp only, key untouched), with an `ON` toggle, `±12 st` pitch & formant knobs, and cepstral `LOCK` formant preservation when you want to transpose.
 
 ![CHRONOZ](docs/images/chronoz.png)
+
+### VAULTZ
+Sample library organizer and browser for **Splice**, **iCloud Drive** (including evicted `.icloud` placeholders), and local sample folders. Indexes every sample non-destructively into a 4-level hierarchy (**Author → Pack / Pack Type → Loops / One-Shots → Sample Type** such as `Kicks`, `Snares`, `Claps`, `Hats`, `Percussion`, `Tops`, `Full Drums`, `808 & Sub`, `Bass`, `Synths & Leads`, `Vocals`, `FX & Risers`), with DAW-synced auditioning, direct drag-to-DAW, inline sample/pack re-tagging, and optional non-destructive organized folder export via hardlinks or copies.
+
+![VAULTZ](docs/images/vaultz.png)
 
 ---
 

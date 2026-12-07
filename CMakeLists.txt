@@ -40,6 +40,7 @@ set(CHAINEDUP_VERSION_STARBURZT "2.0.0")
 set(CHAINEDUP_VERSION_SEIZMIC      "2.0.0")
 set(CHAINEDUP_VERSION_SEIZMIC_FX   "2.0.0")
 set(CHAINEDUP_VERSION_CHRONOZ      "2.0.0")
+set(CHAINEDUP_VERSION_VAULTZ       "2.0.0")
 
 set(CHAINEDUP_SHARED_DIR      "${CMAKE_CURRENT_SOURCE_DIR}/shared")
 set(CHAINEDUP_SHARED_DSP_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/shared/dsp")
@@ -288,6 +289,34 @@ if(CHAINEDUP_BUILD_TESTS)
   target_include_directories(chronoz_tests PRIVATE ${CHAINEDUP_SHARED_TEST_DIR})
   target_link_libraries(chronoz_tests PRIVATE chronoz_core)
   add_test(NAME chronoz_tests COMMAND chronoz_tests)
+endif()
+
+# ---------------------------------------------------------------- VAULTZ core + tests (no JUCE)
+add_library(vaultz_core STATIC
+  plugins/vaultz/core/AudioHeaderProbe.cpp
+  plugins/vaultz/core/SampleClassifier.cpp
+  plugins/vaultz/core/LibraryIndex.cpp
+  plugins/vaultz/core/LibraryScanner.cpp
+  plugins/vaultz/core/LibraryExporter.cpp
+  plugins/vaultz/core/AuditionEngine.cpp
+  shared/dsp/Fft.cpp)
+target_include_directories(vaultz_core PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/plugins/vaultz/core
+  ${CHAINEDUP_SHARED_DSP_DIR})
+set_target_properties(vaultz_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+find_package(Threads REQUIRED)
+target_link_libraries(vaultz_core PUBLIC Threads::Threads)
+if(MSVC)
+  target_compile_definitions(vaultz_core PUBLIC _USE_MATH_DEFINES)
+endif()
+if(APPLE)
+  target_link_libraries(vaultz_core PUBLIC "-framework Accelerate")
+endif()
+if(CHAINEDUP_BUILD_TESTS)
+  add_executable(vaultz_tests shared/testing/main.cpp plugins/vaultz/tests/test_vaultz.cpp)
+  target_include_directories(vaultz_tests PRIVATE ${CHAINEDUP_SHARED_TEST_DIR})
+  target_link_libraries(vaultz_tests PRIVATE vaultz_core)
+  add_test(NAME vaultz_tests COMMAND vaultz_tests)
 endif()
 
 # ---------------------------------------------------------------- JUCE plug-ins
@@ -885,6 +914,66 @@ if(CHAINEDUP_BUILD_PLUGINS)
     JUCE_USE_CURL=0)
   target_link_libraries(ChronozSnapshot PRIVATE
     chronoz_core
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+
+  # ---------------------------------------------------------------- VAULTZ plug-in (VST3 + AU)
+  juce_add_plugin(Vaultz
+    VERSION ${CHAINEDUP_VERSION_VAULTZ}
+    PRODUCT_NAME "VAULTZ"
+    COMPANY_NAME "Chained Up Audio"
+    BUNDLE_ID "com.chainedupaudio.vaultz"
+    PLUGIN_MANUFACTURER_CODE Chup
+    PLUGIN_CODE Vltz
+    FORMATS ${CHAINEDUP_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    VST3_CATEGORIES Fx Tools
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/vaultz.png"
+    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
+  set(VAULTZ_UI_SOURCES
+    plugins/vaultz/plugin/VaultzProcessor.cpp
+    plugins/vaultz/plugin/VaultzEditor.cpp
+    shared/ChainedUpTheme.cpp)
+  set(VAULTZ_COMMON_DEFS
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_USE_MP3AUDIOFORMAT=1
+    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0)
+  target_sources(Vaultz PRIVATE ${VAULTZ_UI_SOURCES})
+  target_include_directories(Vaultz PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/plugins/vaultz/plugin
+    ${CHAINEDUP_SHARED_DIR})
+  target_compile_definitions(Vaultz PUBLIC
+    ${VAULTZ_COMMON_DEFS}
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    CHAINEDUP_ENABLE_LICENSING=$<BOOL:${CHAINEDUP_ENABLE_LICENSING}>)
+  target_link_libraries(Vaultz
+    PRIVATE
+      vaultz_core
+      juce::juce_audio_utils
+    PUBLIC
+      juce::juce_recommended_config_flags
+      juce::juce_recommended_lto_flags
+      juce::juce_recommended_warning_flags)
+
+  juce_add_console_app(VaultzSnapshot PRODUCT_NAME "vaultz-snapshot")
+  target_sources(VaultzSnapshot PRIVATE plugins/vaultz/tools/vaultz-snapshot.cpp ${VAULTZ_UI_SOURCES})
+  target_include_directories(VaultzSnapshot PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/plugins/vaultz/plugin
+    ${CHAINEDUP_SHARED_DIR})
+  target_compile_definitions(VaultzSnapshot PRIVATE
+    ${VAULTZ_COMMON_DEFS}
+    JucePlugin_Name="VAULTZ"
+    VAULTZ_SNAPSHOT_BUILD=1
+    JUCE_MODAL_LOOPS_PERMITTED=1)
+  target_link_libraries(VaultzSnapshot PRIVATE
+    vaultz_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 endif()
