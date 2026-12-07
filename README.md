@@ -25,7 +25,7 @@ VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three h
 | [**VAULTZ**](#vaultz) | Sample library organizer for Splice & iCloud Drive |
 
 <p>
-  <img src="assets/icons/hub.png" width="64" alt="Hub">
+  <img src="docs/images/hub-icon.png" width="64" alt="Hub">
   <img src="assets/icons/umbra.png" width="64" alt="UMBRA">
   <img src="assets/icons/tranzit.png" width="64" alt="TRANZIT">
   <img src="assets/icons/eclipze.png" width="64" alt="ECLIPZE">
