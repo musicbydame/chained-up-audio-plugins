@@ -1,4 +1,5 @@
 #include "ChainedUpPresets.h"
+#include "ChainedUpTheme.h"
 
 #include <map>
 
@@ -150,18 +151,31 @@ PresetBar::PresetBar(PresetManager& p, UndoManager* u) : presets(p), undo(u) {
     saveButton.onClick = [this] { save(); };
     undoButton.onClick = [this] { if (undo) undo->undo(); };
     redoButton.onClick = [this] { if (undo) undo->redo(); };
+    // V5 preset slot: arrow steps inside a recessed window, borderless icon buttons beside it
+    prev.getProperties().set("step", true);
+    prev.getProperties().set("icon", (int) Cua::studio::Icon::Prev);
+    next.getProperties().set("step", true);
+    next.getProperties().set("icon", (int) Cua::studio::Icon::Next);
+    name.getProperties().set("silent", true);
+    saveButton.getProperties().set("ghost", true);
+    saveButton.getProperties().set("icon", (int) Cua::studio::Icon::Save);
+    undoButton.getProperties().set("ghost", true);
+    undoButton.getProperties().set("icon", (int) Cua::studio::Icon::Undo);
+    redoButton.getProperties().set("ghost", true);
+    redoButton.getProperties().set("icon", (int) Cua::studio::Icon::Redo);
     timerCallback();
     startTimerHz(8);
 }
 
+void PresetBar::paint(Graphics& g) { Cua::studio::paintInset(g, Rectangle<float>(0, 0, (float) kSlotW, (float) getHeight())); }
+
 void PresetBar::resized() {
-    const int h = getHeight();
-    prev.setBounds(0, 0, 30, h);
-    name.setBounds(36, 0, 190, h);
-    next.setBounds(232, 0, 30, h);
-    saveButton.setBounds(270, 0, 54, h);
-    undoButton.setBounds(334, 0, 52, h);
-    redoButton.setBounds(392, 0, 52, h);
+    const int h = getHeight(), sy = (h - 24) / 2;
+    prev.setBounds(5, sy, 24, 24);
+    next.setBounds(kSlotW - 29, sy, 24, 24);
+    name.setBounds(29, 0, kSlotW - 58, h);
+    int x = kSlotW + 4;
+    for (auto* b : { &saveButton, &undoButton, &redoButton }) { b->setBounds(x, (h - 28) / 2, 28, 28); x += 32; }
 }
 
 void PresetBar::timerCallback() {

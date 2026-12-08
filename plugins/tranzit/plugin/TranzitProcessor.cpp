@@ -21,7 +21,7 @@ std::unique_ptr<juce::AudioParameterFloat> floatParam(const char* id, const juce
         juce::ParameterID { id, 1 }, name, range, def,
         Attr().withLabel(unit).withStringFromValueFunction([unit, decimals](float v, int) {
             if (std::abs(v) < 0.5f * std::pow(10.0f, (float) -decimals)) v = 0.0f;
-            return juce::String(v, decimals) + (unit.isNotEmpty() ? " " + unit : juce::String());
+            return juce::String(v, decimals) + (unit == "%" ? unit : unit.isNotEmpty() ? " " + unit : juce::String()); // "100%", "0.0 dB" as in the V5 mock-up
         }));
 }
 
@@ -226,10 +226,14 @@ void TranzitAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypa
 }
 
 void TranzitAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
     if (licence.locked()) return processBlockBypassed(buffer, midi); // not activated: behave as bypassed
     run(buffer, false);
 }
-void TranzitAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { run(buffer, true); }
+void TranzitAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) {
+    const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
+    run(buffer, true);
+}
 
 void TranzitAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, destData);

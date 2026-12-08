@@ -2,6 +2,7 @@
 // runs layout audit if CUA_AUDIT=1, and writes a 2x PNG snapshot (or --null for audio regression).
 //   Usage: vaultz-snapshot out.png [--empty] [--null]
 
+#include "ChainedUpFrameProbe.h"
 #include "ChainedUpLayoutAudit.h"
 #include "ChainedUpNullRender.h"
 #include "../plugin/VaultzEditor.h"
@@ -19,8 +20,10 @@ int main(int argc, char** argv) {
 
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "vaultz-snapshot.png"));
     bool empty = false;
+    double fps = 0.0;
     for (int i = 2; i < argc; ++i) {
         if (juce::String(argv[i]) == "--empty") empty = true;
+        else if (juce::String(argv[i]) == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
     }
 
     VaultzAudioProcessor proc;
@@ -32,6 +35,7 @@ int main(int argc, char** argv) {
     }
 
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorIfNeeded());
+    ed->setSize(VaultzPanel::kWidth, VaultzPanel::kHeight);
     juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
     if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "VAULTZ");
 
@@ -43,6 +47,11 @@ int main(int argc, char** argv) {
                 ed->getWidth(), ed->getHeight(),
                 Cua::finishName(Cua::finish()).toRawUTF8(),
                 out.getFullPathName().toRawUTF8());
+    if (fps > 0.0) {
+        std::vector<juce::AudioBuffer<float>> recorded(4);
+        for (auto& b : recorded) { b.setSize(2, 512); b.clear(); }
+        cua::runLive(proc, *ed, recorded, fps, 48000.0);
+    }
     proc.editorBeingDeleted(ed.get());
     return 0;
 }

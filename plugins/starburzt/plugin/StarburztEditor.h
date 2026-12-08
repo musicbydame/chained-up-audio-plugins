@@ -2,6 +2,7 @@
 #include "ChainedUpLicense.h"
 
 #include "ChainedUpPresets.h"
+#include "ChainedUpWidgets.h"
 #include "LookAndFeel.h"
 #include "StarburztDisplay.h"
 #include "StarburztProcessor.h"
@@ -9,58 +10,16 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace sbui {
-
-using APVTS = juce::AudioProcessorValueTreeState;
-
-// Caption on top, dial, value pill underneath.
-struct Knob : juce::Component {
-    explicit Knob(const juce::String& name);
-    void attach(APVTS& state, const juce::String& id);
-    void setAccent(juce::Colour c);
-    void resized() override;
-    juce::Slider slider;
-    juce::Label label;
-    std::unique_ptr<APVTS::SliderAttachment> attachment;
-};
-
-struct Toggle : juce::TextButton {
-    explicit Toggle(const juce::String& text);
-    void attach(APVTS& state, const juce::String& id);
-    std::unique_ptr<APVTS::ButtonAttachment> attachment;
-};
-
-struct Choice : juce::Component {
-    Choice(const juce::String& name, const juce::StringArray& items);
-    void attach(APVTS& state, const juce::String& id);
-    void resized() override;
-    juce::ComboBox box;
-    juce::Label label;
-    std::unique_ptr<APVTS::ComboBoxAttachment> attachment;
-};
-
-// A value field you drag sideways ("mix 100 %").
-struct Field : juce::Component {
-    explicit Field(const juce::String& name);
-    void attach(APVTS& state, const juce::String& id);
-    void resized() override;
-    juce::Slider slider;
-    juce::Label label;
-    std::unique_ptr<APVTS::SliderAttachment> attachment;
-};
-
-// Side-by-side tabs bound to a choice parameter (cut | boost).
-struct Segmented : juce::Component {
-    Segmented(APVTS& state, const char* id, const juce::StringArray& labels);
-    void resized() override;
-    juce::OwnedArray<juce::TextButton> tabs;
-    juce::ParameterAttachment attachment;
-};
-
+using Knob = cua::ui::Knob;
+using Toggle = cua::ui::Toggle;
+using Choice = cua::ui::Choice;
+using Field = cua::ui::Field;
+using Segmented = cua::ui::Segmented;
 } // namespace sbui
 
 class StarburztPanel : public juce::Component, private juce::Timer {
 public:
-    static constexpr int kWidth = 1200, kHeight = 800;
+    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
 
     explicit StarburztPanel(StarburztProcessor&);
     ~StarburztPanel() override;
@@ -76,22 +35,24 @@ private:
     StarburztProcessor& proc;
     UmbraLookAndFeel lnf;
     cua::FinishPicker finishPicker;
+    cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
     StarburztDisplay display;
     cua::PresetBar presetBar;
 
-    // sidebar
+    // transients module
     sbui::Segmented mode;
-    sbui::Knob depth { "depth" }, sensitivity { "sensitivity" }, sharpness { "sharpness" }, decay { "decay" }, tilt { "decay lf/hf" };
+    sbui::Knob depth { "depth", true }, sensitivity { "sens" }, sharpness { "sharp" }, decay { "decay" }, tilt { "lf / hf" };
 
-    // top bar
-    juce::Label latency;
+    // header
+    juce::String latencyText;
     sbui::Choice window { "window", { "short window", "medium window", "long window" } };
     sbui::Toggle hires { "hi-res" };
 
-    // bottom bar
+    // footer
     sbui::Toggle bypass { "bypass" }, delta { "delta" };
     sbui::Field mix { "mix" }, trim { "trim" };
+    cua::OutputLeds leds;
 
     // band + stereo card
     juce::TextButton bandButtons[StarburztProcessor::kBands];
@@ -103,7 +64,7 @@ private:
     sbui::Knob link { "link" }, balA { "mid" }, balB { "side" };
 
     int selectedBand = 2;
-    juce::Rectangle<int> displayCard, bandCard, latencyPill, peakChip, divider, stereoCaption;
+    juce::Rectangle<int> aperture, latencyArea, peakMeter;
 
     float peakShown = 0.0f, peakDrawn = 1e9f;
     bool lastBoost = false;

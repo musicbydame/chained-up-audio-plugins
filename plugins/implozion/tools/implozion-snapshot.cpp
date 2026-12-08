@@ -11,6 +11,7 @@
 #include "../plugin/ImplozionProcessor.h"
 #include "ChainedUpFrameProbe.h"
 #include "ChainedUpNullRender.h"
+#include "ChainedUpWindow.h"
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -136,7 +137,7 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorIfNeeded());
     auto* iz = dynamic_cast<ImplozionEditor*>(ed.get());
-    if (width > 0) ed->setSize(width, height > 0 ? height : width * 640 / 1000);
+    if (width > 0) ed->setSize(width, height > 0 ? height : cua::heightFor(width, ImplozionPanel::kWidth, ImplozionPanel::kHeight));
     iz->refresh();
     if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "IMPLOZION");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);

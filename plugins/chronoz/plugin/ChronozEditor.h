@@ -1,79 +1,33 @@
 #pragma once
 
 #include "ChainedUpLicense.h"
+#include "ChainedUpMeter.h"
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
+#include "ChainedUpWidgets.h"
 #include "ChronozProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-using CzAPVTS = juce::AudioProcessorValueTreeState;
-
-struct CzKnob : juce::Component {
-    CzKnob(const juce::String& caption, CzAPVTS& state, const char* id, const juce::String& tip);
-    void resized() override;
-    juce::Slider slider;
-    juce::Label label;
-    CzAPVTS::SliderAttachment attachment;
-};
-
-struct CzField : juce::Component {
-    CzField(const juce::String& caption, CzAPVTS& state, const char* id, const juce::String& tip, int captionWidth);
-    void resized() override;
-    int captionW;
-    juce::Slider slider;
-    juce::Label label;
-    CzAPVTS::SliderAttachment attachment;
-};
-
-struct CzToggle : juce::TextButton {
-    CzToggle(const juce::String& text, CzAPVTS& state, const char* id, const juce::String& tip);
-    CzAPVTS::ButtonAttachment attachment;
-};
-
-class CzTabs : public juce::Component {
-public:
-    CzTabs(CzAPVTS& state, const char* id, const juce::StringArray& labels, const juce::String& tip);
-    void resized() override;
-private:
-    juce::OwnedArray<juce::TextButton> tabs;
-    juce::ParameterAttachment attachment;
-};
-
-struct CzCombo : juce::Component {
-    CzCombo(CzAPVTS& state, const char* id, const juce::String& tip);
-    void resized() override { box.setBounds(getLocalBounds()); }
-    juce::ComboBox box;
-    CzAPVTS::ComboBoxAttachment attachment;
-};
-
-class CzCard : public juce::Component {
-public:
-    explicit CzCard(const juce::String& title);
-    void setHeader(juce::Component* c, int width) { header = c; headerW = width; addAndMakeVisible(c); }
-    void paint(juce::Graphics&) override;
-    void resized() override;
-private:
-    juce::String title;
-    juce::Component* header = nullptr;
-    int headerW = 0;
-};
-
-// Drag handle: drag straight onto an Ableton Live audio track to drop the warped bar-aligned WAV.
+// Drag pad: drag straight onto a DAW audio track to drop the warped bar-aligned WAV.
 class CzDragHandle : public juce::Component, public juce::SettableTooltipClient {
 public:
     explicit CzDragHandle(ChronozAudioProcessor& p) : proc(p) {
         setMouseCursor(juce::MouseCursor::DraggingHandCursor);
     }
     void paint(juce::Graphics&) override;
+    void mouseEnter(const juce::MouseEvent&) override { hovered = true; repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { hovered = false; repaint(); }
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override { dragging = false; repaint(); }
 private:
     ChronozAudioProcessor& proc;
+    bool hovered = false;
     bool dragging = false;
 };
 
-// Interactive beat-locked waveform display with bar/beat grid, draggable warp markers, playhead, and page overview.
+// Interactive beat-locked waveform display with HUD pills, bar/beat grid, draggable warp markers,
+// onset P-center indicators, playhead, and page overview.
 class WarpView : public juce::Component, public juce::TooltipClient {
 public:
     explicit WarpView(ChronozAudioProcessor&);
@@ -86,12 +40,13 @@ public:
     void mouseExit(const juce::MouseEvent&) override { hoveredMarker = -1; repaint(); }
     juce::String getTooltip() override;
 
-    void setDragHover(bool h) { dropHover = h; repaint(); }
+    void setDragHover(bool h) { if (dropHover != h) { dropHover = h; repaint(); } }
+    void setStatusNote(const juce::String& note) { if (statusNote != note) { statusNote = note; repaint(); } }
     void tick();
     std::function<void()> onEmptyClick;
 
 private:
-    juce::Rectangle<float> headerArea() const;
+    juce::Rectangle<float> hudArea() const;
     juce::Rectangle<float> rulerArea() const;
     juce::Rectangle<float> waveArea() const;
     juce::Rectangle<float> overviewArea() const;
@@ -109,8 +64,10 @@ private:
     int draggingMarker = -1;
     double dragBeatPreview = 0.0;
     bool dropHover = false;
+    bool lastBusy = false;
     int lastSerial = -1;
     double lastPlayBeat = -2.0;
+    juce::String statusNote;
     cua::VBlank60 vblank { this, [this] { tick(); } };
 };
 
@@ -121,7 +78,7 @@ class ChronozPanel : public juce::Component,
                      private juce::Timer,
                      private Cua::FinishListener {
 public:
-    static constexpr int kWidth = 1040, kHeight = 640, kSide = 250;
+    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
     explicit ChronozPanel(ChronozAudioProcessor&);
     ~ChronozPanel() override;
 
@@ -134,66 +91,62 @@ public:
     void filesDropped(const juce::StringArray& files, int, int) override;
 
 private:
-    void changeListenerCallback(juce::ChangeBroadcaster*) override { repaint(); }
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { syncControls(); view.repaint(); }
     void timerCallback() override;
     void finishChanged() override { Cua::refreshTree(*this); }
+    void syncControls();
     void openFileChooser();
     void saveWavDialog();
 
     ChronozAudioProcessor& proc;
     ChainedUpLookAndFeel laf;
     cua::FinishPicker finishPicker;
+    cua::ChromeCache chrome;
     cua::PresetBar presets;
 
-    // Top bar transport
+    // Header transport
+    cua::ui::Toggle loopBtn { "LOOP" };
+    cua::ui::Toggle clickBtn { "CLICK" };
     juce::TextButton playBtn { "PLAY" };
-    CzToggle clickBtn;
-    CzToggle loopBtn;
 
-    // Sidebar: TEMPO card
-    CzCard tempoCard { "TEMPO" };
-    CzToggle dawSyncBtn;
-    CzField targetBpmField;
-    CzCombo bpmModeCombo;
-    CzField sourceBpmField;
-    CzTabs bpmMultTabs;
-    juce::Label tempoReadout;
-
-    // Sidebar: WARP card
-    CzCard warpCard { "WARP" };
-    CzCombo engineCombo;
-    juce::Label gridLabel;
-    CzCombo gridSnapCombo;
-    CzKnob tightenKnob;
-    CzKnob transientsKnob;
-    CzKnob swingKnob;
-    CzKnob phaseKnob;
-
-    // Main display
+    // Visual stage
+    juce::Rectangle<int> aperture;
     WarpView view;
 
-    // Bottom cards
-    CzCard nudgeCard { "PHASE" };
+    // Deck Module 1: TEMPO
+    cua::ui::Toggle dawSyncBtn { "DAW SYNC" };
+    cua::ui::Field targetBpmField { "" };
+    cua::ui::Segmented bpmMultTabs;
+    cua::ui::Choice gridSnapCombo;
+
+    // Deck Module 2: WARP ENGINE
+    cua::ui::Choice engineCombo;
+    cua::ui::Knob tightenKnob { "TIGHTEN" };
+    cua::ui::Knob transientsKnob { "TRANS" };
+    cua::ui::Knob swingKnob { "SWING" };
+    cua::ui::Knob phaseKnob { "PHASE" };
+
+    // Deck Module 3: PHASE NUDGE
+    juce::TextButton resetMarkersBtn { "RESET" };
     juce::TextButton nudgeBack16 { "-1/16" }, nudgeFwd16 { "+1/16" };
     juce::TextButton nudgeBackBeat { "-1 BEAT" }, nudgeFwdBeat { "+1 BEAT" };
-    juce::TextButton resetMarkersBtn { "RESET MARKERS" };
 
-    CzCard pitchCard { "PITCH / FORMANT" };
-    CzToggle pitchEnableBtn;
-    CzToggle formantLockBtn;
-    CzKnob pitchKnob;
-    CzKnob formantKnob;
+    // Deck Module 4: PITCH
+    cua::ui::Toggle formantLockBtn { "LOCK" };
+    cua::ui::Toggle pitchEnableBtn { "ON" };
+    cua::ui::Knob pitchKnob { "PITCH" };
+    cua::ui::Knob formantKnob { "FORM" };
 
-    CzCard exportCard { "VOCAL" };
-    juce::TextButton loadBtn { "LOAD..." };
-    juce::TextButton saveBtn { "SAVE .WAV" };
+    // Deck Module 5: EXPORT
+    juce::TextButton loadBtn { "LOAD" };
+    juce::TextButton saveBtn { "SAVE" };
     CzDragHandle dragHandle;
 
-    // Bottom bar
-    CzToggle bypassBtn;
-    juce::Label statusLabel;
-    CzField clickLevelField;
-    CzField outputField;
+    // Footer
+    cua::ui::Toggle bypassBtn { "BYPASS" };
+    cua::ui::Field clickLevelField { "CLICK" };
+    cua::ui::Field outputField { "OUT" };
+    cua::OutputLeds leds;
 
     juce::TooltipWindow tooltips { this, 500 };
     std::unique_ptr<juce::FileChooser> chooser;

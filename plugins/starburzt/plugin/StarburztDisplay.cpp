@@ -46,7 +46,7 @@ float StarburztDisplay::maxDepth() const { return (float) kChangeRange; }
 void StarburztDisplay::resized() { staticLayer = {}; }
 
 Rectangle<float> StarburztDisplay::plot() const {
-    return getLocalBounds().toFloat().withTrimmedLeft(38).withTrimmedRight(34).withTrimmedTop(30).withTrimmedBottom(22 + kLaneH + kLaneGap);
+    return getLocalBounds().toFloat().withTrimmedLeft(42).withTrimmedRight(36).withTrimmedTop(44).withTrimmedBottom(28 + kLaneH + kLaneGap);
 }
 
 Rectangle<float> StarburztDisplay::lane() const {
@@ -175,8 +175,8 @@ void StarburztDisplay::setListen(int band) {
 void StarburztDisplay::paintStatic(Graphics& g) const {
     const auto r = plot();
 
-    Cua::paintLegend(g, r.getX() - 30.0f, 0.0f,
-                     { { Cua::purple, "Input" }, { Cua::shade, "Cut" }, { Cua::alt, "Boost" }, { Palette::curve, "Sensitivity curve" } });
+    Cua::paintLegend(g, 12.0f, 8.0f,
+                     { { Cua::ink, "Output" }, { Cua::faint, "Input" }, { Cua::purple, "Shaping" }, { Palette::curve, "Sensitivity" } });
 
     for (double f : { 30.0, 40.0, 60.0, 70.0, 80.0, 90.0, 300.0, 400.0, 600.0, 700.0, 800.0, 900.0, 3000.0, 4000.0, 6000.0, 7000.0, 8000.0, 9000.0 }) {
         g.setColour(Palette::grid);
@@ -352,7 +352,7 @@ void StarburztDisplay::paint(Graphics& g) {
         g.fillPath(chg.done());
         g.setFont(UmbraLookAndFeel::caption());
         g.setColour(Palette::dim);
-        g.drawText("ACTIVITY", Rectangle<float>(ln.getX() + 8, ln.getY() + 4, 120, 12), Justification::centredLeft);
+        g.drawText("TRANSIENT ACTIVITY", Rectangle<float>(ln.getX() + 8, ln.getY() + 4, 220, 12), Justification::centredLeft);
         g.drawText("NOW", Rectangle<float>(ln.getRight() - 48, ln.getY() + 4, 40, 12), Justification::centredRight);
     }
 

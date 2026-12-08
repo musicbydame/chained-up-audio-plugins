@@ -3,6 +3,7 @@
 
 #include "ChainedUpSpectrum.h"
 #include "ChainedUpTheme.h"
+#include "ChainedUpWidgets.h"
 #include "TranzitProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -12,37 +13,29 @@
 
 using TzAPVTS = juce::AudioProcessorValueTreeState;
 
-// Caption, dial, value pill.
-struct TzKnob : juce::Component {
-    TzKnob(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip);
-    void resized() override;
-    juce::Slider slider;
-    juce::Label label;
-    TzAPVTS::SliderAttachment attachment;
+// The shared V5 widgets, constructed and attached in one go.
+struct TzKnob : cua::ui::Knob {
+    TzKnob(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip, bool hero = false)
+        : Knob(caption, hero) { attach(state, id); slider.setTooltip(tip); }
 };
 
-// A draggable value field ("mix 100 %").
-struct TzField : juce::Component {
-    TzField(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip, int captionWidth = 34);
-    void resized() override;
-    int captionW = 34;
-    juce::Slider slider;
-    juce::Label label;
-    TzAPVTS::SliderAttachment attachment;
+struct TzField : cua::ui::Field {
+    TzField(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip) : Field(caption) {
+        attach(state, id);
+        slider.setTooltip(tip);
+    }
 };
 
-// Caption on the left, drop-down on the right ("curve  [Pump ▾]").
-struct TzChoice : juce::Component {
-    TzChoice(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip);
-    void resized() override;
-    juce::ComboBox box;
-    juce::Label label;
-    std::unique_ptr<TzAPVTS::ComboBoxAttachment> attachment;
+struct TzChoice : cua::ui::Choice {
+    TzChoice(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip)
+        : Choice(caption, state.getParameter(id)->getAllValueStrings()) { attach(state, id); box.setTooltip(tip); }
 };
 
-struct TzToggle : juce::TextButton {
-    TzToggle(const juce::String& text, TzAPVTS& state, const char* id, const juce::String& tip);
-    TzAPVTS::ButtonAttachment attachment;
+struct TzToggle : cua::ui::Toggle {
+    TzToggle(const juce::String& text, TzAPVTS& state, const char* id, const juce::String& tip) : Toggle(text) {
+        attach(state, id);
+        setTooltip(tip);
+    }
 };
 
 // The spectrum view's analyser. It reads the processor's tap on the message thread: 8192-point
@@ -94,6 +87,7 @@ public:
     void paint(juce::Graphics&) override;
     void tick(); // pull new columns from the engine and repaint
     void setBeats(double beatsInWindow);
+    float tempo() const { return bpm; } // host tempo, as last reported by the engine
     // Curve: the curve editor (one curve length, the drawn curve over the kick and bass).
     // Timeline: setBeats wide, locked to the host's beat. Meter: Compactor-style level history
     // with the threshold, the cut and level meters.
@@ -158,13 +152,14 @@ private:
     tranzit::CurveShape shape;
     Grab grab = Grab::None, hover = Grab::None;
     int grabIndex = -1, hoverIndex = -1;
+    cua::ChromeCache bgCache;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };
 
 // The whole UI at its design size; the editor scales it uniformly.
 class TranzitPanel : public juce::Component, private juce::Timer {
 public:
-    static constexpr int kWidth = 1000, kHeight = 640;
+    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
     explicit TranzitPanel(TranzitAudioProcessor&);
     ~TranzitPanel() override;
     void paint(juce::Graphics&) override;
@@ -172,10 +167,13 @@ public:
     void refresh() { scope.tick(); repaint(); }
 
 private:
-    void timerCallback() override; // status pill and which controls apply in the current mode
+    void timerCallback() override; // status text and which controls apply in the current mode
+    juce::Rectangle<int> statusArea() const;
+    juce::String lengthText() const;
     TranzitAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
     cua::FinishPicker finishPicker;
+    cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
     TzKnob depth, threshold, range, precision, attack, hold, release;
     TzChoice trigger, curve, length;
@@ -184,11 +182,11 @@ private:
     TranzitScope scope;
     TzToggle bypass, delta, listen;
     TzField mix, output;
-    juce::ComboBox view;
-    juce::Label viewLabel;
-    juce::ComboBox lookahead;
-    juce::Label lookaheadLabel;
-    std::unique_ptr<TzAPVTS::ComboBoxAttachment> lookaheadAttachment;
+    TzChoice lookahead;
+    std::unique_ptr<cua::ui::Segmented> view;
+    cua::OutputLeds leds;
+    juce::Rectangle<int> aperture;
+    int lastStatusCode = -1;
 };
 
 class TranzitEditor : public juce::AudioProcessorEditor {

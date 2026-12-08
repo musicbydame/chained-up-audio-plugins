@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChainedUpLicense.h"
+#include "ChainedUpWidgets.h"
 #include "VaultzProcessor.h"
 #include "VaultzTheme.h"
 
@@ -8,65 +9,13 @@
 #include <functional>
 #include <vector>
 
-using VzAPVTS = juce::AudioProcessorValueTreeState;
-
-struct VzKnob : juce::Component {
-    VzKnob(const juce::String& caption, VzAPVTS& state, const char* id, const juce::String& tip);
-    void resized() override;
-    juce::Slider slider;
-    juce::Label label;
-    VzAPVTS::SliderAttachment attachment;
-};
-
-struct VzField : juce::Component {
-    VzField(const juce::String& caption, VzAPVTS& state, const char* id, const juce::String& tip, int captionWidth);
-    void resized() override;
-    int captionW;
-    juce::Slider slider;
-    juce::Label label;
-    VzAPVTS::SliderAttachment attachment;
-};
-
-struct VzToggle : juce::TextButton {
-    VzToggle(const juce::String& text, VzAPVTS& state, const char* id, const juce::String& tip);
-    VzAPVTS::ButtonAttachment attachment;
-};
-
-class VzSegmentedTabs : public juce::Component {
-public:
-    VzSegmentedTabs(VzAPVTS& state, const char* id, const juce::StringArray& labels, const juce::String& tip);
-    void paint(juce::Graphics&) override;
-    void resized() override;
-private:
-    juce::OwnedArray<juce::TextButton> tabs;
-    juce::ParameterAttachment attachment;
-};
-
-class SourcesListComponent : public juce::Component {
-public:
-    void setSources(std::vector<vaultz::SourceFolder> srcs, const std::vector<int>& counts);
-    void paint(juce::Graphics&) override;
-    void mouseMove(const juce::MouseEvent&) override;
-    void mouseExit(const juce::MouseEvent&) override;
-    void mouseUp(const juce::MouseEvent&) override;
-
-    std::function<void(std::size_t index)> onRemove;
-    std::function<void()> onAddRequested;
-
-private:
-    juce::Rectangle<float> rowRect(int i) const;
-    juce::Rectangle<float> removeRect(int i) const;
-
-    std::vector<vaultz::SourceFolder> sources_;
-    std::vector<int> counts_;
-    int hoverRow_ = -1;
-    int hoverRemove_ = -1;
-};
-
 class FacetListComponent : public juce::Component, private juce::ListBoxModel {
 public:
-    FacetListComponent(const juce::String& headerTitle, bool showDetailPill);
-    void setItems(std::vector<vaultz::FacetItem> items, const juce::String& selectedName, int selectedEnumId = -1);
+    FacetListComponent(const juce::String& headerTitle, bool useEnumSelection);
+    void setItems(std::vector<vaultz::FacetItem> items,
+                  const juce::String& selectedName,
+                  int selectedEnumId = -1,
+                  const juce::String& headerCountOverride = {});
     void paint(juce::Graphics&) override;
     void resized() override;
 
@@ -78,7 +27,8 @@ private:
     void listBoxItemClicked(int row, const juce::MouseEvent&) override;
 
     juce::String title_;
-    bool showDetail_ = false;
+    juce::String headerCount_;
+    bool useEnum_ = false;
     std::vector<vaultz::FacetItem> items_;
     juce::String selectedName_;
     int selectedEnum_ = -1;
@@ -140,7 +90,7 @@ public:
     void paint(juce::Graphics&) override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
-    void setDropHover(bool h) { dropHover_ = h; repaint(); }
+    void setDropHover(bool h) { if (dropHover_ != h) { dropHover_ = h; repaint(); } }
     void tick();
 
 private:
@@ -152,7 +102,7 @@ private:
     float lastPlayhead_ = -1.0f;
     bool lastPlaying_ = false;
     bool dropHover_ = false;
-    cua::VBlank60 vblank_ { this, [this] { tick(); } };
+    int idleTick_ = 0;
 };
 
 class SampleDragHandle : public juce::Component, public juce::SettableTooltipClient {
@@ -162,7 +112,7 @@ public:
     }
     void paint(juce::Graphics&) override;
     void mouseDrag(const juce::MouseEvent&) override;
-    void mouseUp(const juce::MouseEvent&) override { dragging_ = false; repaint(); }
+    void mouseUp(const juce::MouseEvent&) override { if (dragging_) { dragging_ = false; repaint(); } }
 
 private:
     VaultzAudioProcessor& proc_;
@@ -188,7 +138,6 @@ private:
     juce::Rectangle<int> dialogRect() const;
 
     vaultz::SampleRecord target_;
-    juce::Label titleLbl_, subtitleLbl_;
     juce::Label authorLbl_, packLbl_, packTypeLbl_, formLbl_, catLbl_, bpmLbl_, keyLbl_;
     juce::TextEditor authorEdit_, packEdit_, bpmEdit_, keyEdit_;
     juce::ComboBox packTypeBox_, formBox_, catBox_;
@@ -239,7 +188,7 @@ class VaultzPanel : public juce::Component,
                     private juce::Timer,
                     private Cua::FinishListener {
 public:
-    static constexpr int kWidth = 1160, kHeight = 740, kSide = 244;
+    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
     explicit VaultzPanel(VaultzAudioProcessor&);
     ~VaultzPanel() override;
 
@@ -258,8 +207,7 @@ private:
     void finishChanged() override;
 
     void refreshLibraryView();
-    void syncFilterControlsFromState();
-    void addFolderChooser();
+    void refreshTelemetry();
     void handleSpliceShortcut();
     void handleICloudShortcut();
     void openTagsFor(const vaultz::SampleRecord& rec);
@@ -269,56 +217,58 @@ private:
     VaultzAudioProcessor& proc_;
     vaultz::ui::VaultzLookAndFeel laf_;
     cua::FinishPicker finishPicker_;
+    cua::ChromeCache chrome_;
 
-    // Left sidebar: SOURCES
-    juce::TextButton addSourceBtn_ { "+ ADD" };
-    juce::TextButton spliceBtn_ { "SPLICE" };
-    juce::TextButton icloudBtn_ { "iCLOUD" };
-    SourcesListComponent sourcesList_;
-    juce::TextButton scanBtn_ { "SCAN LIBRARY" };
-
-    // Left sidebar: FILTERS
-    juce::TextButton resetFiltersBtn_ { "RESET" };
-    juce::Label packTypeLbl_, keyLbl_, bpmLbl_, sortLbl_;
-    juce::ComboBox packTypeBox_, keyBox_, bpmBox_, sortBox_;
-
-    // Left sidebar: AUDITION
-    VzToggle dawSyncBtn_;
-    VzSegmentedTabs loopTabs_;
-    VzKnob pitchKnob_;
-    VzKnob gainKnob_;
-
-    // Top bar
+    // Header
     juce::TextEditor searchEditor_;
-    juce::TextButton clearSearchBtn_ { "X" };
-    juce::TextButton favFilterBtn_ { "FAV" };
-    juce::TextButton editTagsBtn_ { "RE-TAG" };
-    juce::TextButton exportBtn_ { "EXPORT..." };
+    juce::TextButton favFilterBtn_ { "Fav" };
+    juce::TextButton editTagsBtn_ { "Re-Tag" };
+    juce::TextButton exportBtn_ { "Export" };
 
-    // 4-Level Hierarchy Columns
+    // Visual stage: 4-column browser + sample table
     FacetListComponent authorList_;
     FacetListComponent packList_;
     FacetListComponent formList_;
     FacetListComponent categoryList_;
-
-    // Samples Table
     SampleTableComponent sampleTable_;
 
-    // Waveform & Export Deck
+    // Control deck module 1: Sources & Filters
+    juce::TextButton scanBtn_ { "Scan Library" };
+    juce::TextButton spliceBtn_ { "Splice" };
+    juce::TextButton icloudBtn_ { "iCloud" };
+    cua::ui::Choice keyChoice_;
+    cua::ui::Choice bpmChoice_;
+    cua::ui::Choice sortChoice_;
+
+    // Control deck module 2: Audition Waveform
     WaveformWellComponent waveformView_;
-    juce::TextButton playBtn_ { "PLAY" };
-    VzToggle autoPlayBtn_;
-    juce::TextButton revealBtn_ { "FINDER" };
+
+    // Control deck module 3: Audition
+    cua::ui::Toggle dawSyncBtn_ { "Sync" };
+    cua::ui::Segmented loopTabs_;
+    cua::ui::Knob pitchKnob_ { "pitch" };
+    cua::ui::Knob gainKnob_ { "level" };
+    juce::TextButton playBtn_ { "Play" };
+    juce::TextButton revealBtn_ { "Finder" };
     SampleDragHandle dragHandle_;
 
-    // Bottom Strip
-    VzToggle bypassBtn_;
-    VzField targetBpmField_;
-    VzField outputField_;
+    // Footer
+    cua::ui::Toggle bypassBtn_ { "Bypass" };
+    cua::ui::Field targetBpmField_ { "bpm" };
+    cua::ui::Field outputField_ { "out" };
+    cua::OutputLeds leds_;
 
     // Modal overlays
     EditTagsOverlay editTagsOverlay_;
     ExportOverlay exportOverlay_;
+
+    // Layout rects
+    juce::Rectangle<int> browserAperture_, tableAperture_, waveWellRect_;
+    juce::Rectangle<int> waveTelemetryRect_, footerTelemetryRect_;
+
+    // Cached dynamic strings (for dirty-rect repaints)
+    juce::String waveTelemetryText_;
+    juce::String footerTelemetryText_;
 
     vaultz::FilterState filter_;
     int totalLibraryCount_ = 0;
@@ -326,7 +276,6 @@ private:
     int totalPacks_ = 0;
     std::vector<vaultz::SampleRecord> visibleRows_;
     bool syncingCombos_ = false;
-    int lastLibSerial_ = -1;
 
     juce::TooltipWindow tooltips_ { this, 450 };
     std::unique_ptr<juce::FileChooser> chooser_;

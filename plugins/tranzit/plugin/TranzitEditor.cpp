@@ -6,78 +6,6 @@ using namespace juce;
 using tranzit::Ducker;
 
 
-// ------------------------------------------------------------------------------------ widgets
-
-TzKnob::TzKnob(const String& caption, TzAPVTS& state, const char* id, const String& tip)
-    : slider(Slider::RotaryHorizontalVerticalDrag, Slider::TextBoxBelow), attachment(state, id, slider) {
-    slider.setRotaryParameters(MathConstants<float>::pi * 1.2f, MathConstants<float>::pi * 2.8f, true);
-    slider.setTooltip(tip);
-    slider.setDoubleClickReturnValue(true, state.getParameter(id)->convertFrom0to1(state.getParameter(id)->getDefaultValue()));
-    slider.setColour(Slider::textBoxTextColourId, Cua::ink);
-    slider.setColour(Slider::textBoxBackgroundColourId, Cua::well);
-    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-    label.setText(caption, dontSendNotification);
-    label.setJustificationType(Justification::centred);
-    label.setFont(ChainedUpLookAndFeel::caption());
-    label.setColour(Label::textColourId, Cua::dim);
-    addAndMakeVisible(label);
-    addAndMakeVisible(slider);
-}
-
-void TzKnob::resized() {
-    auto r = getLocalBounds();
-    label.setBounds(r.removeFromTop(18));
-    slider.setBounds(r);
-}
-
-TzField::TzField(const String& caption, TzAPVTS& state, const char* id, const String& tip, int captionWidth)
-    : captionW(captionWidth), slider(Slider::LinearBar, Slider::TextBoxLeft), attachment(state, id, slider) {
-    slider.setTooltip(tip);
-    slider.setDoubleClickReturnValue(true, state.getParameter(id)->convertFrom0to1(state.getParameter(id)->getDefaultValue()));
-    slider.setColour(Slider::textBoxTextColourId, Cua::ink);
-    slider.setColour(Slider::textBoxBackgroundColourId, Colours::transparentBlack);
-    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-    label.setText(caption, dontSendNotification);
-    label.setFont(ChainedUpLookAndFeel::caption());
-    label.setColour(Label::textColourId, Cua::dim);
-    label.setJustificationType(Justification::centredRight);
-    addAndMakeVisible(label);
-    addAndMakeVisible(slider);
-}
-
-void TzField::resized() {
-    auto r = getLocalBounds();
-    if (captionW > 0) {
-        label.setBounds(r.removeFromLeft(captionW));
-        r.removeFromLeft(8);
-    }
-    slider.setBounds(r);
-}
-
-TzChoice::TzChoice(const String& caption, TzAPVTS& state, const char* id, const String& tip) {
-    box.addItemList(state.getParameter(id)->getAllValueStrings(), 1);
-    box.setTooltip(tip);
-    attachment = std::make_unique<TzAPVTS::ComboBoxAttachment>(state, id, box);
-    label.setText(caption, dontSendNotification);
-    label.setFont(ChainedUpLookAndFeel::caption());
-    label.setColour(Label::textColourId, Cua::dim);
-    label.setJustificationType(Justification::centredLeft);
-    addAndMakeVisible(label);
-    addAndMakeVisible(box);
-}
-
-void TzChoice::resized() {
-    auto r = getLocalBounds();
-    label.setBounds(r.removeFromLeft(70));
-    box.setBounds(r);
-}
-
-TzToggle::TzToggle(const String& text, TzAPVTS& state, const char* id, const String& tip)
-    : TextButton(text), attachment(state, id, *this) {
-    setClickingTogglesState(true);
-    setTooltip(tip);
-}
-
 // ------------------------------------------------------------------------------------ waveform view
 
 namespace {
@@ -85,10 +13,10 @@ const Identifier kViewProp { "scopeView2" }; // 0 curve editor, 1 one bar, 2 two
 constexpr double kCutMaxDb = 24.0;
 } // namespace
 
-TranzitScope::TranzitScope(TranzitAudioProcessor& p) : spectrum(p), proc(p) { setOpaque(false); }
+TranzitScope::TranzitScope(TranzitAudioProcessor& p) : spectrum(p), proc(p) { setOpaque(true); }
 
 Rectangle<float> TranzitScope::plot() const {
-    return getLocalBounds().toFloat().withTrimmedLeft(16).withTrimmedRight(44).withTrimmedTop(34).withTrimmedBottom(28);
+    return getLocalBounds().toFloat().withTrimmedLeft(26).withTrimmedRight(44).withTrimmedTop(44).withTrimmedBottom(30);
 }
 
 void TranzitScope::setBeats(double b) {
@@ -208,6 +136,9 @@ const Colour& kBassIn = Cua::altPale;
 } // namespace
 
 void TranzitScope::paint(Graphics& g) {
+    bgCache.paint(g, getLocalBounds(), [this](Graphics& bg) {
+        Cua::paintDisplayWell(bg, getLocalBounds().toFloat().expanded(1.0f));
+    });
     if (view == View::Curve) paintCurve(g);
     else if (view == View::Meter) paintMeter(g);
     else if (view == View::Spectrum) paintSpectrum(g);
@@ -295,28 +226,21 @@ void TranzitScope::paintTimeline(Graphics& g) {
     for (int db : { 0, -12, -24 })
         g.drawText(String(db), Rectangle<float>(p.getRight() + 6, cutLane.getY() + cutLane.getHeight() * (float) (-db / kCutMaxDb) - 7, 36, 14),
                    Justification::centredLeft);
-    Cua::paintLegend(g, p.getX(), 4.0f, { { Cua::refTone, "Kick" }, { Cua::ink.withAlpha(0.5f), "Bass in" },
+    Cua::paintLegend(g, 12.0f, 8.0f, { { Cua::refTone, "Kick" }, { Cua::ink.withAlpha(0.5f), "Bass in" },
                                          { Cua::purple, "Bass out" }, { Cua::shade, "Cut" } });
 
     // ---- sidechain hint (Audio mode only: Sync needs no sidechain)
     const bool audioMode = proc.apvts.getRawParameterValue(TzIds::trigger)->load() < 0.5f;
     if (audioMode && (!proc.sidechainConnected() || !proc.engine().sidechainActive())) {
         const bool connected = proc.sidechainConnected();
-        auto box = Rectangle<float>(0, 0, 460, connected ? 46.0f : 64.0f).withCentre(lane.getCentre());
+        auto box = Rectangle<float>(0, 0, 200, 34).withCentre(lane.getCentre());
         g.setColour(Cua::raised.withAlpha(0.96f));
         g.fillRoundedRectangle(box, Cua::kR);
         g.setColour(Cua::line);
         g.drawRoundedRectangle(box, Cua::kR, 1.0f);
         g.setColour(Cua::ink);
-        g.setFont(ChainedUpLookAndFeel::font(14.0f, true));
-        g.drawText(connected ? "Waiting for the kick" : "No kick on the sidechain", box.reduced(14, 8).removeFromTop(20),
-                   Justification::centred);
-        if (!connected) {
-            g.setFont(ChainedUpLookAndFeel::font(12.0f));
-            g.setColour(Cua::dim);
-            g.drawText("Choose your kick in the sidechain input, or switch trigger to Sync.", box.reduced(14, 8).withTrimmedTop(24),
-                       Justification::centred);
-        }
+        g.setFont(Cua::label(11.0f, 0.12f));
+        g.drawText(connected ? "WAITING FOR KICK" : "NO SIDECHAIN", box, Justification::centred);
     }
 }
 
@@ -423,13 +347,27 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
     // core: the loudest point within ~6 ms each side, eased, at 55 % of the peak
     const int reach = jlimit(1, 48, roundToInt(6.0f / jmax(0.01f, msPerBin)));
     const int step = jmax(1, roundToInt(2.0f / jmax(1e-3f, binW)));
-    std::vector<float> env;
+    const int peakStep = jmax(1, roundToInt(1.5f / jmax(1e-3f, binW)));
+    std::vector<float> env, peakHi, peakLo, peakX;
     std::vector<int> at;
     auto layer = [&](int a, int b, float scale, auto lo, auto hi, Colour peakC, float peakA, Colour coreC, float coreA) {
+        peakHi.clear(); peakLo.clear(); peakX.clear();
+        for (int i = a; i < b; i += peakStep) {
+            float mn = lo(from[(size_t) i]), mx = hi(from[(size_t) i]);
+            const int end = jmin(b, i + peakStep);
+            for (int k = i + 1; k < end; ++k) {
+                mn = jmin(mn, lo(from[(size_t) k]));
+                mx = jmax(mx, hi(from[(size_t) k]));
+            }
+            peakX.push_back(xOf((i + end - 1) / 2));
+            peakHi.push_back(yv(mx, scale));
+            peakLo.push_back(yv(mn, scale) + 0.6f);
+        }
+        if (peakX.empty()) return;
         Path peak;
-        peak.startNewSubPath(xOf(a), yv(hi(from[(size_t) a]), scale));
-        for (int i = a + 1; i < b; ++i) peak.lineTo(xOf(i), yv(hi(from[(size_t) i]), scale));
-        for (int i = b - 1; i >= a; --i) peak.lineTo(xOf(i), yv(lo(from[(size_t) i]), scale) + 0.6f);
+        peak.startNewSubPath(peakX[0], peakHi[0]);
+        for (size_t k = 1; k < peakX.size(); ++k) peak.lineTo(peakX[k], peakHi[k]);
+        for (size_t k = peakX.size(); k-- > 0;) peak.lineTo(peakX[k], peakLo[k]);
         peak.closeSubPath();
         ColourGradient pg(peakC.withAlpha(jmin(1.0f, peakA * 1.25f * alpha)), 0, mid - half, peakC.withAlpha(jmin(1.0f, peakA * 1.25f * alpha)), 0, mid + half, false);
         pg.addColour(0.5, peakC.withAlpha(peakA * 0.55f * alpha));
@@ -437,9 +375,10 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
         g.fillPath(peak);
         if (coreA <= 0.0f) return;
         env.clear(); at.clear();
+        const int innerStep = reach > 8 ? 2 : 1;
         for (int i = a; i < b; i += step) {
             float m = 0.0f;
-            for (int k = jmax(a, i - reach), e = jmin(b - 1, i + reach); k <= e; ++k)
+            for (int k = jmax(a, i - reach), e = jmin(b - 1, i + reach); k <= e; k += innerStep)
                 m = jmax(m, -lo(from[(size_t) k]), hi(from[(size_t) k]));
             env.push_back(jmin(1.0f, m * scale * 0.55f));
             at.push_back(i);
@@ -507,7 +446,7 @@ void TranzitScope::paintCurve(Graphics& g) {
         return std::exp(-(ms - att - hold) / jmax(1.0f, rel));
     };
     bool first = true;
-    for (float x = p.getX(); x <= p.getRight() + 0.5f; x += 1.5f) {
+    for (float x = p.getX(); x <= p.getRight() + 0.5f; x += 3.0f) {
         const float y = yOfV(vAtT(tAt(x)));
         if (first) { line.startNewSubPath(x, y); first = false; } else line.lineTo(x, y);
     }
@@ -556,8 +495,8 @@ void TranzitScope::paintCurve(Graphics& g) {
         }
     }
 
-    Cua::paintLegend(g, p.getX(), 4.0f, { { Cua::refTone, "Kick transient" }, { Cua::ink.withAlpha(0.5f), "Pre-duck bass" },
-                                         { Cua::purple, "Ducked bass" }, { Cua::purpleHi, "Ducking curve" } });
+    Cua::paintLegend(g, 12.0f, 8.0f, { { Cua::refTone, "Kick" }, { Cua::ink.withAlpha(0.5f), "Pre-duck" },
+                                       { Cua::purple, "Ducked" }, { Cua::purpleHi, "Curve" } });
 
     // ---- labels: position along the curve under it, cut depth on the right
     g.setFont(ChainedUpLookAndFeel::font(11.0f));
@@ -576,18 +515,14 @@ void TranzitScope::paintCurve(Graphics& g) {
     // ---- sidechain hint (Audio mode only)
     const bool audioMode = proc.apvts.getRawParameterValue(TzIds::trigger)->load() < 0.5f;
     if (audioMode && !proc.sidechainConnected()) {
-        auto box = Rectangle<float>(0, 0, 460, 64).withCentre(p.getCentre().translated(0, p.getHeight() * 0.25f));
+        auto box = Rectangle<float>(0, 0, 200, 34).withCentre(p.getCentre().translated(0, p.getHeight() * 0.25f));
         g.setColour(Cua::raised.withAlpha(0.96f));
         g.fillRoundedRectangle(box, Cua::kR);
         g.setColour(Cua::line);
         g.drawRoundedRectangle(box, Cua::kR, 1.0f);
         g.setColour(Cua::ink);
-        g.setFont(ChainedUpLookAndFeel::font(14.0f, true));
-        g.drawText("No kick on the sidechain", box.reduced(14, 8).removeFromTop(20), Justification::centred);
-        g.setFont(ChainedUpLookAndFeel::font(12.0f));
-        g.setColour(Cua::dim);
-        g.drawText("Choose your kick in the sidechain input, or switch trigger to Sync.", box.reduced(14, 8).withTrimmedTop(24),
-                   Justification::centred);
+        g.setFont(Cua::label(11.0f, 0.12f));
+        g.drawText("NO SIDECHAIN", box, Justification::centred);
     }
 }
 
@@ -625,7 +560,7 @@ void TranzitScope::paintMeter(Graphics& g) {
     }
     g.setColour(Cua::dim);
     g.drawText("3 s", Rectangle<float>(p.getX() + 4, p.getBottom() + 6, 40, 14), Justification::centredLeft);
-    g.drawText("now", Rectangle<float>(p.getRight() - 44, p.getBottom() + 6, 40, 14), Justification::centredRight);
+    g.drawText("NOW", Rectangle<float>(p.getRight() - 44, p.getBottom() + 6, 40, 14), Justification::centredRight);
     cua::spec::atmosGrid(g, p);
     const bool atmos = cua::spec::atmosphere();
 
@@ -711,8 +646,8 @@ void TranzitScope::paintMeter(Graphics& g) {
         PathStrokeType(hot ? 2.2f : 1.4f).createDashedStroke(dashed, base, dash, 2);
         g.setColour(atmos ? Cua::purpleHi : Cua::purpleLo);
         g.fillPath(dashed);
-        g.setFont(ChainedUpLookAndFeel::font(11.5f, true));
-        g.drawText("threshold " + String(thr, 1) + " dB  (drag)", Rectangle<float>(p.getX() + 6, y - 18, 220, 14), Justification::centredLeft);
+        g.setFont(Cua::label(10.0f, 0.1f));
+        g.drawText("THRESHOLD " + String(thr, 1) + " dB", Rectangle<float>(p.getX() + 6, y - 18, 220, 14), Justification::centredLeft);
     }
 
     // ---- meters: in, kick, out, cut
@@ -1134,10 +1069,10 @@ void TranzitScope::paintSpectrum(Graphics& g) {
 
 TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
     : proc(p),
-      depth("depth", p.apvts, TzIds::depth, "The deepest cut, reached where the kick is at or above the threshold"),
-      threshold("threshold", p.apvts, TzIds::threshold, "Kick level that gives the full depth"),
+      depth("depth", p.apvts, TzIds::depth, "The deepest cut, reached where the kick is at or above the threshold", true),
+      threshold("thresh", p.apvts, TzIds::threshold, "Kick level that gives the full depth"),
       range("range", p.apvts, TzIds::range, "How far below the threshold the cut starts. Lower is more on/off"),
-      precision("precision", p.apvts, TzIds::precision, "How strictly the cut follows the kick's own spectrum. Higher spares more of the bass"),
+      precision("prec", p.apvts, TzIds::precision, "How strictly the cut follows the kick's own spectrum. Higher spares more of the bass"),
       attack("attack", p.apvts, TzIds::attack, "How fast the cut closes in"),
       hold("hold", p.apvts, TzIds::hold, "How long the cut stays after the kick drops"),
       release("release", p.apvts, TzIds::release, "How fast the bass comes back"),
@@ -1145,53 +1080,37 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
       curve("curve", p.apvts, TzIds::curve, "Follow kick tracks the kick band by band. The others play a fixed ducking shape on each trigger"),
       length("length", p.apvts, TzIds::length, "How long the curve lasts (a quarter is one beat). In Sync mode it also sets how often it repeats"),
       split("duck below", p.apvts, TzIds::split, "On: only frequencies below this are ducked; everything above passes untouched. Off: the whole signal is ducked"),
-      splitFreq("", p.apvts, TzIds::splitFreq, "Frequencies below this are ducked, above it they pass (Kickstart's default is 320 Hz)", 0),
+      splitFreq("", p.apvts, TzIds::splitFreq, "Frequencies below this are ducked, above it they pass (Kickstart's default is 320 Hz)"),
       scope(p),
       bypass("bypass", p.apvts, TzIds::bypass, "Bypass, keeping the lookahead delay so timing doesn't jump"),
       delta("delta", p.apvts, TzIds::delta, "Hear only what is being removed"),
-      listen("listen to kick", p.apvts, TzIds::listen, "Hear the sidechain, to check the routing"),
+      listen("listen kick", p.apvts, TzIds::listen, "Hear the sidechain, to check the routing"),
       mix("mix", p.apvts, TzIds::mix, "Blend of ducked and dry"),
-      output("out", p.apvts, TzIds::output, "Output gain") {
+      output("out", p.apvts, TzIds::output, "Output gain"),
+      lookahead("lookahead", p.apvts, TzIds::lookahead, "Starts the cut before the kick lands. Adds this much latency; Live compensates it"),
+      leds(p.outLevel) {
     addAndMakeVisible(finishPicker);
-    setLookAndFeel(&lnf);
     for (auto* c : std::initializer_list<Component*> { &depth, &threshold, &range, &precision, &attack, &hold, &release, &trigger, &curve, &length, &split, &splitFreq, &scope,
-                                                       &bypass, &delta, &listen, &mix, &output })
+                                                       &bypass, &delta, &listen, &mix, &output, &lookahead, &leds })
         addAndMakeVisible(c);
 
-    lookahead.addItemList(p.apvts.getParameter(TzIds::lookahead)->getAllValueStrings(), 1);
-    lookahead.setTooltip("Starts the cut before the kick lands. Adds this much latency; Live compensates it");
-    lookaheadAttachment = std::make_unique<TzAPVTS::ComboBoxAttachment>(p.apvts, TzIds::lookahead, lookahead);
-    addAndMakeVisible(lookahead);
-    lookaheadLabel.setText("lookahead", dontSendNotification);
-    lookaheadLabel.setFont(ChainedUpLookAndFeel::caption());
-    lookaheadLabel.setColour(Label::textColourId, Cua::dim);
-    lookaheadLabel.setJustificationType(Justification::centredRight);
-    addAndMakeVisible(lookaheadLabel);
-
-    // view length (a UI setting, saved with the plug-in state)
-    view.addItemList({ "curve", "1 bar", "2 bars", "meter", "spectrum" }, 1);
-    view.setTooltip("curve: the curve you can drag over the kick and bass. 1 bar / 2 bars: a timeline locked to the beat. "
-                    "meter: levels, the threshold and the cut over the last 3 seconds. "
-                    "spectrum: the bass in and out and the kick by frequency, with the cut and a spectrogram");
-    const int saved = jlimit(0, 4, (int) p.apvts.state.getProperty(kViewProp, 0));
-    view.setSelectedItemIndex(saved, dontSendNotification);
+    // view (a UI setting, saved with the plug-in state)
     auto applyView = [this](int i) {
         scope.setView(i == 0 ? TranzitScope::View::Curve : i == 3 ? TranzitScope::View::Meter : i == 4 ? TranzitScope::View::Spectrum
                                                                                           : TranzitScope::View::Timeline);
         scope.setBeats(i == 2 ? 8.0 : 4.0);
     };
+    const int saved = jlimit(0, 4, (int) p.apvts.state.getProperty(kViewProp, 0));
     applyView(saved);
-    view.onChange = [this, applyView] {
-        const int i = jlimit(0, 4, view.getSelectedItemIndex());
+    view = std::make_unique<cua::ui::Segmented>(StringArray { "curve", "1 bar", "2 bars", "meter", "spectrum" }, saved, [this, applyView](int i) {
         proc.apvts.state.setProperty(kViewProp, i, nullptr);
         applyView(i);
-    };
-    addAndMakeVisible(view);
-    viewLabel.setText("view", dontSendNotification);
-    viewLabel.setFont(ChainedUpLookAndFeel::caption());
-    viewLabel.setColour(Label::textColourId, Cua::dim);
-    viewLabel.setJustificationType(Justification::centredRight);
-    addAndMakeVisible(viewLabel);
+    });
+    view->setTooltip("Curve: the curve you can drag over the kick and bass. 1 bar / 2 bars: a timeline locked to the beat. "
+                     "Meter: levels, the threshold and the cut over the last 3 seconds. "
+                     "Spectrum: the bass in and out and the kick by frequency, with the cut and a spectrogram");
+    addAndMakeVisible(*view);
+    setLookAndFeel(&lnf); // after the children exist, so they all pick it up
     setSize(kWidth, kHeight);
     timerCallback();
     startTimerHz(10);
@@ -1207,63 +1126,93 @@ void TranzitPanel::timerCallback() {
     splitFreq.setEnabled(proc.apvts.getRawParameterValue(TzIds::split)->load() > 0.5f);
     for (Component* c : std::initializer_list<Component*> { &attack, &hold, &release }) c->setEnabled(follow);
     length.setEnabled(!follow);
-    repaint(268, 16, 168, 28); // status pill
+    const bool connected = proc.sidechainConnected(), active = connected && proc.engine().sidechainActive();
+    const int code = sync ? 1 : active ? 2 : !connected ? 3 : 4;
+    if (code != lastStatusCode) {
+        lastStatusCode = code;
+        repaint(statusArea());
+    }
 }
 
-void TranzitPanel::paint(Graphics& g) {
-    Cua::paintChassis(g, getLocalBounds(), 250);
-    Cua::paintBrand(g, "TRANZIT", "kick / bass spectral ducker", 20.0f, 250);
-    // maker mark at the bottom of the sidebar
-    Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, 250.0f - 32.0f, 30.0f));
+// Studio V5 layout (docs/mockups/studio-v5, TRANZIT): every rectangle below is the mock-up's.
+namespace {
+constexpr int kDeckY = 490;
+}
 
-    // sidechain status pill
+juce::Rectangle<int> TranzitPanel::statusArea() const { return { view->getX() - 96, 10, 88, 28 }; }
+
+void TranzitPanel::paint(Graphics& g) {
+    chrome.paint(g, getLocalBounds(), [this](Graphics& g) {
+        Cua::studio::paintChassis(g, getLocalBounds(), kDeckY);
+        Cua::studio::paintBrand(g, "TRANZIT");
+        Cua::paintDisplayWell(g, aperture.toFloat());
+        Cua::studio::paintModuleTitle(g, "Ducking Amount", 16.0f, 503.0f);
+        Cua::studio::paintMacroBay(g, Rectangle<float>(16.0f, 539.0f, 138.0f, 151.0f));
+        Cua::studio::paintSeam(g, Rectangle<float>(468.0f, 507.0f, 2.0f, 173.0f));
+        Cua::studio::paintModuleTitle(g, "Trigger & Band Split", 486.0f, 503.0f);
+        Cua::studio::paintSeam(g, Rectangle<float>(870.0f, 507.0f, 2.0f, 173.0f));
+        Cua::studio::paintModuleTitle(g, "Envelope", 888.0f, 503.0f);
+        // .param-key captions of the trigger rows
+        g.setColour(Cua::faint);
+        g.setFont(Cua::css(9.5f, 500, 0.08f));
+        for (auto [text, x, y] : { std::tuple { "TRIGGER", 486, 582 }, std::tuple { "CURVE", 678, 582 }, std::tuple { "LENGTH", 486, 618 },
+                                   std::tuple { "SPLIT", 678, 618 } })
+            g.drawText(text, Rectangle<int>(x, y, 72, 24), Justification::centredLeft, false);
+        Cua::studio::paintFooterBrand(g, getLocalBounds());
+    });
+
+    // sidechain / sync status (green when locked to a kick or the host tempo)
     const bool connected = proc.sidechainConnected(), active = connected && proc.engine().sidechainActive();
     const bool syncMode = proc.apvts.getRawParameterValue(TzIds::trigger)->load() > 0.5f;
-    const auto pill = Rectangle<float>(268, 16, 168, 28);
-    g.setColour(Cua::well);
-    g.fillRoundedRectangle(pill, Cua::kR);
-    g.setColour(syncMode || active ? Cua::ok : connected ? Cua::faint : Cua::warn);
-    g.fillEllipse(Rectangle<float>(0, 0, 8, 8).withCentre({ pill.getX() + 16, pill.getCentreY() }));
-    g.setColour(Cua::ink);
-    g.setFont(ChainedUpLookAndFeel::font(12.5f));
-    g.drawText(syncMode ? "synced to tempo" : active ? "kick detected" : connected ? "sidechain silent" : "no sidechain", pill.withTrimmedLeft(28),
-               Justification::centredLeft);
+    const auto status = statusArea().toFloat();
+    if (syncMode || active || !connected) {
+        Cua::studio::paintTelemetry(g, syncMode ? "SYNCED" : active ? "LOCKED" : "NO SIDECHAIN", status, Justification::centredRight,
+                                    syncMode || active);
+    } else {
+        Cua::studio::paintTelemetry(g, "SILENT", status, Justification::centredRight);
+    }
 
-    // waveform card
-    Cua::paintDisplayWell(g, scope.getBounds().toFloat().expanded(1.0f));
+    // curve length and its time at the host tempo, as the mock-up's module telemetry
+    Cua::studio::paintTelemetry(g, lengthText(), Rectangle<float>(300.0f, 503.0f, 152.0f, 24.0f), Justification::centredRight);
+}
+
+String TranzitPanel::lengthText() const {
+    const int i = jlimit(0, 4, roundToInt(proc.apvts.getRawParameterValue(TzIds::length)->load()));
+    const double ms = TranzitAudioProcessor::kLengths[i] * 60000.0 / jmax(20.0f, scope.tempo());
+    return proc.apvts.getParameter(TzIds::length)->getCurrentValueAsText() + String(CharPointer_UTF8(" \xc2\xb7 ")) + String(roundToInt(ms)) + " ms";
 }
 
 void TranzitPanel::resized() {
-    finishPicker.setBounds(cua::FinishPicker::boundsFor(250));
-    // The sidebar keeps its design size; the main column and the view take the spare room.
-    const int W = getWidth(), H = getHeight();
-    depth.setBounds(55, 72, 140, 156);
-    const int kw = 72, kh = 100;
-    const int xs[3] = { 16, 89, 162 };
-    threshold.setBounds(xs[0], 236, kw, kh);
-    range.setBounds(xs[1], 236, kw, kh);
-    precision.setBounds(xs[2], 236, kw, kh);
-    trigger.setBounds(20, 344, 210, 28);
-    curve.setBounds(20, 376, 210, 28);
-    length.setBounds(20, 408, 210, 28);
-    split.setBounds(20, 440, 112, 28);
-    splitFreq.setBounds(138, 440, 92, 28);
-    attack.setBounds(xs[0], 478, kw, kh);
-    hold.setBounds(xs[1], 478, kw, kh);
-    release.setBounds(xs[2], 478, kw, kh);
+    // header (no preset browser: TRANZIT has no presets yet)
+    finishPicker.setBounds(cua::FinishPicker::headerBounds(getWidth()));
+    listen.setBounds(933, 10, 94, 28);
+    lookahead.setBounds(854, 10, 71, 28);
+    const int vw = view->preferredWidth(false);
+    view->setBounds(846 - vw, 10, vw, 28);
 
-    listen.setBounds(W - 16 - 128, 16, 128, 28);
-    lookahead.setBounds(listen.getX() - 12 - 96, 16, 96, 28);
-    lookaheadLabel.setBounds(lookahead.getX() - 84, 16, 80, 28);
-    view.setBounds(lookaheadLabel.getX() - 8 - 96, 16, 96, 28);
-    viewLabel.setBounds(view.getX() - 50, 16, 46, 28);
+    // visual stage
+    aperture = { 16, 60, 1128, 418 };
+    scope.setBounds(aperture.reduced(1));
 
-    const int by = H - 16 - 30;
-    scope.setBounds(268, 58, W - 268 - 16, by - 14 - 58);
-    bypass.setBounds(268, by, 86, 30);
-    delta.setBounds(362, by, 76, 30);
-    output.setBounds(W - 16 - 116, by, 116, 30);
-    mix.setBounds(output.getX() - 10 - 116, by, 116, 30);
+    // ducking amount
+    depth.setBounds(42, 552, 86, 125);
+    threshold.setBounds(170, 574, 89, 82);
+    range.setBounds(267, 574, 89, 82);
+    precision.setBounds(363, 574, 89, 82);
+
+    // trigger & band split
+    split.setBounds(752, 503, 102, 24);
+    trigger.setBounds(566, 582, 96, 24);
+    curve.setBounds(758, 582, 96, 24);
+    length.setBounds(566, 618, 96, 24);
+    splitFreq.setBounds(746, 618, 108, 24);
+
+    // envelope
+    attack.setBounds(888, 571, 80, 82);
+    hold.setBounds(976, 571, 80, 82);
+    release.setBounds(1064, 571, 80, 82);
+
+    cua::ui::layoutFooter(*this, { &bypass, &delta }, { &mix, &output }, &leds);
 }
 
 // ------------------------------------------------------------------------------------ editor

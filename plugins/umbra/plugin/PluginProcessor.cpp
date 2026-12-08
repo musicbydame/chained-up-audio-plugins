@@ -39,7 +39,7 @@ std::unique_ptr<juce::AudioParameterFloat> floatParam(const juce::String& id, co
         juce::ParameterID { id, 1 }, name, range, def,
         Attr().withLabel(unit).withStringFromValueFunction([unit, decimals](float v, int) {
             if (std::abs(v) < 0.5f * std::pow(10.0f, (float) -decimals)) v = 0.0f; // no "-0.0"
-            return juce::String(v, decimals) + (unit.isNotEmpty() ? " " + unit : juce::String());
+            return juce::String(v, decimals) + (unit == "%" ? unit : unit.isNotEmpty() ? " " + unit : juce::String()); // "100%", "0.0 dB" as in the V5 mock-up
         }));
 }
 
@@ -109,7 +109,7 @@ UmbraAudioProcessor::UmbraAudioProcessor()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)
                          .withInput("Sidechain", juce::AudioChannelSet::stereo(), true)),
-      apvts(*this, nullptr, "Umbra", createLayout()) {
+      apvts(*this, &undo, "Umbra", createLayout()) {
     for (int i = 0; i < pCount; ++i) p[i] = apvts.getRawParameterValue(kGlobalIds[i]);
     for (int b = 0; b < DynamicEq::kNumBands; ++b) {
         auto get = [&](const char* n) { return apvts.getRawParameterValue(ParamIDs::band(b, n)); };
@@ -246,6 +246,7 @@ void UmbraAudioProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBy
         const float* scp[2] = { sc[0] ? sc[0] + start : nullptr, sc[1] ? sc[1] + start : nullptr };
         processChunk(io, numCh, numSc > 0 ? scp : nullptr, numSc, len, bypassed);
     }
+    outLevel.push(main);
 }
 
 void UmbraAudioProcessor::processChunk(float* const* io, int numCh, const float* const* sc, int numSc, int n, bool bypassed) {
@@ -293,6 +294,7 @@ void UmbraAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
             apvts.replaceState(tree);
             cua::restoreExactParameterValues(apvts, tree);
             presets->restoreFromState(tree);
+            undo.clearUndoHistory();
         }
 }
 

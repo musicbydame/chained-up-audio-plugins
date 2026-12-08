@@ -2,6 +2,7 @@
 // auto-warps it to 128 BPM, runs layout audit if CUA_AUDIT=1, and writes a 2x PNG snapshot.
 //   Usage: chronoz-snapshot out.png [--empty] [--vocal file.wav] [--bpm 128]
 
+#include "ChainedUpFrameProbe.h"
 #include "ChainedUpLayoutAudit.h"
 #include "ChainedUpNullRender.h"
 #include "../plugin/ChronozEditor.h"
@@ -74,13 +75,14 @@ int main(int argc, char** argv) {
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "chronoz-snapshot.png"));
     bool empty = false;
     juce::String vocalPath, exportPath;
-    double targetBpm = 0.0;
+    double targetBpm = 0.0, fps = 0.0;
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
         if (a == "--empty") empty = true;
         else if (a == "--vocal" && i + 1 < argc) vocalPath = argv[++i];
         else if (a == "--bpm" && i + 1 < argc) targetBpm = juce::String(argv[++i]).getDoubleValue();
         else if (a == "--export" && i + 1 < argc) exportPath = argv[++i];
+        else if (a == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
     }
 
     ChronozAudioProcessor proc;
@@ -105,6 +107,7 @@ int main(int argc, char** argv) {
     }
 
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorIfNeeded());
+    ed->setSize(ChronozPanel::kWidth, ChronozPanel::kHeight);
     juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
     if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "CHRONOZ");
 
@@ -120,6 +123,11 @@ int main(int argc, char** argv) {
                 proc.displayData().markers.size(),
                 proc.displayData().postErrMs,
                 out.getFullPathName().toRawUTF8());
+    if (fps > 0.0) {
+        std::vector<juce::AudioBuffer<float>> recorded(4);
+        for (auto& b : recorded) { b.setSize(2, 512); b.clear(); }
+        cua::runLive(proc, *ed, recorded, fps, fs);
+    }
     proc.editorBeingDeleted(ed.get());
     return 0;
 }

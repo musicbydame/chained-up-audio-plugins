@@ -134,7 +134,7 @@ int main(int argc, char** argv) {
 
     pump(200);
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
-    if (width > 0) ed->setSize(width, juce::roundToInt(width * 800.0 / 1200.0));
+    if (width > 0) ed->setSize(width, width * StarburztPanel::kHeight / StarburztPanel::kWidth);
     ed->setVisible(true);
     for (int i = 0; i < 95; ++i) { // ~4 s of audio so the full activity lane fills up
         pump(4);

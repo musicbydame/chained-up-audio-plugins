@@ -3,16 +3,15 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iomanip>
-#include <sstream>
 
 using namespace juce;
 using namespace vaultz::ui;
 
 namespace {
 
+constexpr int kDeckY = 522;
 const String kDot = String::fromUTF8(" \xc2\xb7 ");
-const String kChevron = String::fromUTF8(" \xe2\x80\xba ");
+const String kDash = String::fromUTF8("\xe2\x80\x94");
 const String kStarFilled = String::fromUTF8("\xe2\x98\x85");
 const String kStarEmpty = String::fromUTF8("\xe2\x98\x86");
 
@@ -20,324 +19,115 @@ bool canDragSample(const vaultz::SampleRecord& rec) {
     return !rec.cloudOnly || !File(rec.filePath).hasFileExtension("icloud");
 }
 
-String formatDuration(double sec) {
-    if (sec <= 0.0) return "--";
-    if (sec < 10.0) return String(sec, 2) + "s";
-    if (sec < 60.0) return String(sec, 1) + "s";
-    int mins = static_cast<int>(sec) / 60;
-    int rem = static_cast<int>(sec) % 60;
-    return String(mins) + ":" + String(rem).paddedLeft('0', 2);
+String formatWithCommas(int n) {
+    const String s = String(n);
+    if (s.length() <= 3) return s;
+    String out;
+    const int len = s.length();
+    for (int i = 0; i < len; ++i) {
+        if (i > 0 && ((len - i) % 3) == 0) out += ",";
+        out += s[i];
+    }
+    return out;
 }
 
-Colour categoryAccentColour(vaultz::SampleCategory c, const RefreshPalette& pal) {
-    switch (c) {
-        case vaultz::SampleCategory::Kicks:
-        case vaultz::SampleCategory::Sub808:     return pal.acc;
-        case vaultz::SampleCategory::Snares:
-        case vaultz::SampleCategory::Claps:      return pal.alt;
-        case vaultz::SampleCategory::Hats:
-        case vaultz::SampleCategory::Tops:
-        case vaultz::SampleCategory::Cymbals:    return pal.ref;
-        case vaultz::SampleCategory::Bass:
-        case vaultz::SampleCategory::FullDrums:  return pal.ok;
-        case vaultz::SampleCategory::Vocals:     return pal.accHi;
-        case vaultz::SampleCategory::Percussion:
-        case vaultz::SampleCategory::Toms:
-        case vaultz::SampleCategory::Synths:
-        case vaultz::SampleCategory::FxRisers:
-        case vaultz::SampleCategory::Instruments:
-        case vaultz::SampleCategory::Other:
-        case vaultz::SampleCategory::Count:
-        default:                                 return pal.steel;
-    }
+String formatCompactCount(int n) {
+    if (n >= 1000) return String(static_cast<double>(n) / 1000.0, 1) + "k";
+    return String(n);
+}
+
+String formatDuration(double sec) {
+    if (sec <= 0.0) return kDash;
+    if (sec < 60.0) return String(sec, 1) + " s";
+    const int mins = static_cast<int>(sec) / 60;
+    const int rem = static_cast<int>(sec) % 60;
+    return String(mins) + ":" + String(rem).paddedLeft('0', 2);
 }
 
 } // namespace
 
 // ============================================================================
-// Basic Widgets
-// ============================================================================
-
-VzKnob::VzKnob(const String& caption, VzAPVTS& state, const char* id, const String& tip)
-    : slider(Slider::RotaryHorizontalVerticalDrag, Slider::TextBoxBelow), attachment(state, id, slider) {
-    slider.setRotaryParameters(MathConstants<float>::pi * 1.2f, MathConstants<float>::pi * 2.8f, true);
-    slider.setTooltip(tip);
-    if (auto* prm = state.getParameter(id))
-        slider.setDoubleClickReturnValue(true, prm->convertFrom0to1(prm->getDefaultValue()));
-    slider.setColour(Slider::textBoxTextColourId, Cua::ink);
-    slider.setColour(Slider::textBoxBackgroundColourId, Cua::well);
-    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-    label.setText(caption, dontSendNotification);
-    label.setJustificationType(Justification::centred);
-    label.setFont(ChainedUpLookAndFeel::caption());
-    label.setColour(Label::textColourId, Cua::dim);
-    label.setBorderSize({});
-    addAndMakeVisible(label);
-    addAndMakeVisible(slider);
-}
-
-void VzKnob::resized() {
-    auto r = getLocalBounds();
-    label.setBounds(r.removeFromTop(16));
-    slider.setBounds(r);
-}
-
-VzField::VzField(const String& caption, VzAPVTS& state, const char* id, const String& tip, int captionWidth)
-    : captionW(captionWidth), slider(Slider::LinearBar, Slider::TextBoxLeft), attachment(state, id, slider) {
-    slider.setTooltip(tip);
-    if (auto* prm = state.getParameter(id))
-        slider.setDoubleClickReturnValue(true, prm->convertFrom0to1(prm->getDefaultValue()));
-    slider.setColour(Slider::textBoxTextColourId, Cua::ink);
-    slider.setColour(Slider::textBoxBackgroundColourId, Colours::transparentBlack);
-    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-    label.setText(caption, dontSendNotification);
-    label.setFont(ChainedUpLookAndFeel::caption());
-    label.setColour(Label::textColourId, Cua::dim);
-    label.setJustificationType(Justification::centredLeft);
-    label.setBorderSize({});
-    addAndMakeVisible(label);
-    addAndMakeVisible(slider);
-}
-
-void VzField::resized() {
-    auto r = getLocalBounds();
-    label.setBounds(r.removeFromLeft(captionW));
-    slider.setBounds(r);
-}
-
-VzToggle::VzToggle(const String& text, VzAPVTS& state, const char* id, const String& tip)
-    : TextButton(text), attachment(state, id, *this) {
-    setClickingTogglesState(true);
-    setTooltip(tip);
-}
-
-VzSegmentedTabs::VzSegmentedTabs(VzAPVTS& state, const char* id, const StringArray& labels, const String& tip)
-    : attachment(*state.getParameter(id), [this](float v) {
-          const int sel = roundToInt(v);
-          for (int i = 0; i < tabs.size(); ++i) tabs[i]->setToggleState(i == sel, dontSendNotification);
-      }, nullptr) {
-    for (int i = 0; i < labels.size(); ++i) {
-        auto* b = tabs.add(new TextButton(labels[i]));
-        b->getProperties().set("seg", true);
-        b->setTooltip(tip);
-        b->onClick = [this, i] { attachment.setValueAsCompleteGesture(static_cast<float>(i)); };
-        addAndMakeVisible(b);
-    }
-    attachment.sendInitialUpdate();
-}
-
-void VzSegmentedTabs::paint(Graphics& g) {
-    const auto pal = palette();
-    const auto r = getLocalBounds().toFloat().reduced(0.5f);
-    g.setColour(pal.well);
-    g.fillRoundedRectangle(r, 5.0f);
-    g.setColour(pal.edge);
-    g.drawRoundedRectangle(r, 5.0f, 1.0f);
-}
-
-void VzSegmentedTabs::resized() {
-    auto inner = getLocalBounds().reduced(2);
-    const int n = tabs.size();
-    const int gap = 2;
-    const int w = (inner.getWidth() - gap * (n - 1)) / jmax(1, n);
-    for (int i = 0; i < n; ++i) {
-        const int x = inner.getX() + i * (w + gap);
-        const int bw = (i == n - 1) ? (inner.getRight() - x) : w;
-        tabs[i]->setBounds(x, inner.getY(), bw, inner.getHeight());
-    }
-}
-
-// ============================================================================
-// SourcesListComponent
-// ============================================================================
-
-void SourcesListComponent::setSources(std::vector<vaultz::SourceFolder> srcs, const std::vector<int>& counts) {
-    sources_ = std::move(srcs);
-    counts_ = counts;
-    repaint();
-}
-
-Rectangle<float> SourcesListComponent::rowRect(int i) const {
-    return { 4.0f, 4.0f + static_cast<float>(i) * 24.0f, static_cast<float>(getWidth()) - 8.0f, 22.0f };
-}
-
-Rectangle<float> SourcesListComponent::removeRect(int i) const {
-    auto rr = rowRect(i);
-    return { rr.getRight() - 20.0f, rr.getY() + 2.0f, 18.0f, 18.0f };
-}
-
-void SourcesListComponent::paint(Graphics& g) {
-    const auto pal = palette();
-    paintOpticalWell(g, getLocalBounds().toFloat(), false);
-
-    if (sources_.empty()) {
-        g.setColour(pal.dim);
-        g.setFont(ChainedUpLookAndFeel::font(11.0f));
-        g.drawFittedText("Click + ADD, SPLICE, or iCLOUD\nto link your sample folders",
-                         getLocalBounds().reduced(8), Justification::centred, 2, 0.9f);
-        return;
-    }
-
-    const int maxRows = jmin(static_cast<int>(sources_.size()), (getHeight() - 6) / 24);
-    for (int i = 0; i < maxRows; ++i) {
-        const auto rr = rowRect(i);
-        const bool hot = hoverRow_ == i;
-        if (hot) {
-            g.setColour(Colours::white.withAlpha(0.055f));
-            g.fillRoundedRectangle(rr, 4.0f);
-        }
-
-        const auto dot = Rectangle<float>(0.0f, 0.0f, 5.0f, 5.0f).withCentre({ rr.getX() + 9.0f, rr.getCentreY() });
-        g.setColour(sources_[static_cast<std::size_t>(i)].enabled ? pal.ok : pal.dim);
-        g.fillEllipse(dot);
-
-        const int cnt = (i < static_cast<int>(counts_.size())) ? counts_[static_cast<std::size_t>(i)] : 0;
-        const String lbl = String(sources_[static_cast<std::size_t>(i)].label);
-        const String cntStr = cnt > 0 ? String(cnt) : String("0");
-
-        g.setColour(pal.bone);
-        g.setFont(ChainedUpLookAndFeel::font(11.5f));
-        g.drawFittedText(lbl, rr.withTrimmedLeft(18.0f).withTrimmedRight(56.0f).toNearestInt(),
-                         Justification::centredLeft, 1, 0.8f);
-
-        g.setColour(cnt > 0 ? pal.steel : pal.dim);
-        g.setFont(Cua::mono(10.0f));
-        g.drawText(cntStr, rr.withTrimmedRight(23.0f).withWidth(32.0f).withRightX(rr.getRight() - 23.0f),
-                   Justification::centredRight, false);
-
-        const auto xr = removeRect(i);
-        g.setColour(hoverRemove_ == i ? pal.alt : pal.dim);
-        g.drawLine(xr.getX() + 5.0f, xr.getY() + 5.0f, xr.getRight() - 5.0f, xr.getBottom() - 5.0f, 1.3f);
-        g.drawLine(xr.getRight() - 5.0f, xr.getY() + 5.0f, xr.getX() + 5.0f, xr.getBottom() - 5.0f, 1.3f);
-    }
-}
-
-void SourcesListComponent::mouseMove(const MouseEvent& e) {
-    int hr = -1, hx = -1;
-    const int maxRows = jmin(static_cast<int>(sources_.size()), (getHeight() - 6) / 24);
-    for (int i = 0; i < maxRows; ++i) {
-        if (rowRect(i).contains(e.position)) {
-            hr = i;
-            if (removeRect(i).contains(e.position)) hx = i;
-            break;
-        }
-    }
-    if (hr != hoverRow_ || hx != hoverRemove_) {
-        hoverRow_ = hr;
-        hoverRemove_ = hx;
-        setMouseCursor(hx >= 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
-        repaint();
-    }
-}
-
-void SourcesListComponent::mouseExit(const MouseEvent&) {
-    hoverRow_ = -1;
-    hoverRemove_ = -1;
-    repaint();
-}
-
-void SourcesListComponent::mouseUp(const MouseEvent& e) {
-    if (sources_.empty()) {
-        if (onAddRequested) onAddRequested();
-        return;
-    }
-    const int maxRows = jmin(static_cast<int>(sources_.size()), (getHeight() - 6) / 24);
-    for (int i = 0; i < maxRows; ++i) {
-        if (removeRect(i).contains(e.position)) {
-            if (onRemove) onRemove(static_cast<std::size_t>(i));
-            return;
-        }
-    }
-}
-
-// ============================================================================
 // FacetListComponent
 // ============================================================================
 
-FacetListComponent::FacetListComponent(const String& headerTitle, bool showDetailPill)
-    : title_(headerTitle), showDetail_(showDetailPill) {
+FacetListComponent::FacetListComponent(const String& headerTitle, bool useEnumSelection)
+    : title_(headerTitle), useEnum_(useEnumSelection) {
     list_.setModel(this);
-    list_.setRowHeight(22);
+    list_.setRowHeight(26);
     list_.setColour(ListBox::backgroundColourId, Colours::transparentBlack);
     list_.setColour(ListBox::outlineColourId, Colours::transparentBlack);
     list_.getViewport()->setScrollBarsShown(true, false);
     addAndMakeVisible(list_);
 }
 
-void FacetListComponent::setItems(std::vector<vaultz::FacetItem> items, const String& selectedName, int selectedEnumId) {
+void FacetListComponent::setItems(std::vector<vaultz::FacetItem> items,
+                                  const String& selectedName,
+                                  int selectedEnumId,
+                                  const String& headerCountOverride) {
     items_ = std::move(items);
     selectedName_ = selectedName;
     selectedEnum_ = selectedEnumId;
+    if (headerCountOverride.isNotEmpty()) {
+        headerCount_ = headerCountOverride;
+    } else {
+        const int nonAll = jmax(0, static_cast<int>(items_.size()) - 1);
+        headerCount_ = formatWithCommas(nonAll);
+    }
     list_.updateContent();
     repaint();
 }
 
 void FacetListComponent::paint(Graphics& g) {
-    const auto pal = palette();
-    const auto hdr = getLocalBounds().toFloat().removeFromTop(24.0f);
-    g.setColour(Colours::white.withAlpha(0.032f));
+    const auto hdr = getLocalBounds().toFloat().removeFromTop(26.0f);
+    g.setColour(Colours::white.withAlpha(0.024f));
     g.fillRect(hdr);
-    g.setColour(pal.edge);
+    g.setColour(Cua::seam);
     g.fillRect(hdr.withTop(hdr.getBottom() - 1.0f));
 
-    g.setColour(pal.dim);
-    g.setFont(Cua::mono(9.5f).withExtraKerningFactor(0.14f));
-    g.drawText(title_.toUpperCase(), hdr.withTrimmedLeft(10.0f).withTrimmedRight(8.0f), Justification::centredLeft, false);
+    g.setColour(Cua::faint);
+    g.setFont(Cua::css(9.5f, 600, 0.10f));
+    g.drawText(title_.toUpperCase(), hdr.withTrimmedLeft(12.0f).withTrimmedRight(56.0f),
+               Justification::centredLeft, false);
+    g.drawText(headerCount_, hdr.withTrimmedRight(12.0f), Justification::centredRight, false);
 }
 
 void FacetListComponent::resized() {
     auto r = getLocalBounds();
-    r.removeFromTop(25);
-    list_.setBounds(r.reduced(2, 2));
+    r.removeFromTop(26);
+    list_.setBounds(r.reduced(4, 4));
 }
 
 void FacetListComponent::paintListBoxItem(int rowNumber, Graphics& g, int width, int height, bool) {
     if (!isPositiveAndBelow(rowNumber, static_cast<int>(items_.size()))) return;
     const auto& item = items_[static_cast<std::size_t>(rowNumber)];
-    const auto pal = palette();
-    const auto r = Rectangle<float>(1.0f, 1.0f, static_cast<float>(width) - 2.0f, static_cast<float>(height) - 2.0f);
+    const auto r = Rectangle<float>(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height) - 2.0f);
 
     bool isSel = false;
-    if (selectedEnum_ >= -1 && item.enumId >= -1 && (title_ == "LOOPS / ONE-SHOTS" || title_ == "TYPE")) {
+    if (useEnum_) {
         isSel = (item.enumId == selectedEnum_);
     } else {
         isSel = (rowNumber == 0 && selectedName_.isEmpty()) || (selectedName_ == String(item.name));
     }
 
     if (isSel) {
-        g.setColour(pal.acc.withAlpha(0.16f));
+        g.setColour(Cua::purple.withAlpha(0.14f));
         g.fillRoundedRectangle(r, 4.0f);
-        g.setColour(pal.acc);
-        g.fillRoundedRectangle(r.getX(), r.getY() + 2.0f, 2.5f, r.getHeight() - 4.0f, 1.0f);
+        g.setColour(Cua::purple);
+        g.fillRoundedRectangle(r.getX(), r.getY() + 3.0f, 2.0f, r.getHeight() - 6.0f, 1.0f);
     }
 
-    const float countW = 34.0f;
-    float rightReserve = countW + 4.0f;
+    const String cntText = formatWithCommas(item.count);
+    const float countW = 48.0f;
 
-    if (showDetail_ && !item.detail.empty()) {
-        const String det(item.detail);
-        const auto pf = Cua::mono(8.5f);
-        const float pw = jmin(86.0f, GlyphArrangement::getStringWidth(pf, det) + 10.0f);
-        const auto pill = Rectangle<float>(r.getRight() - countW - pw - 4.0f, r.getY() + 3.0f, pw, r.getHeight() - 6.0f);
-        g.setColour(pal.panelHi);
-        g.fillRoundedRectangle(pill, 3.0f);
-        g.setColour(pal.edge);
-        g.drawRoundedRectangle(pill, 3.0f, 0.8f);
-        g.setColour(pal.steel);
-        g.setFont(pf);
-        g.drawFittedText(det, pill.reduced(3, 0).toNearestInt(), Justification::centred, 1, 0.75f);
-        rightReserve += pw + 8.0f;
-    }
+    g.setColour(isSel ? Cua::ink : Cua::dim);
+    g.setFont(Cua::css(10.5f, isSel ? 500 : 400));
+    g.drawFittedText(String(item.name),
+                     r.withTrimmedLeft(isSel ? 10.0f : 8.0f).withTrimmedRight(countW + 10.0f).toNearestInt(),
+                     Justification::centredLeft, 1, 0.85f);
 
-    g.setColour(isSel ? pal.bone : (rowNumber == 0 ? pal.steel : pal.bone.withAlpha(0.86f)));
-    g.setFont(ChainedUpLookAndFeel::font(11.5f, isSel));
-    g.drawFittedText(String(item.name), r.withTrimmedLeft(8.0f).withTrimmedRight(rightReserve).toNearestInt(),
-                     Justification::centredLeft, 1, 0.8f);
-
-    g.setColour(isSel ? pal.accHi : pal.dim);
-    g.setFont(Cua::mono(10.0f));
-    g.drawText(String(item.count), r.withTrimmedRight(6.0f).withWidth(countW).withRightX(r.getRight() - 6.0f),
-               Justification::centredRight, false);
+    g.setColour(Cua::faint);
+    g.setFont(Cua::css(9.5f, isSel ? 500 : 400));
+    g.drawText(cntText, r.withTrimmedRight(8.0f), Justification::centredRight, false);
 }
 
 void FacetListComponent::listBoxItemClicked(int row, const MouseEvent&) {
@@ -348,6 +138,18 @@ void FacetListComponent::listBoxItemClicked(int row, const MouseEvent&) {
 // ============================================================================
 // SampleTableComponent
 // ============================================================================
+
+namespace {
+// Exact column geometry from docs/mockups/studio-v5 (relative to table inner x=17)
+constexpr float kColStarX   = 12.0f,   kColStarW   = 24.0f;
+constexpr float kColNameX   = 44.0f,   kColNameW   = 297.0f;
+constexpr float kColPackX   = 349.0f,  kColPackW   = 223.0f;
+constexpr float kColFolderX = 580.0f,  kColFolderW = 130.0f;
+constexpr float kColTypeX   = 718.0f,  kColTypeW   = 121.0f;
+constexpr float kColBpmX    = 847.0f,  kColBpmW    = 84.0f;
+constexpr float kColKeyX    = 939.0f,  kColKeyW    = 84.0f;
+constexpr float kColLenX    = 1030.0f, kColLenW    = 84.0f;
+} // namespace
 
 SampleTableComponent::RowComp::RowComp(SampleTableComponent& owner) : owner_(owner) {}
 
@@ -360,100 +162,69 @@ void SampleTableComponent::RowComp::update(int row, const vaultz::SampleRecord& 
 }
 
 void SampleTableComponent::RowComp::paint(Graphics& g) {
-    const auto pal = palette();
     const auto r = getLocalBounds().toFloat();
+    const float h = r.getHeight();
 
     if (selected_) {
-        g.setColour(pal.acc.withAlpha(0.18f));
+        g.setColour(Cua::purple.withAlpha(0.14f));
         g.fillRect(r);
-        g.setColour(pal.acc);
-        g.fillRect(0.0f, 1.0f, 3.0f, r.getHeight() - 2.0f);
+        g.setColour(Cua::purple);
+        g.fillRect(0.0f, 1.0f, 2.0f, h - 2.0f);
     } else if (hover_) {
-        g.setColour(Colours::white.withAlpha(0.045f));
-        g.fillRect(r);
-    } else if ((row_ & 1) == 1) {
-        g.setColour(Colours::white.withAlpha(0.015f));
+        g.setColour(Colours::white.withAlpha(0.035f));
         g.fillRect(r);
     }
 
-    g.setColour(pal.edge.withAlpha(0.55f));
+    g.setColour(Colours::white.withAlpha(0.035f));
     g.fillRect(0.0f, r.getBottom() - 1.0f, r.getWidth(), 1.0f);
 
-    // Columns (total width ~866px inside scrollbar margin):
-    // 0..28: Fav star | 28..300: Sample Name | 300..520: Author · Pack | 520..592: Form |
-    // 592..694: Type | 694..748: BPM | 748..796: Key | 796..850: Len | 850..W: Drag grip
-    const float h = r.getHeight();
-    const float w = r.getWidth();
+    const int weight = selected_ ? 500 : 400;
 
     // Star
-    g.setColour(rec_.favorite ? pal.ref : (hover_ ? pal.steel : pal.dim.withAlpha(0.55f)));
-    g.setFont(Font(FontOptions(12.5f)));
-    g.drawText(rec_.favorite ? kStarFilled : kStarEmpty, Rectangle<float>(4.0f, 0.0f, 22.0f, h), Justification::centred, false);
+    g.setColour(rec_.favorite ? Cua::purple : (hover_ ? Cua::dim : Cua::faint));
+    g.setFont(Cua::css(10.5f, weight));
+    g.drawText(rec_.favorite ? kStarFilled : kStarEmpty,
+               Rectangle<float>(kColStarX, 0.0f, kColStarW, h), Justification::centredLeft, false);
 
-    // Name (+ iCloud badge if cloudOnly)
-    const float nameW = rec_.cloudOnly ? 206.0f : 264.0f;
-    g.setColour(selected_ ? pal.bone : pal.bone.withAlpha(rec_.cloudOnly ? 0.56f : 0.90f));
-    g.setFont(ChainedUpLookAndFeel::font(11.8f, selected_));
-    g.drawFittedText(String(rec_.displayName), Rectangle<int>(28, 0, roundToInt(nameW), roundToInt(h)),
-                     Justification::centredLeft, 1, 0.8f);
-    if (rec_.cloudOnly) {
-        const Rectangle<float> cb(238.0f, 4.0f, 52.0f, h - 8.0f);
-        g.setColour(pal.warn.withAlpha(0.16f));
-        g.fillRoundedRectangle(cb, 3.0f);
-        g.setColour(pal.warn);
-        g.setFont(Cua::mono(8.5f));
-        g.drawText("iCLOUD", cb, Justification::centred, false);
-    }
+    // Sample filename
+    const String fileName = String(rec_.displayName) + String(rec_.extension);
+    g.setColour(selected_ ? Cua::ink : (rec_.cloudOnly ? Cua::faint : Cua::dim));
+    g.setFont(Cua::css(10.5f, weight));
+    g.drawFittedText(fileName, Rectangle<int>(roundToInt(kColNameX), 0, roundToInt(kColNameW), roundToInt(h)),
+                     Justification::centredLeft, 1, 0.85f);
 
-    // Author · Pack
-    const String ap = String(rec_.author) + kDot + String(rec_.packName);
-    g.setColour(selected_ ? pal.steel : pal.dim);
-    g.setFont(ChainedUpLookAndFeel::font(11.0f));
-    g.drawFittedText(ap, Rectangle<int>(300, 0, 212, roundToInt(h)), Justification::centredLeft, 1, 0.8f);
+    // Author / Pack
+    const String ap = String(rec_.author) + " / " + String(rec_.packName);
+    g.setColour(Cua::faint);
+    g.setFont(Cua::css(10.5f, weight));
+    g.drawFittedText(ap, Rectangle<int>(roundToInt(kColPackX), 0, roundToInt(kColPackW), roundToInt(h)),
+                     Justification::centredLeft, 1, 0.85f);
 
-    // Form badge (LOOP / 1-SHOT)
-    const bool isLoop = rec_.form == vaultz::SampleForm::Loop;
-    const Rectangle<float> fb(522.0f, 4.0f, 60.0f, h - 8.0f);
-    g.setColour((isLoop ? pal.acc : pal.steel).withAlpha(isLoop ? 0.16f : 0.08f));
-    g.fillRoundedRectangle(fb, 3.5f);
-    g.setColour((isLoop ? pal.accHi : pal.steel));
-    g.setFont(Cua::mono(9.0f));
-    g.drawText(vaultz::formShortName(rec_.form), fb, Justification::centred, false);
+    // Folder (Loops / One-Shots)
+    g.setColour(Cua::dim);
+    g.setFont(Cua::css(9.5f, weight));
+    g.drawText(String(vaultz::formName(rec_.form)),
+               Rectangle<float>(kColFolderX, 0.0f, kColFolderW, h), Justification::centredLeft, false);
 
-    // Type pill
-    const Colour catCol = categoryAccentColour(rec_.category, pal);
-    const Rectangle<float> tb(594.0f, 4.0f, 94.0f, h - 8.0f);
-    g.setColour(catCol.withAlpha(0.12f));
-    g.fillRoundedRectangle(tb, 3.5f);
-    g.setColour(catCol);
-    g.setFont(ChainedUpLookAndFeel::font(10.5f, true));
-    g.drawFittedText(String(vaultz::categoryName(rec_.category)), tb.reduced(4.0f, 0.0f).toNearestInt(),
-                     Justification::centred, 1, 0.8f);
+    // Type
+    g.drawFittedText(String(vaultz::categoryName(rec_.category)),
+                     Rectangle<int>(roundToInt(kColTypeX), 0, roundToInt(kColTypeW), roundToInt(h)),
+                     Justification::centredLeft, 1, 0.85f);
 
     // BPM
-    g.setColour(rec_.bpm > 0.0 ? pal.bone.withAlpha(0.85f) : pal.dim);
-    g.setFont(Cua::mono(10.5f));
-    g.drawText(rec_.bpm > 0.0 ? String(roundToInt(rec_.bpm)) : "--",
-               Rectangle<float>(694.0f, 0.0f, 48.0f, h), Justification::centred, false);
+    g.drawText(rec_.bpm > 0.0 ? String(roundToInt(rec_.bpm)) : kDash,
+               Rectangle<float>(kColBpmX, 0.0f, kColBpmW, h), Justification::centredLeft, false);
 
     // Key
-    g.setColour(rec_.musicalKey.empty() ? pal.dim : pal.accHi);
-    g.drawText(rec_.musicalKey.empty() ? "--" : String(rec_.musicalKey),
-               Rectangle<float>(746.0f, 0.0f, 44.0f, h), Justification::centred, false);
+    const bool hasKey = !rec_.musicalKey.empty();
+    g.setColour((selected_ && hasKey) ? Cua::purpleHi : Cua::dim);
+    g.drawText(hasKey ? String(rec_.musicalKey) : kDash,
+               Rectangle<float>(kColKeyX, 0.0f, kColKeyW, h), Justification::centredLeft, false);
 
     // Length
-    g.setColour(pal.dim);
+    g.setColour(Cua::dim);
     g.drawText(formatDuration(rec_.durationSec),
-               Rectangle<float>(792.0f, 0.0f, 52.0f, h), Justification::centredRight, false);
-
-    // Drag grip dots on right
-    if (canDragSample(rec_) && w > 856.0f) {
-        g.setColour(hover_ || selected_ ? pal.acc : pal.dim.withAlpha(0.45f));
-        const float gx = w - 16.0f, gy = h * 0.5f - 4.0f;
-        for (int ry = 0; ry < 3; ++ry)
-            for (int cx = 0; cx < 2; ++cx)
-                g.fillEllipse(gx + static_cast<float>(cx) * 3.5f, gy + static_cast<float>(ry) * 3.5f, 1.8f, 1.8f);
-    }
+               Rectangle<float>(kColLenX, 0.0f, kColLenW, h), Justification::centredLeft, false);
 }
 
 void SampleTableComponent::RowComp::mouseMove(const MouseEvent&) {
@@ -471,7 +242,7 @@ void SampleTableComponent::RowComp::mouseDown(const MouseEvent& e) {
         owner_.showContextMenu(rec_);
         return;
     }
-    if (e.x < 28) {
+    if (e.x < 40) {
         if (owner_.onToggleFavorite) owner_.onToggleFavorite(rec_);
         return;
     }
@@ -488,12 +259,12 @@ void SampleTableComponent::RowComp::mouseDrag(const MouseEvent& e) {
 }
 
 void SampleTableComponent::RowComp::mouseDoubleClick(const MouseEvent& e) {
-    if (e.x >= 28 && owner_.onDoubleClickRow) owner_.onDoubleClickRow(rec_);
+    if (e.x >= 40 && owner_.onDoubleClickRow) owner_.onDoubleClickRow(rec_);
 }
 
 SampleTableComponent::SampleTableComponent(VaultzAudioProcessor& proc) : proc_(proc) {
     list_.setModel(this);
-    list_.setRowHeight(26);
+    list_.setRowHeight(28);
     list_.setColour(ListBox::backgroundColourId, Colours::transparentBlack);
     list_.setColour(ListBox::outlineColourId, Colours::transparentBlack);
     list_.getViewport()->setScrollBarsShown(true, false);
@@ -525,7 +296,7 @@ void SampleTableComponent::selectRelative(int delta, bool /*triggerPlay*/) {
     for (int i = 0; i < static_cast<int>(rows_.size()); ++i) {
         if (rows_[static_cast<std::size_t>(i)].id == selectedId_) { cur = i; break; }
     }
-    int next = (cur < 0) ? 0 : jlimit(0, static_cast<int>(rows_.size()) - 1, cur + delta);
+    const int next = (cur < 0) ? 0 : jlimit(0, static_cast<int>(rows_.size()) - 1, cur + delta);
     const auto& rec = rows_[static_cast<std::size_t>(next)];
     selectedId_ = rec.id;
     list_.scrollToEnsureRowIsOnscreen(next);
@@ -534,30 +305,27 @@ void SampleTableComponent::selectRelative(int delta, bool /*triggerPlay*/) {
 }
 
 void SampleTableComponent::paint(Graphics& g) {
-    const auto pal = palette();
-    paintOpticalWell(g, getLocalBounds().toFloat(), false);
-
     const auto hdr = getLocalBounds().toFloat().removeFromTop(26.0f);
-    g.setColour(Colours::white.withAlpha(0.036f));
+    g.setColour(Colours::white.withAlpha(0.024f));
     g.fillRect(hdr);
-    g.setColour(pal.edge);
+    g.setColour(Cua::seam);
     g.fillRect(hdr.withTop(hdr.getBottom() - 1.0f));
 
-    g.setColour(pal.dim);
-    g.setFont(Cua::mono(9.5f).withExtraKerningFactor(0.12f));
-    g.drawText(kStarEmpty, Rectangle<float>(6.0f, 0.0f, 22.0f, 26.0f), Justification::centred, false);
-    g.drawText("SAMPLE", Rectangle<float>(30.0f, 0.0f, 260.0f, 26.0f), Justification::centredLeft, false);
-    g.drawText("AUTHOR / PACK", Rectangle<float>(302.0f, 0.0f, 210.0f, 26.0f), Justification::centredLeft, false);
-    g.drawText("FOLDER", Rectangle<float>(524.0f, 0.0f, 60.0f, 26.0f), Justification::centred, false);
-    g.drawText("TYPE", Rectangle<float>(596.0f, 0.0f, 94.0f, 26.0f), Justification::centred, false);
-    g.drawText("BPM", Rectangle<float>(696.0f, 0.0f, 48.0f, 26.0f), Justification::centred, false);
-    g.drawText("KEY", Rectangle<float>(748.0f, 0.0f, 44.0f, 26.0f), Justification::centred, false);
-    g.drawText("LEN", Rectangle<float>(794.0f, 0.0f, 52.0f, 26.0f), Justification::centredRight, false);
+    g.setColour(Cua::faint);
+    g.setFont(Cua::css(9.5f, 600, 0.10f));
+    g.drawText(kStarFilled, Rectangle<float>(kColStarX, 0.0f, kColStarW, 26.0f), Justification::centredLeft, false);
+    g.drawText("SAMPLE", Rectangle<float>(kColNameX, 0.0f, kColNameW, 26.0f), Justification::centredLeft, false);
+    g.drawText("AUTHOR / PACK", Rectangle<float>(kColPackX, 0.0f, kColPackW, 26.0f), Justification::centredLeft, false);
+    g.drawText("FOLDER", Rectangle<float>(kColFolderX, 0.0f, kColFolderW, 26.0f), Justification::centredLeft, false);
+    g.drawText("TYPE", Rectangle<float>(kColTypeX, 0.0f, kColTypeW, 26.0f), Justification::centredLeft, false);
+    g.drawText("BPM", Rectangle<float>(kColBpmX, 0.0f, kColBpmW, 26.0f), Justification::centredLeft, false);
+    g.drawText("KEY", Rectangle<float>(kColKeyX, 0.0f, kColKeyW, 26.0f), Justification::centredLeft, false);
+    g.drawText("LEN", Rectangle<float>(kColLenX, 0.0f, kColLenW, 26.0f), Justification::centredLeft, false);
 
     if (rows_.empty()) {
-        g.setColour(pal.dim);
-        g.setFont(ChainedUpLookAndFeel::font(13.0f));
-        g.drawFittedText("No matching samples. Add Splice or iCloud Drive folders and click SCAN LIBRARY.",
+        g.setColour(Cua::faint);
+        g.setFont(Cua::css(11.5f, 400));
+        g.drawFittedText("No matching samples. Link Splice or iCloud folders and click SCAN LIBRARY.",
                          getLocalBounds().withTrimmedTop(26).reduced(24), Justification::centred, 2, 0.9f);
     }
 }
@@ -565,7 +333,7 @@ void SampleTableComponent::paint(Graphics& g) {
 void SampleTableComponent::resized() {
     auto r = getLocalBounds();
     r.removeFromTop(26);
-    list_.setBounds(r.reduced(2, 2));
+    list_.setBounds(r.withTrimmedTop(4));
 }
 
 Component* SampleTableComponent::refreshComponentForRow(int rowNumber, bool, Component* existing) {
@@ -604,14 +372,14 @@ void SampleTableComponent::showContextMenu(const vaultz::SampleRecord& rec) {
 WaveformWellComponent::WaveformWellComponent(VaultzAudioProcessor& proc) : proc_(proc) {}
 
 Rectangle<float> WaveformWellComponent::waveRect() const {
-    return { 12.0f, 40.0f, static_cast<float>(getWidth()) - 24.0f, jmax(20.0f, static_cast<float>(getHeight()) - 50.0f) };
+    return getLocalBounds().toFloat().reduced(8.0f, 6.0f);
 }
 
 void WaveformWellComponent::tick() {
+    const bool pl = proc_.uiState().playing.load(std::memory_order_relaxed);
+    const float ph = proc_.uiState().playheadNorm.load(std::memory_order_relaxed);
     const auto w = proc_.waveformSnapshot();
     const std::string id = proc_.selectedSampleId();
-    const float ph = proc_.uiState().playheadNorm.load(std::memory_order_relaxed);
-    const bool pl = proc_.uiState().playing.load(std::memory_order_relaxed);
     if (w.serial != lastSerial_ || id != lastSampleId_ || pl != lastPlaying_ || (pl && std::abs(ph - lastPlayhead_) > 0.002f)) {
         lastSerial_ = w.serial;
         lastSampleId_ = id;
@@ -622,61 +390,30 @@ void WaveformWellComponent::tick() {
 }
 
 void WaveformWellComponent::paint(Graphics& g) {
-    const auto pal = palette();
     const auto bounds = getLocalBounds().toFloat();
-    paintOpticalWell(g, bounds, true);
-
     if (dropHover_) {
-        g.setColour(pal.acc.withAlpha(0.16f));
-        g.fillRoundedRectangle(bounds.reduced(2.0f), 6.0f);
-        g.setColour(pal.acc);
-        g.drawRoundedRectangle(bounds.reduced(2.0f), 6.0f, 1.5f);
+        g.setColour(Cua::purple.withAlpha(0.16f));
+        g.fillRoundedRectangle(bounds.reduced(1.0f), 6.0f);
+        g.setColour(Cua::purple);
+        g.drawRoundedRectangle(bounds.reduced(1.0f), 6.0f, 1.5f);
     }
 
-    vaultz::SampleRecord rec;
-    const bool hasSel = proc_.selectedSampleRecord(rec);
     const auto wave = proc_.waveformSnapshot();
-    const String statusMsg = proc_.auditionStatus();
-
     const float ph = proc_.uiState().playheadNorm.load(std::memory_order_relaxed);
     const bool playing = proc_.uiState().playing.load(std::memory_order_relaxed);
 
     if (!wave.waveHi.empty()) {
         paintStudioWaveform(g, waveRect(), wave.waveLo, wave.waveHi, wave.waveRms, ph, playing);
     } else {
-        g.setColour(pal.dim);
-        g.setFont(ChainedUpLookAndFeel::font(12.0f));
+        vaultz::SampleRecord rec;
+        const bool hasSel = proc_.selectedSampleRecord(rec);
+        const String statusMsg = proc_.auditionStatus();
         const String emptyTxt = statusMsg.isNotEmpty()
             ? statusMsg
-            : (hasSel ? String("Loading sample waveform...") : (String("Select a sample to preview waveform") + kDot + "Drop folders anywhere to scan"));
+            : (hasSel ? String("Loading waveform...") : String("Select a sample to audition · Drop folders to scan"));
+        g.setColour(Cua::faint);
+        g.setFont(Cua::css(10.5f, 400));
         g.drawFittedText(emptyTxt, waveRect().toNearestInt(), Justification::centred, 2, 0.9f);
-    }
-
-    // Top HUD Pills inside optical well
-    if (hasSel) {
-        const String leftText = String(rec.displayName) + kDot + String(rec.author) + kDot + String(rec.packName);
-        const auto leftPill = Rectangle<float>(12.0f, 9.0f, jmin(370.0f, bounds.getWidth() - 230.0f), 24.0f);
-        paintStatusPill(g, leftPill, rec.cloudOnly ? pal.warn : (playing ? pal.ok : pal.acc), leftText);
-
-        String meta;
-        if (rec.bpm > 0.0) meta += String(roundToInt(rec.bpm)) + " BPM";
-        if (!rec.musicalKey.empty()) {
-            if (meta.isNotEmpty()) meta += kDot;
-            meta += String(rec.musicalKey);
-        }
-        if (rec.durationSec > 0.0) {
-            if (meta.isNotEmpty()) meta += kDot;
-            meta += formatDuration(rec.durationSec);
-        }
-        if (rec.sampleRate > 0) {
-            if (meta.isNotEmpty()) meta += kDot;
-            meta += String(rec.sampleRate / 1000.0, 1) + "kHz";
-        }
-        if (meta.isEmpty()) meta = String(vaultz::formName(rec.form));
-
-        const float rw = jlimit(140.0f, 224.0f, GlyphArrangement::getStringWidth(ChainedUpLookAndFeel::font(11.5f), meta) + 34.0f);
-        const auto rightPill = Rectangle<float>(bounds.getRight() - rw - 12.0f, 9.0f, rw, 24.0f);
-        paintStatusPill(g, rightPill, pal.ref, meta);
     }
 }
 
@@ -689,41 +426,47 @@ void WaveformWellComponent::mouseDown(const MouseEvent& e) {
 
 void WaveformWellComponent::mouseDrag(const MouseEvent& e) {
     const auto wr = waveRect();
-    if (e.position.y < wr.getY() - 10.0f) return;
     const double norm = jlimit(0.0, 0.999, static_cast<double>(e.position.x - wr.getX()) / jmax(1.0f, wr.getWidth()));
     proc_.seekNormalized(norm);
 }
 
 void SampleDragHandle::paint(Graphics& g) {
-    const auto pal = palette();
     const auto r = getLocalBounds().toFloat().reduced(0.5f);
     vaultz::SampleRecord rec;
     const bool hasSel = proc_.selectedSampleRecord(rec) && canDragSample(rec);
 
-    g.setColour(dragging_ ? pal.accLo : pal.well);
-    g.fillRoundedRectangle(r, 7.0f);
+    g.setColour(dragging_ ? Cua::purpleLo : Cua::well);
+    g.fillRoundedRectangle(r, 4.0f);
 
-    // Subtle dashed outline matching .btn dashed drag target
+    // Dashed V5 border matching .drag-pad
     const float dashes[2] = { 4.0f, 3.0f };
     Path border;
-    border.addRoundedRectangle(r, 7.0f);
-    PathStrokeType pst(1.1f);
+    border.addRoundedRectangle(r, 4.0f);
+    PathStrokeType pst(1.0f);
     Path dashed;
     pst.createDashedStroke(dashed, border, dashes, 2);
-    g.setColour(hasSel ? (dragging_ ? pal.accHi : pal.edgeAccent) : pal.edge);
+    g.setColour(hasSel ? (dragging_ ? Cua::purpleHi : Cua::edge) : Cua::seam);
     g.fillPath(dashed);
 
-    g.setColour(hasSel ? pal.acc : pal.dim);
-    const float gx = 16.0f, gy = r.getCentreY() - 5.0f;
+    const String txt = !hasSel ? (rec.cloudOnly ? "ICLOUD ONLY" : "DRAG SAMPLE") : "DRAG SAMPLE";
+    const auto f = Cua::css(9.5f, 600, 0.08f);
+    const float tw = GlyphArrangement::getStringWidth(f, txt);
+    const float iconW = 8.0f;
+    const float gap = 8.0f;
+    const float totalW = iconW + gap + tw;
+    const float startX = r.getCentreX() - totalW * 0.5f;
+
+    // 2x3 drag grip dots
+    g.setColour(hasSel ? Cua::dim : Cua::faint);
+    const float gy = r.getCentreY() - 4.0f;
     for (int row = 0; row < 3; ++row)
         for (int col = 0; col < 2; ++col)
-            g.fillEllipse(gx + static_cast<float>(col) * 4.5f, gy + static_cast<float>(row) * 4.5f, 2.3f, 2.3f);
+            g.fillEllipse(startX + static_cast<float>(col) * 4.0f, gy + static_cast<float>(row) * 3.5f, 1.8f, 1.8f);
 
-    g.setColour(hasSel ? pal.bone : pal.dim);
-    g.setFont(ChainedUpLookAndFeel::font(12.0f));
-    const String txt = !hasSel ? (rec.cloudOnly ? "download from iCloud first" : "select a sample to drag")
-                               : "DRAG SAMPLE";
-    g.drawText(txt, r.withTrimmedLeft(28.0f).withTrimmedRight(10.0f), Justification::centred, true);
+    g.setColour(hasSel ? Cua::dim : Cua::faint);
+    g.setFont(f);
+    g.drawText(txt, Rectangle<float>(startX + iconW + gap, r.getY(), tw + 6.0f, r.getHeight()),
+               Justification::centredLeft, false);
 }
 
 void SampleDragHandle::mouseDrag(const MouseEvent& e) {
@@ -748,8 +491,8 @@ EditTagsOverlay::EditTagsOverlay() {
 
     auto setupLbl = [this](Label& l, const String& t) {
         l.setText(t, dontSendNotification);
-        l.setFont(ChainedUpLookAndFeel::caption());
-        l.setColour(Label::textColourId, Cua::dim);
+        l.setFont(Cua::css(9.5f, 600, 0.10f));
+        l.setColour(Label::textColourId, Cua::faint);
         l.setJustificationType(Justification::centredLeft);
         l.setBorderSize({});
         addAndMakeVisible(l);
@@ -764,8 +507,9 @@ EditTagsOverlay::EditTagsOverlay() {
     setupLbl(keyLbl_, "KEY");
 
     for (auto* ed : { &authorEdit_, &packEdit_, &bpmEdit_, &keyEdit_ }) {
-        ed->setFont(ChainedUpLookAndFeel::font(12.5f));
+        ed->setFont(Cua::css(11.0f, 400));
         ed->setJustification(Justification::centredLeft);
+        ed->setIndents(8, 5);
         addAndMakeVisible(ed);
     }
 
@@ -782,6 +526,7 @@ EditTagsOverlay::EditTagsOverlay() {
         catBox_.addItem(String(vaultz::categoryName(static_cast<vaultz::SampleCategory>(i))), i + 1);
     addAndMakeVisible(catBox_);
 
+    saveSampleBtn_.getProperties().set("primary", true);
     saveSampleBtn_.setToggleState(true, dontSendNotification);
     saveSampleBtn_.onClick = [this] {
         vaultz::SampleOverride ov;
@@ -848,22 +593,20 @@ void EditTagsOverlay::openFor(const vaultz::SampleRecord& rec) {
 }
 
 void EditTagsOverlay::paint(Graphics& g) {
-    const auto pal = palette();
-    g.setColour(Colours::black.withAlpha(0.62f));
+    g.setColour(Colours::black.withAlpha(0.68f));
     g.fillRect(getLocalBounds());
 
     const auto d = dialogRect().toFloat();
-    paintGlassCard(g, d, true);
-    g.setColour(pal.panel2.withAlpha(0.92f));
-    g.fillRoundedRectangle(d.reduced(1.0f), 8.0f);
-    g.setColour(pal.edgeHi);
-    g.drawRoundedRectangle(d, 9.0f, 1.0f);
+    g.setGradientFill(ColourGradient(Cua::deckTop, 0.0f, d.getY(), Cua::deckBot, 0.0f, d.getBottom(), false));
+    g.fillRoundedRectangle(d, 8.0f);
+    g.setColour(Cua::edge);
+    g.drawRoundedRectangle(d.reduced(0.5f), 8.0f, 1.0f);
 
-    paintSectionTitle(g, "RE-TAG SAMPLE / PACK", d.withTrimmedTop(14.0f).withHeight(22.0f).reduced(18.0f, 0.0f), 20.0f);
-    g.setColour(pal.dim);
-    g.setFont(ChainedUpLookAndFeel::font(11.5f));
+    Cua::studio::paintModuleTitle(g, "Re-Tag Sample / Pack", d.getX() + 18.0f, d.getY() + 14.0f, 20.0f);
+    g.setColour(Cua::faint);
+    g.setFont(Cua::css(10.5f, 400));
     g.drawFittedText(String(target_.displayName + target_.extension),
-                     Rectangle<int>(roundToInt(d.getX() + 18), roundToInt(d.getY() + 38), roundToInt(d.getWidth() - 36), 18),
+                     Rectangle<int>(roundToInt(d.getX() + 18), roundToInt(d.getY() + 36), roundToInt(d.getWidth() - 36), 18),
                      Justification::centredLeft, 1, 0.85f);
 }
 
@@ -915,8 +658,8 @@ ExportOverlay::ExportOverlay(VaultzAudioProcessor& proc) : proc_(proc) {
 
     auto setupLbl = [this](Label& l, const String& t) {
         l.setText(t, dontSendNotification);
-        l.setFont(ChainedUpLookAndFeel::caption());
-        l.setColour(Label::textColourId, Cua::dim);
+        l.setFont(Cua::css(9.5f, 600, 0.10f));
+        l.setColour(Label::textColourId, Cua::faint);
         l.setJustificationType(Justification::centredLeft);
         l.setBorderSize({});
         addAndMakeVisible(l);
@@ -929,7 +672,8 @@ ExportOverlay::ExportOverlay(VaultzAudioProcessor& proc) : proc_(proc) {
 
     const auto defDest = File::getSpecialLocation(File::userMusicDirectory).getChildFile("VAULTZ Organized Library");
     destEdit_.setText(defDest.getFullPathName(), dontSendNotification);
-    destEdit_.setFont(ChainedUpLookAndFeel::font(11.5f));
+    destEdit_.setFont(Cua::css(10.5f, 400));
+    destEdit_.setIndents(8, 5);
     destEdit_.onTextChange = [this] { updatePreview(); };
     addAndMakeVisible(destEdit_);
 
@@ -954,14 +698,15 @@ ExportOverlay::ExportOverlay(VaultzAudioProcessor& proc) : proc_(proc) {
     modeBox_.setSelectedId(1, dontSendNotification);
     addAndMakeVisible(modeBox_);
 
-    previewLbl_.setFont(Cua::mono(10.5f));
-    previewLbl_.setColour(Label::textColourId, Cua::dim);
+    previewLbl_.setFont(Cua::css(9.5f, 400));
+    previewLbl_.setColour(Label::textColourId, Cua::faint);
     addAndMakeVisible(previewLbl_);
 
-    statusLbl_.setFont(ChainedUpLookAndFeel::font(11.5f));
+    statusLbl_.setFont(Cua::css(10.5f, 500));
     statusLbl_.setColour(Label::textColourId, Cua::ink);
     addAndMakeVisible(statusLbl_);
 
+    exportBtn_.getProperties().set("primary", true);
     exportBtn_.setToggleState(true, dontSendNotification);
     exportBtn_.onClick = [this] { runExport(); };
     openFinderBtn_.onClick = [this] {
@@ -995,15 +740,11 @@ void ExportOverlay::open(const vaultz::FilterState& filter, int allCount, int fi
                                     ? "Selected Pack (select a pack first)"
                                     : "Selected Pack: " + String(selectedPack) + " (" + String(packCount) + ")");
     scopeBox_.setItemEnabled(3, !selectedPack.empty());
-    if (defaultScope == 2 && !selectedPack.empty()) {
-        scopeBox_.setSelectedId(3, dontSendNotification);
-    } else if (defaultScope == 0) {
-        scopeBox_.setSelectedId(1, dontSendNotification);
-    } else {
-        scopeBox_.setSelectedId(2, dontSendNotification);
-    }
+    if (defaultScope == 2 && !selectedPack.empty()) scopeBox_.setSelectedId(3, dontSendNotification);
+    else if (defaultScope == 0) scopeBox_.setSelectedId(1, dontSendNotification);
+    else scopeBox_.setSelectedId(2, dontSendNotification);
 
-    statusLbl_.setText("Non-destructive: original Splice & iCloud files are never moved or deleted.", dontSendNotification);
+    statusLbl_.setText({}, dontSendNotification);
     updatePreview();
     setVisible(true);
     toFront(true);
@@ -1035,7 +776,7 @@ void ExportOverlay::runExport() {
         proc_.cancelExport();
         return;
     }
-    const int scopeIdx = scopeBox_.getSelectedId() - 1; // 0=All, 1=Filtered, 2=Pack
+    const int scopeIdx = scopeBox_.getSelectedId() - 1;
     auto recs = proc_.collectExportRecords(filter_, scopeIdx, selAuthor_, selPack_);
     if (recs.empty()) {
         statusLbl_.setText("No samples match this export scope.", dontSendNotification);
@@ -1077,19 +818,16 @@ void ExportOverlay::refreshProgress() {
 }
 
 void ExportOverlay::paint(Graphics& g) {
-    const auto pal = palette();
-    g.setColour(Colours::black.withAlpha(0.62f));
+    g.setColour(Colours::black.withAlpha(0.68f));
     g.fillRect(getLocalBounds());
 
     const auto d = dialogRect().toFloat();
-    paintGlassCard(g, d, true);
-    g.setColour(pal.panel2.withAlpha(0.94f));
-    g.fillRoundedRectangle(d.reduced(1.0f), 8.0f);
-    g.setColour(pal.edgeHi);
-    g.drawRoundedRectangle(d, 9.0f, 1.0f);
+    g.setGradientFill(ColourGradient(Cua::deckTop, 0.0f, d.getY(), Cua::deckBot, 0.0f, d.getBottom(), false));
+    g.fillRoundedRectangle(d, 8.0f);
+    g.setColour(Cua::edge);
+    g.drawRoundedRectangle(d.reduced(0.5f), 8.0f, 1.0f);
 
-    paintSectionTitle(g, "EXPORT ORGANIZED SAMPLE FOLDERS",
-                      d.withTrimmedTop(14.0f).withHeight(22.0f).reduced(18.0f, 0.0f), 20.0f);
+    Cua::studio::paintModuleTitle(g, "Export Organized Sample Folders", d.getX() + 18.0f, d.getY() + 14.0f, 20.0f);
 }
 
 void ExportOverlay::resized() {
@@ -1142,141 +880,40 @@ bool ExportOverlay::keyPressed(const KeyPress& k) {
 
 VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
     : proc_(p),
-      dawSyncBtn_("SYNC", p.apvts, VzIds::dawSync, "Sync loop audition speed to DAW BPM."),
-      loopTabs_(p.apvts, VzIds::loopMode, StringArray { "AUTO", "LOOP", "1-SHOT" }, "Loop playback mode."),
-      pitchKnob_("PITCH", p.apvts, VzIds::pitch, "Transpose auditioned samples (-12 to +12 semitones)."),
-      gainKnob_("LEVEL", p.apvts, VzIds::auditionGain, "Sample audition preview level."),
-      authorList_("AUTHOR", false),
-      packList_("PACK / PACK TYPE", true),
-      formList_("LOOPS / ONE-SHOTS", false),
-      categoryList_("SAMPLE TYPE", false),
+      authorList_("Author", false),
+      packList_("Pack / Pack Type", false),
+      formList_("Loops / One-Shots", true),
+      categoryList_("Sample Type", true),
       sampleTable_(p),
+      keyChoice_("key", { "Key: All" }),
+      bpmChoice_("bpm", { "All BPM", "< 100", String::fromUTF8("100\xe2\x80\x93" "120"),
+                          String::fromUTF8("120\xe2\x80\x93" "132"), String::fromUTF8("132\xe2\x80\x93" "150"), "150+" }),
+      sortChoice_("sort", { "Name", "Author", "Pack", "Type", "BPM", "Length", "Favorites" }),
       waveformView_(p),
-      autoPlayBtn_("AUTO", p.apvts, VzIds::autoPlay, "Automatically audition samples when clicked."),
+      loopTabs_(p.apvts, VzIds::loopMode, StringArray { "Auto", "Loop", "1-Shot" }, true),
       dragHandle_(p),
-      bypassBtn_("BYPASS", p.apvts, VzIds::bypass, "Bypass VAULTZ sample audition output."),
-      targetBpmField_("BPM", p.apvts, VzIds::targetBpm, "Manual audition BPM when DAW Sync is off.", 34),
-      outputField_("OUT", p.apvts, VzIds::output, "Master audition output trim.", 32),
+      leds_(p.outLevel),
       exportOverlay_(p) {
-    setLookAndFeel(&laf_);
     setWantsKeyboardFocus(true);
     Cua::addListener(this);
     proc_.libraryChanged.addChangeListener(this);
     proc_.waveformChanged.addChangeListener(this);
 
-    addAndMakeVisible(finishPicker_);
-
-    // ---- Sidebar: SOURCES ----
-    addSourceBtn_.setTooltip("Add a custom sample folder to VAULTZ.");
-    addSourceBtn_.onClick = [this] { addFolderChooser(); };
-    addAndMakeVisible(addSourceBtn_);
-
-    spliceBtn_.getProperties().set("subtleActive", true);
-    spliceBtn_.setTooltip("Link or inspect your Splice Sounds folder (~/Splice/Sounds).");
-    spliceBtn_.onClick = [this] { handleSpliceShortcut(); };
-    addAndMakeVisible(spliceBtn_);
-
-    icloudBtn_.getProperties().set("subtleActive", true);
-    icloudBtn_.getProperties().set("noCaps", true);
-    icloudBtn_.setTooltip("Link or pick a folder inside iCloud Drive.");
-    icloudBtn_.onClick = [this] { handleICloudShortcut(); };
-    addAndMakeVisible(icloudBtn_);
-
-    sourcesList_.onAddRequested = [this] { addFolderChooser(); };
-    sourcesList_.onRemove = [this](std::size_t idx) { proc_.removeSourceFolder(idx); };
-    addAndMakeVisible(sourcesList_);
-
-    scanBtn_.setToggleState(true, dontSendNotification);
-    scanBtn_.setTooltip("Scan configured Splice, iCloud Drive, and custom folders.");
-    scanBtn_.onClick = [this] {
-        if (proc_.isScanning()) proc_.cancelScan();
-        else proc_.startScan();
-    };
-    addAndMakeVisible(scanBtn_);
-
-    // ---- Sidebar: FILTERS ----
-    resetFiltersBtn_.setTooltip("Clear all hierarchy and tag filters.");
-    resetFiltersBtn_.onClick = [this] {
-        filter_ = {};
-        searchEditor_.clear();
-        proc_.setFilterState(filter_);
-        refreshLibraryView();
-    };
-    addAndMakeVisible(resetFiltersBtn_);
-
-    auto setupFilterLbl = [this](Label& l, const String& txt) {
-        l.setText(txt, dontSendNotification);
-        l.setFont(ChainedUpLookAndFeel::caption());
-        l.setColour(Label::textColourId, Cua::dim);
-        l.setJustificationType(Justification::centredLeft);
-        l.setBorderSize({});
-        addAndMakeVisible(l);
-    };
-    setupFilterLbl(packTypeLbl_, "PACK TYPE");
-    setupFilterLbl(keyLbl_, "KEY");
-    setupFilterLbl(bpmLbl_, "BPM");
-    setupFilterLbl(sortLbl_, "SORT");
-
-    packTypeBox_.onChange = [this] {
-        if (syncingCombos_) return;
-        filter_.selectedPackType = packTypeBox_.getSelectedId() <= 1 ? "" : packTypeBox_.getText().toStdString();
-        filter_.selectedPack.clear();
-        proc_.setFilterState(filter_);
-        refreshLibraryView();
-    };
-    keyBox_.onChange = [this] {
-        if (syncingCombos_) return;
-        filter_.keyFilter = keyBox_.getSelectedId() <= 1 ? "" : keyBox_.getText().toStdString();
-        proc_.setFilterState(filter_);
-        refreshLibraryView();
-    };
-    bpmBox_.addItemList({ "All BPM", "< 100", "100 - 120", "120 - 132", "132 - 150", "150+" }, 1);
-    bpmBox_.setSelectedId(1, dontSendNotification);
-    bpmBox_.onChange = [this] {
-        if (syncingCombos_) return;
-        filter_.bpmRangeIdx = jmax(0, bpmBox_.getSelectedId() - 1);
-        proc_.setFilterState(filter_);
-        refreshLibraryView();
-    };
-    sortBox_.addItemList({ "Name", "Author", "Pack", "Sample Type", "BPM", "Length", "Favorites" }, 1);
-    sortBox_.setSelectedId(1, dontSendNotification);
-    sortBox_.onChange = [this] {
-        if (syncingCombos_) return;
-        filter_.sortBy = static_cast<vaultz::SortBy>(jmax(0, sortBox_.getSelectedId() - 1));
-        proc_.setFilterState(filter_);
-        refreshLibraryView();
-    };
-
-    addAndMakeVisible(packTypeBox_);
-    addAndMakeVisible(keyBox_);
-    addAndMakeVisible(bpmBox_);
-    addAndMakeVisible(sortBox_);
-
-    // ---- Sidebar: AUDITION ----
-    addAndMakeVisible(dawSyncBtn_);
-    addAndMakeVisible(loopTabs_);
-    addAndMakeVisible(pitchKnob_);
-    addAndMakeVisible(gainKnob_);
-
-    // ---- Top Utility Bar ----
-    searchEditor_.setFont(ChainedUpLookAndFeel::font(12.0f));
-    searchEditor_.setTextToShowWhenEmpty("Search samples, authors, packs, BPM, key...", Cua::faint);
-    searchEditor_.setIndents(10, 6);
+    // ---- Header ----
+    searchEditor_.getProperties().set("search", true);
+    searchEditor_.setFont(Cua::css(10.0f, 400, 0.06f));
+    searchEditor_.setTextToShowWhenEmpty("SEARCH SAMPLES, PACKS, BPM, KEY", Cua::faint);
+    searchEditor_.setIndents(34, 7);
     searchEditor_.onTextChange = [this] {
         filter_.searchQuery = searchEditor_.getText().toStdString();
         proc_.setFilterState(filter_);
         refreshLibraryView();
     };
-    addAndMakeVisible(searchEditor_);
-
-    clearSearchBtn_.setTooltip("Clear search query.");
-    clearSearchBtn_.onClick = [this] {
+    searchEditor_.onEscapeKey = [this] {
         searchEditor_.clear();
-        filter_.searchQuery.clear();
-        proc_.setFilterState(filter_);
-        refreshLibraryView();
+        grabKeyboardFocus();
     };
-    addAndMakeVisible(clearSearchBtn_);
+    addAndMakeVisible(searchEditor_);
 
     favFilterBtn_.setClickingTogglesState(true);
     favFilterBtn_.setTooltip("Show favorite samples only.");
@@ -1298,7 +935,9 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
     exportBtn_.onClick = [this] { openExportDialog(1); };
     addAndMakeVisible(exportBtn_);
 
-    // ---- 4-Level Hierarchy Columns ----
+    addAndMakeVisible(finishPicker_);
+
+    // ---- Visual stage: 4-column browser ----
     authorList_.onSelect = [this](int row, const vaultz::FacetItem& item) {
         filter_.selectedAuthor = (row == 0) ? "" : item.name;
         filter_.selectedPack.clear();
@@ -1320,18 +959,16 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
         proc_.setFilterState(filter_);
         refreshLibraryView();
     };
+    for (Component* c : std::initializer_list<Component*> { &authorList_, &packList_, &formList_, &categoryList_ })
+        addAndMakeVisible(c);
 
-    addAndMakeVisible(authorList_);
-    addAndMakeVisible(packList_);
-    addAndMakeVisible(formList_);
-    addAndMakeVisible(categoryList_);
-
-    // ---- Samples Table ----
+    // ---- Visual stage: Sample table ----
     sampleTable_.onSelectRow = [this](const vaultz::SampleRecord& rec) {
         const bool autoPlay = proc_.apvts.getRawParameterValue(VzIds::autoPlay)->load() > 0.5f;
         proc_.selectSample(rec.id, autoPlay);
         sampleTable_.setSelectedId(rec.id);
-        repaint();
+        refreshTelemetry();
+        dragHandle_.repaint();
     };
     sampleTable_.onDoubleClickRow = [this](const vaultz::SampleRecord& rec) {
         if (rec.id == proc_.selectedSampleId() && proc_.isPreviewPlaying()) {
@@ -1339,6 +976,7 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
         } else {
             proc_.selectSample(rec.id, true);
             sampleTable_.setSelectedId(rec.id);
+            refreshTelemetry();
         }
     };
     sampleTable_.onToggleFavorite = [this](const vaultz::SampleRecord& rec) {
@@ -1355,28 +993,92 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
     };
     addAndMakeVisible(sampleTable_);
 
-    // ---- Waveform & Right Export/Audition Deck ----
+    // ---- Control Deck Module 1: Sources & Filters ----
+    scanBtn_.getProperties().set("primary", true);
+    scanBtn_.setToggleState(true, dontSendNotification);
+    scanBtn_.setTooltip("Scan configured Splice, iCloud Drive, and custom folders.");
+    scanBtn_.onClick = [this] {
+        if (proc_.isScanning()) proc_.cancelScan();
+        else proc_.startScan();
+    };
+    addAndMakeVisible(scanBtn_);
+
+    spliceBtn_.setTooltip("Link or inspect your Splice Sounds folder (~/Splice/Sounds).");
+    spliceBtn_.onClick = [this] { handleSpliceShortcut(); };
+    addAndMakeVisible(spliceBtn_);
+
+    icloudBtn_.setTooltip("Link or pick a folder inside iCloud Drive.");
+    icloudBtn_.onClick = [this] { handleICloudShortcut(); };
+    addAndMakeVisible(icloudBtn_);
+
+    keyChoice_.box.setTooltip("Filter samples by musical key.");
+    keyChoice_.box.onChange = [this] {
+        if (syncingCombos_) return;
+        const int id = keyChoice_.box.getSelectedId();
+        filter_.keyFilter = id <= 1 ? "" : keyChoice_.box.getText().fromFirstOccurrenceOf("Key: ", false, true).toStdString();
+        proc_.setFilterState(filter_);
+        refreshLibraryView();
+    };
+    bpmChoice_.box.setTooltip("Filter samples by BPM range.");
+    bpmChoice_.box.setSelectedId(1, dontSendNotification);
+    bpmChoice_.box.onChange = [this] {
+        if (syncingCombos_) return;
+        filter_.bpmRangeIdx = jmax(0, bpmChoice_.box.getSelectedId() - 1);
+        proc_.setFilterState(filter_);
+        refreshLibraryView();
+    };
+    sortChoice_.box.setTooltip("Sort matching samples.");
+    sortChoice_.box.setSelectedId(1, dontSendNotification);
+    sortChoice_.box.onChange = [this] {
+        if (syncingCombos_) return;
+        filter_.sortBy = static_cast<vaultz::SortBy>(jmax(0, sortChoice_.box.getSelectedId() - 1));
+        proc_.setFilterState(filter_);
+        refreshLibraryView();
+    };
+    for (Component* c : std::initializer_list<Component*> { &keyChoice_, &bpmChoice_, &sortChoice_ })
+        addAndMakeVisible(c);
+
+    // ---- Control Deck Module 2: Audition Waveform ----
     addAndMakeVisible(waveformView_);
 
+    // ---- Control Deck Module 3: Audition ----
+    auto& s = proc_.apvts;
+    dawSyncBtn_.attach(s, VzIds::dawSync);
+    dawSyncBtn_.setTooltip("Sync loop audition speed to DAW BPM.");
+    loopTabs_.setTooltip("Loop playback mode.");
+    pitchKnob_.attach(s, VzIds::pitch);
+    pitchKnob_.slider.setTooltip("Transpose auditioned samples (-12 to +12 semitones).");
+    gainKnob_.attach(s, VzIds::auditionGain);
+    gainKnob_.slider.setTooltip("Sample audition preview level.");
+
+    playBtn_.getProperties().set("primary", true);
+    playBtn_.setToggleState(true, dontSendNotification);
     playBtn_.setTooltip("Play or stop previewing the selected sample (Space).");
     playBtn_.onClick = [this] { proc_.togglePlay(); };
-    addAndMakeVisible(playBtn_);
-
-    addAndMakeVisible(autoPlayBtn_);
 
     revealBtn_.setTooltip("Reveal the selected sample in Finder (also downloads iCloud placeholders).");
     revealBtn_.onClick = [this] {
         vaultz::SampleRecord rec;
         if (proc_.selectedSampleRecord(rec)) revealInFinder(rec);
     };
-    addAndMakeVisible(revealBtn_);
+    dragHandle_.setTooltip("Drag the selected sample straight into your DAW.");
 
-    addAndMakeVisible(dragHandle_);
+    for (Component* c : std::initializer_list<Component*> { &dawSyncBtn_, &loopTabs_, &pitchKnob_, &gainKnob_,
+                                                            &playBtn_, &revealBtn_, &dragHandle_ })
+        addAndMakeVisible(c);
 
-    // ---- Bottom Bar ----
-    addAndMakeVisible(bypassBtn_);
-    addAndMakeVisible(targetBpmField_);
-    addAndMakeVisible(outputField_);
+    // ---- Footer ----
+    bypassBtn_.attach(s, VzIds::bypass);
+    bypassBtn_.setTooltip("Bypass VAULTZ sample audition output.");
+    targetBpmField_.attach(s, VzIds::targetBpm);
+    targetBpmField_.slider.textFromValueFunction = [](double v) { return String(v, 1); };
+    targetBpmField_.slider.updateText();
+    targetBpmField_.slider.setTooltip("Manual audition BPM when DAW Sync is off.");
+    outputField_.attach(s, VzIds::output);
+    outputField_.slider.setTooltip("Master audition output trim.");
+
+    for (Component* c : std::initializer_list<Component*> { &bypassBtn_, &targetBpmField_, &outputField_, &leds_ })
+        addAndMakeVisible(c);
 
     // ---- Modal Overlays (hidden by default) ----
     editTagsOverlay_.onSaveSample = [this](const std::string& id, const vaultz::SampleOverride& ov) {
@@ -1399,8 +1101,12 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
     };
     addChildComponent(exportOverlay_);
 
+    setLookAndFeel(&laf_); // after all children exist so every control picks up the V5 LookAndFeel
+    setSize(kWidth, kHeight);
+
     filter_ = proc_.currentFilterState();
     refreshLibraryView();
+    timerCallback();
     startTimerHz(15);
 }
 
@@ -1413,7 +1119,7 @@ VaultzPanel::~VaultzPanel() {
 }
 
 void VaultzPanel::finishChanged() {
-    laf_.applyVaultzColours();
+    laf_.applyColours();
     Cua::refreshTree(*this);
 }
 
@@ -1422,20 +1128,48 @@ void VaultzPanel::changeListenerCallback(ChangeBroadcaster* src) {
         filter_ = proc_.currentFilterState();
         refreshLibraryView();
     } else if (src == &proc_.waveformChanged) {
-        repaint();
+        refreshTelemetry();
+        waveformView_.repaint();
+    }
+}
+
+void VaultzPanel::refreshTelemetry() {
+    String waveTxt;
+    vaultz::SampleRecord selRec;
+    if (proc_.selectedSampleRecord(selRec)) {
+        waveTxt = String(selRec.displayName) + String(selRec.extension);
+        if (selRec.bpm > 0.0) waveTxt += kDot + String(roundToInt(selRec.bpm)) + " BPM";
+        if (!selRec.musicalKey.empty()) waveTxt += kDot + String(selRec.musicalKey);
+    }
+    if (waveTxt != waveTelemetryText_) {
+        waveTelemetryText_ = waveTxt;
+        repaint(waveTelemetryRect_);
+    }
+
+    String footTxt;
+    if (proc_.isScanning()) {
+        footTxt = "SCANNING " + formatWithCommas(proc_.scanProgress().filesDiscovered) + " FILES";
+    } else {
+        footTxt = String(proc_.activeTargetBpm(), 1) + " BPM" + kDot
+                + formatWithCommas(totalLibraryCount_) + " SAMPLES";
+    }
+    if (footTxt != footerTelemetryText_) {
+        footerTelemetryText_ = footTxt;
+        repaint(footerTelemetryRect_);
     }
 }
 
 void VaultzPanel::timerCallback() {
     const bool playing = proc_.isPreviewPlaying();
-    playBtn_.setButtonText(playing ? "STOP" : "PLAY");
-    playBtn_.setToggleState(playing, dontSendNotification);
+    const String playLbl = playing ? "Stop" : "Play";
+    if (playBtn_.getButtonText() != playLbl) playBtn_.setButtonText(playLbl);
 
     const bool dawSync = proc_.apvts.getRawParameterValue(VzIds::dawSync)->load() > 0.5f;
     targetBpmField_.setEnabled(!dawSync);
 
     const bool scanning = proc_.isScanning();
-    scanBtn_.setButtonText(scanning ? "CANCEL SCAN" : "SCAN LIBRARY");
+    const String scanLbl = scanning ? "Cancel" : "Scan Library";
+    if (scanBtn_.getButtonText() != scanLbl) scanBtn_.setButtonText(scanLbl);
     scanBtn_.setToggleState(!scanning, dontSendNotification);
 
     vaultz::SampleRecord selRec;
@@ -1443,8 +1177,9 @@ void VaultzPanel::timerCallback() {
     editTagsBtn_.setEnabled(hasSel);
     revealBtn_.setEnabled(hasSel);
 
+    refreshTelemetry();
+    waveformView_.tick();
     if (exportOverlay_.isVisible()) exportOverlay_.refreshProgress();
-    if (scanning) repaint();
 }
 
 void VaultzPanel::refreshLibraryView() {
@@ -1453,67 +1188,56 @@ void VaultzPanel::refreshLibraryView() {
     proc_.queryLibrary(filter_, authors, packs, forms, cats, visibleRows_, packTypes, keys,
                        totalLibraryCount_, totalAuthors_, totalPacks_);
 
-    authorList_.setItems(std::move(authors), String(filter_.selectedAuthor));
+    authorList_.setItems(std::move(authors), String(filter_.selectedAuthor), -1, formatWithCommas(totalLibraryCount_));
     packList_.setItems(std::move(packs), String(filter_.selectedPack));
     formList_.setItems(std::move(forms), {}, filter_.formFilter);
     categoryList_.setItems(std::move(cats), {}, filter_.categoryFilter);
 
-    // Keep source list & quick toggle badges synced
+    // Sync Splice & iCloud source buttons + per-source counts
     const auto srcs = proc_.getSources();
-    sourcesList_.setSources(srcs, proc_.getSourceCounts());
-
+    const auto counts = proc_.getSourceCounts();
     const auto spDir = VaultzAudioProcessor::defaultSpliceDir();
     const auto icDir = VaultzAudioProcessor::defaultICloudDir();
     bool hasSp = false, hasIc = false;
-    for (const auto& s : srcs) {
-        if (s.label == "Splice" || s.path == spDir.getFullPathName().toStdString()) hasSp = true;
-        if (s.label.find("iCloud") != std::string::npos || s.path.find("CloudDocs") != std::string::npos ||
-            s.path == icDir.getFullPathName().toStdString()) hasIc = true;
+    int spCount = 0, icCount = 0;
+    for (std::size_t i = 0; i < srcs.size(); ++i) {
+        const auto& s = srcs[i];
+        const int c = i < counts.size() ? counts[i] : 0;
+        if (s.label == "Splice" || s.path == spDir.getFullPathName().toStdString()) {
+            hasSp = true;
+            spCount += c;
+        }
+        if (s.label.find("iCloud") != std::string::npos || s.path.find("CloudDocs") != std::string::npos
+            || s.path == icDir.getFullPathName().toStdString()) {
+            hasIc = true;
+            icCount += c;
+        }
     }
     spliceBtn_.setToggleState(hasSp, dontSendNotification);
+    spliceBtn_.setButtonText(spCount > 0 ? ("Splice (" + formatCompactCount(spCount) + ")") : "Splice");
     icloudBtn_.setToggleState(hasIc, dontSendNotification);
+    icloudBtn_.setButtonText(icCount > 0 ? ("iCloud (" + formatCompactCount(icCount) + ")") : "iCloud");
 
     syncingCombos_ = true;
-    packTypeBox_.clear(dontSendNotification);
-    packTypeBox_.addItem("All Types", 1);
-    int ptId = 2, selPt = 1;
-    for (const auto& pt : packTypes) {
-        packTypeBox_.addItem(String(pt), ptId);
-        if (pt == filter_.selectedPackType) selPt = ptId;
-        ++ptId;
-    }
-    packTypeBox_.setSelectedId(selPt, dontSendNotification);
-
-    keyBox_.clear(dontSendNotification);
-    keyBox_.addItem("All Keys", 1);
+    keyChoice_.box.clear(dontSendNotification);
+    keyChoice_.box.addItem("Key: All", 1);
     int kId = 2, selK = 1;
     for (const auto& k : keys) {
-        keyBox_.addItem(String(k), kId);
+        keyChoice_.box.addItem("Key: " + String(k), kId);
         if (k == filter_.keyFilter) selK = kId;
         ++kId;
     }
-    keyBox_.setSelectedId(selK, dontSendNotification);
+    keyChoice_.box.setSelectedId(selK, dontSendNotification);
 
-    bpmBox_.setSelectedId(filter_.bpmRangeIdx + 1, dontSendNotification);
-    sortBox_.setSelectedId(static_cast<int>(filter_.sortBy) + 1, dontSendNotification);
+    bpmChoice_.box.setSelectedId(filter_.bpmRangeIdx + 1, dontSendNotification);
+    sortChoice_.box.setSelectedId(static_cast<int>(filter_.sortBy) + 1, dontSendNotification);
     favFilterBtn_.setToggleState(filter_.favoritesOnly, dontSendNotification);
     syncingCombos_ = false;
 
     sampleTable_.setRows(visibleRows_, proc_.selectedSampleId());
     dragHandle_.repaint();
     waveformView_.repaint();
-    repaint();
-}
-
-void VaultzPanel::addFolderChooser() {
-    chooser_ = std::make_unique<FileChooser>("Add sample folder to VAULTZ", File::getSpecialLocation(File::userHomeDirectory));
-    chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [this](const FileChooser& fc) {
-        const auto dir = fc.getResult();
-        if (dir.isDirectory()) {
-            proc_.addSourceFolder(dir);
-            proc_.startScan();
-        }
-    });
+    refreshTelemetry();
 }
 
 void VaultzPanel::handleSpliceShortcut() {
@@ -1616,166 +1340,112 @@ void VaultzPanel::filesDropped(const StringArray& files, int, int) {
     bool added = false;
     for (const auto& f : files) {
         const File dir(f);
-        if (dir.isDirectory()) {
-            added |= proc_.addSourceFolder(dir);
-        }
+        if (dir.isDirectory()) added |= proc_.addSourceFolder(dir);
     }
     if (added) proc_.startScan();
 }
 
 void VaultzPanel::paint(Graphics& g) {
-    const auto pal = palette();
-    paintVaultzChassis(g, getLocalBounds(), kSide);
-    paintVaultzBrand(g, kSide);
+    chrome_.paint(g, getLocalBounds(), [this](Graphics& g) {
+        Cua::studio::paintChassis(g, getLocalBounds(), kDeckY);
+        Cua::studio::paintBrand(g, "VAULTZ");
+        paintVaultzTileIcon(g, Rectangle<float>(16.0f, 12.0f, 24.0f, 24.0f));
 
-    // ---- Sidebar sections ----
-    paintSectionTitle(g, "SOURCES", Rectangle<float>(16.0f, 78.0f, 130.0f, 20.0f));
+        // Visual stage apertures
+        paintVaultzAperture(g, browserAperture_.toFloat());
+        g.setColour(Cua::seam);
+        g.fillRect(298.0f, 61.0f, 1.0f, 174.0f);
+        g.fillRect(580.0f, 61.0f, 1.0f, 174.0f);
+        g.fillRect(862.0f, 61.0f, 1.0f, 174.0f);
 
-    // Scan progress bar under scanBtn_
-    const auto progRect = Rectangle<float>(16.0f, 256.0f, 212.0f, 4.0f);
-    g.setColour(Colours::white.withAlpha(0.07f));
-    g.fillRoundedRectangle(progRect, 2.0f);
-    if (proc_.isScanning()) {
-        const auto sp = proc_.scanProgress();
-        const float frac = sp.filesDiscovered > 0
-            ? jlimit(0.08f, 1.0f, static_cast<float>(sp.filesProcessed) / static_cast<float>(sp.filesDiscovered))
-            : 0.25f;
-        g.setColour(pal.acc);
-        g.fillRoundedRectangle(progRect.withWidth(progRect.getWidth() * frac), 2.0f);
-    }
+        paintVaultzAperture(g, tableAperture_.toFloat());
 
-    g.setColour(pal.edge);
-    g.fillRect(16.0f, 268.0f, 212.0f, 1.0f);
+        // Control deck titles, seams, and waveform display well
+        Cua::studio::paintModuleTitle(g, "Sources & Filters", 16.0f, 535.0f, 24.0f);
+        Cua::studio::paintSeam(g, Rectangle<float>(304.0f, 539.0f, 2.0f, 141.0f));
+        Cua::studio::paintModuleTitle(g, "Audition Waveform", 322.0f, 535.0f, 24.0f);
+        Cua::paintDisplayWell(g, waveWellRect_.toFloat());
+        Cua::studio::paintSeam(g, Rectangle<float>(790.0f, 539.0f, 2.0f, 141.0f));
+        Cua::studio::paintModuleTitle(g, "Audition", 808.0f, 535.0f, 24.0f);
 
-    paintSectionTitle(g, "FILTERS", Rectangle<float>(16.0f, 276.0f, 130.0f, 20.0f));
+        Cua::studio::paintFooterBrand(g, getLocalBounds());
+    });
 
-    g.setColour(pal.edge);
-    g.fillRect(16.0f, 424.0f, 212.0f, 1.0f);
-
-    paintSectionTitle(g, "AUDITION", Rectangle<float>(16.0f, 432.0f, 130.0f, 20.0f));
-
-    // Tempo status pill in sidebar bottom
-    const bool syncOn = proc_.apvts.getRawParameterValue(VzIds::dawSync)->load() > 0.5f;
-    const String tempoStr = (syncOn ? "DAW " : "Manual ") + String(proc_.activeTargetBpm(), 1) + " BPM"
-                          + (syncOn ? " (Locked)" : "");
-    paintStatusPill(g, Rectangle<float>(16.0f, 598.0f, 212.0f, 26.0f), syncOn ? pal.ok : pal.acc, tempoStr);
-
-    // Sidebar footer
-    paintVaultzMakerFooter(g, Rectangle<float>(16.0f, 688.0f, 212.0f, 38.0f));
-
-    // ---- Main Top Status Pill ----
-    String statusTxt;
-    Colour statusDot = pal.ok;
-    if (proc_.isScanning()) {
-        const auto sp = proc_.scanProgress();
-        statusTxt = "Scanning " + String(sp.filesDiscovered) + " files...";
-        statusDot = pal.warn;
-    } else if (totalLibraryCount_ == 0) {
-        statusTxt = String("Vault empty") + kDot + "Add & Scan";
-        statusDot = pal.dim;
-    } else {
-        statusTxt = String(visibleRows_.size()) + " / " + String(totalLibraryCount_) + " samples" + kDot + String(totalAuthors_) + " authors";
-    }
-    paintStatusPill(g, Rectangle<float>(260.0f, 15.0f, 226.0f, 28.0f), statusDot, statusTxt);
-
-    // ---- 4-Level Hierarchy Browser Frame & Dividers ----
-    const auto hierRect = Rectangle<float>(260.0f, 52.0f, 884.0f, 210.0f);
-    paintOpticalWell(g, hierRect, false);
-    g.setColour(pal.edge);
-    g.fillRect(473.0f, 53.0f, 1.0f, 208.0f);
-    g.fillRect(766.0f, 53.0f, 1.0f, 208.0f);
-    g.fillRect(911.0f, 53.0f, 1.0f, 208.0f);
-
-    // ---- Right Export / Audition Glass Card ----
-    const auto deckRect = Rectangle<float>(884.0f, 530.0f, 260.0f, 156.0f);
-    paintGlassCard(g, deckRect, true);
-    paintSectionTitle(g, "AUDITION & EXPORT", Rectangle<float>(896.0f, 540.0f, 220.0f, 20.0f), 15.5f);
-
-    // Breadcrumb trail inside deck card
-    vaultz::SampleRecord selRec;
-    String crumb = "Select a sample to inspect its vault path";
-    if (proc_.selectedSampleRecord(selRec)) {
-        crumb = String(selRec.author) + kChevron + String(selRec.packName) + kChevron
-              + String(vaultz::formName(selRec.form)) + kChevron + String(vaultz::categoryName(selRec.category));
-    }
-    g.setColour(pal.dim);
-    g.setFont(ChainedUpLookAndFeel::font(10.5f));
-    g.drawFittedText(crumb, Rectangle<int>(896, 656, 236, 20), Justification::centredLeft, 1, 0.8f);
-
-    // ---- Bottom Bar Hint ----
-    const String hint = proc_.lastScanSummary();
-    g.setColour(pal.dim);
-    g.setFont(ChainedUpLookAndFeel::font(11.5f));
-    g.drawFittedText(hint, Rectangle<int>(348, 697, 504, 28), Justification::centredLeft, 1, 0.85f);
+    Cua::studio::paintTelemetry(g, waveTelemetryText_, waveTelemetryRect_.toFloat(), Justification::centredRight, false);
+    Cua::studio::paintTelemetry(g, footerTelemetryText_, footerTelemetryRect_.toFloat(), Justification::centredLeft, true);
 }
 
 void VaultzPanel::resized() {
-    finishPicker_.setBounds(cua::FinishPicker::boundsFor(kSide, 15));
+    // Header
+    searchEditor_.setBounds(311, 10, 312, 28);
+    favFilterBtn_.setBounds(831, 10, 45, 28);
+    editTagsBtn_.setBounds(884, 10, 66, 28);
+    exportBtn_.setBounds(958, 10, 69, 28);
+    finishPicker_.setBounds(cua::FinishPicker::headerBounds(getWidth()));
 
-    // ---- Sidebar: SOURCES ----
-    addSourceBtn_.setBounds(166, 77, 62, 22);
-    spliceBtn_.setBounds(16, 104, 102, 24);
-    icloudBtn_.setBounds(126, 104, 102, 24);
-    sourcesList_.setBounds(16, 134, 212, 82);
-    scanBtn_.setBounds(16, 222, 212, 28);
+    // Visual stage
+    browserAperture_ = { 16, 60, 1128, 176 };
+    authorList_.setBounds(17, 61, 281, 174);
+    packList_.setBounds(299, 61, 281, 174);
+    formList_.setBounds(581, 61, 281, 174);
+    categoryList_.setBounds(863, 61, 280, 174);
 
-    // ---- Sidebar: FILTERS ----
-    resetFiltersBtn_.setBounds(168, 275, 60, 22);
-    auto placeFilter = [](Label& l, ComboBox& cb, int y) {
-        l.setBounds(16, y, 74, 24);
-        cb.setBounds(94, y, 134, 24);
-    };
-    placeFilter(packTypeLbl_, packTypeBox_, 304);
-    placeFilter(keyLbl_, keyBox_, 332);
-    placeFilter(bpmLbl_, bpmBox_, 360);
-    placeFilter(sortLbl_, sortBox_, 388);
+    tableAperture_ = { 16, 248, 1128, 262 };
+    sampleTable_.setBounds(17, 249, 1126, 260);
 
-    // ---- Sidebar: AUDITION ----
-    dawSyncBtn_.setBounds(166, 431, 62, 22);
-    loopTabs_.setBounds(16, 458, 212, 28);
-    pitchKnob_.setBounds(20, 496, 96, 92);
-    gainKnob_.setBounds(128, 496, 96, 92);
+    // Control deck module 1: Sources & Filters
+    scanBtn_.setBounds(182, 535, 106, 24);
+    spliceBtn_.setBounds(16, 600, 133, 24);
+    icloudBtn_.setBounds(155, 600, 133, 24);
+    keyChoice_.setBounds(16, 632, 87, 24);
+    bpmChoice_.setBounds(109, 632, 87, 24);
+    sortChoice_.setBounds(201, 632, 87, 24);
 
-    // ---- Main Top Bar ----
-    searchEditor_.setBounds(496, 15, 358, 28);
-    clearSearchBtn_.setBounds(858, 15, 28, 28);
-    favFilterBtn_.setBounds(894, 15, 58, 28);
-    editTagsBtn_.setBounds(960, 15, 82, 28);
-    exportBtn_.setBounds(1050, 15, 94, 28);
+    // Control deck module 2: Audition Waveform
+    waveTelemetryRect_ = { 455, 535, 319, 24 };
+    waveWellRect_ = { 322, 571, 452, 113 };
+    waveformView_.setBounds(waveWellRect_.reduced(1));
 
-    // ---- 4-Level Hierarchy Columns ----
-    authorList_.setBounds(261, 53, 212, 208);
-    packList_.setBounds(474, 53, 292, 208);
-    formList_.setBounds(767, 53, 144, 208);
-    categoryList_.setBounds(912, 53, 231, 208);
+    // Control deck module 3: Audition
+    dawSyncBtn_.setBounds(872, 535, 54, 24);
+    loopTabs_.setBounds(987, 535, 157, 24);
+    pitchKnob_.setBounds(804, 589, 54, 78);
+    gainKnob_.setBounds(862, 589, 54, 78);
+    playBtn_.setBounds(924, 599, 107, 24);
+    revealBtn_.setBounds(1037, 599, 107, 24);
+    dragHandle_.setBounds(924, 629, 220, 28);
 
-    // ---- Samples Table ----
-    sampleTable_.setBounds(260, 272, 884, 248);
+    // Footer
+    cua::ui::layoutFooter(*this, { &bypassBtn_ }, { &targetBpmField_, &outputField_ }, &leds_);
+    footerTelemetryRect_ = { bypassBtn_.getRight() + 8, bypassBtn_.getY(), 380, 24 };
 
-    // ---- Waveform & Deck Card ----
-    waveformView_.setBounds(260, 530, 614, 156);
-    playBtn_.setBounds(896, 568, 74, 28);
-    autoPlayBtn_.setBounds(976, 568, 70, 28);
-    revealBtn_.setBounds(1052, 568, 80, 28);
-    dragHandle_.setBounds(896, 604, 236, 46);
-
-    // ---- Bottom Bar ----
-    bypassBtn_.setBounds(260, 697, 78, 28);
-    targetBpmField_.setBounds(862, 697, 142, 28);
-    outputField_.setBounds(1012, 697, 132, 28);
-
-    // ---- Overlays ----
+    // Overlays
     editTagsOverlay_.setBounds(getLocalBounds());
     exportOverlay_.setBounds(getLocalBounds());
 }
 
 // ============================================================================
-// VaultzEditor
+// VaultzEditor (scaling shell)
 // ============================================================================
 
 namespace {
 const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
-constexpr int kMinW = 860;
+constexpr int kMinW = 960;
+
+Rectangle<int> defaultEditorSize() {
+    const double aspect = static_cast<double>(VaultzPanel::kWidth) / VaultzPanel::kHeight;
+    auto area = Rectangle<int>(0, 0, 1600, 1000);
+    if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        if (d->userBounds.getWidth() > 0 && d->userBounds.getHeight() > 0) area = d->userBounds.toNearestInt();
+    int h = roundToInt(area.getHeight() * 0.93), w = roundToInt(h * aspect);
+    if (w > area.getWidth() * 0.94) { w = roundToInt(area.getWidth() * 0.94); h = roundToInt(w / aspect); }
+    if (w < VaultzPanel::kWidth && VaultzPanel::kWidth <= area.getWidth() && VaultzPanel::kHeight <= area.getHeight()) {
+        w = VaultzPanel::kWidth;
+        h = VaultzPanel::kHeight;
+    }
+    w = jmax(kMinW, w);
+    return { w, cua::heightFor(w, VaultzPanel::kWidth, VaultzPanel::kHeight) };
+}
 } // namespace
 
 VaultzEditor::VaultzEditor(VaultzAudioProcessor& p)
@@ -1786,15 +1456,14 @@ VaultzEditor::VaultzEditor(VaultzAudioProcessor& p)
     licenseOverlay_.refresh(true);
 #endif
 
-    int w = VaultzPanel::kWidth, h = VaultzPanel::kHeight;
+    auto size = defaultEditorSize();
     const int savedW = static_cast<int>(proc_.apvts.state.getProperty(kUiWidth, 0));
     const int savedH = static_cast<int>(proc_.apvts.state.getProperty(kUiHeight, 0));
     if (savedW >= kMinW && savedH > 0) {
-        w = savedW;
-        h = cua::heightFor(savedW, VaultzPanel::kWidth, VaultzPanel::kHeight);
+        size = { savedW, cua::heightFor(savedW, VaultzPanel::kWidth, VaultzPanel::kHeight) };
     }
     cua::lockAspect(*this, VaultzPanel::kWidth, VaultzPanel::kHeight, kMinW);
-    setSize(w, h);
+    setSize(size.getWidth(), size.getHeight());
     constructed_ = true;
 }
 

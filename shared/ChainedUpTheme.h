@@ -44,21 +44,29 @@ inline juce::Colour knobHi, knobMid, knobLo, knobCap, knobRim;
 inline juce::Colour ok;
 inline juce::Colour warn;
 
+// Studio V5 surfaces (docs/mockups/studio-v5/styles.css tokens, per finish)
+inline juce::Colour chassis, deckTop, deckBot, bayTop, bayBot, keyTop, keyBot, keyHover, keyOnTop, keyOnBot;
+inline juce::Colour seam, edge;                 // --line-seam, --line-hi (translucent)
+inline juce::Colour silverTop, silverMid, silverBot, silverEdge, silverInk; // satin-silver primary keys
+inline juce::Colour rimCatch, rimWarm, horizonDeep;
+
 inline constexpr float kR = 2.0f; // corner radius for cards, wells and buttons
 
 Finish finish();
 // Switches the palette. persist: save it as the choice for every Chained Up plug-in.
 void setFinish(Finish, bool persist = true);
 juce::String finishName(Finish);       // "Chrome"
-juce::String finishDetail(Finish);     // "Liquid mercury + UV"
 juce::Colour finishSwatch(Finish);     // accent of that finish (for pickers)
 int generation();                      // bumps on every finish change (for cached images)
 
-// ---- fonts
-juce::Font display(float height);      // headings (Bolden Display, as on musicbydame.com)
-juce::Font mono(float height);         // readouts (Apfel Grotezk with equal-width digits)
-juce::Font captionFace(float height);  // captions (Apfel Grotezk Mittel, equal-width digits)
-bool isMonoFace(const juce::Font&);    // true for the readout / caption faces
+// ---- fonts (built once and cached: cheap to call from paint)
+juce::Font display(float height);      // wordmarks (Bolden Display, as on musicbydame.com)
+juce::Font mono(float height);         // readouts (Helvetica Neue, tabular figures)
+juce::Font captionFace(float height);  // captions (Helvetica Neue Medium)
+juce::Font label(float height, float tracking = 0.1f); // uppercase-tracked labels (Helvetica Neue Medium)
+bool isMonoFace(const juce::Font&);    // true for the caption face
+// Helvetica Neue sized like CSS (px = em size), weight 400/500/600 as in the V5 mock-up, tracking in em.
+juce::Font css(float px, int weight = 400, float trackingEm = 0.0f);
 
 // ---- painting helpers, shared by every editor
 // Plate background, sidebar of width sideW, its edge, and corner rivets.
@@ -82,9 +90,39 @@ void paintDisplayWell(juce::Graphics&, juce::Rectangle<float>);
 // A glass legend pill at (x, y): one swatch colour + label per item. Returns the pill's bounds.
 juce::Rectangle<float> paintLegend(juce::Graphics&, float x, float y,
                                    std::initializer_list<std::pair<juce::Colour, juce::String>> items);
-// Section heading in the display face, uppercase.
+// Section heading: uppercase, tracked Helvetica Neue Medium.
 void paintHeading(juce::Graphics&, const juce::String&, juce::Rectangle<float>, juce::Justification = juce::Justification::centredLeft,
                   float size = 19.0f);
+
+// ---- Studio V5 chassis (1160 x 740 design: 48 px header, visual stage, control deck, 40 px footer)
+namespace studio {
+inline constexpr int kW = 1160, kH = 740, kHeaderH = 48, kFooterH = 40, kPad = 16;
+// Atmosphere, header rail, the control deck from deckY down to the footer, and the footer.
+void paintChassis(juce::Graphics&, juce::Rectangle<int> bounds, int deckY);
+// Brand tile (24 px) and Bolden wordmark at the header's left.
+void paintBrand(juce::Graphics&, const juce::String& name);
+// "CHAINED UP AUDIO" + star, centred in the footer.
+void paintFooterBrand(juce::Graphics&, juce::Rectangle<int> bounds);
+// Deck module title (9.5 px, 600, 0.13 em). Returns its right edge.
+float paintModuleTitle(juce::Graphics&, const juce::String&, float x, float y, float h = 24.0f);
+// Small tabular telemetry text (9.5 px, ink-3 or ok-green when live).
+void paintTelemetry(juce::Graphics&, const juce::String&, juce::Rectangle<float>, juce::Justification, bool live = false);
+// The two-tone 2 px etched seam between deck modules (vertical).
+void paintSeam(juce::Graphics&, juce::Rectangle<float>);
+// Recessed bay behind a hero dial.
+void paintMacroBay(juce::Graphics&, juce::Rectangle<float>);
+// Recessed readout box (hero value, preset slot, selector rails).
+void paintInset(juce::Graphics&, juce::Rectangle<float>, float radius = 4.0f);
+// "MAX CUT [rail] -7.7 dB" style meter; r spans label to value.
+void paintBarMeter(juce::Graphics&, juce::Rectangle<float>, const juce::String& label, float frac, const juce::String& value);
+// Two rows of 12 LEDs at (x, y), separated from the left by a seam.
+void paintLedMeter(juce::Graphics&, float x, float y, int litL, int litR);
+// Vertical live-gain rail (8 x 48), bar from the centre by frac (-1..1).
+void paintGainRail(juce::Graphics&, juce::Rectangle<float>, float frac, juce::Colour);
+// The mock-up's stroked line icons, drawn into box (12 x 12 or 14 x 14).
+enum class Icon { Prev, Next, Save, Undo, Redo, Chevron };
+void paintIcon(juce::Graphics&, Icon, juce::Rectangle<float> box, juce::Colour);
+} // namespace studio
 
 // ---- live switching
 // Lets components hear about finish changes (all editors in this process).
@@ -101,6 +139,33 @@ void refreshTree(juce::Component& root);
 } // namespace Cua
 
 namespace cua {
+// Paints a component's static chrome (plates, wells, captions) once into an image at the screen's
+// pixel density and reuses it until the area, scale or finish changes; paint() then only blits it.
+class ChromeCache {
+public:
+    template <typename Draw>
+    void paint(juce::Graphics& g, juce::Rectangle<int> area, Draw&& draw) {
+        const float s = g.getInternalContext().getPhysicalPixelScaleFactor();
+        if (image.isNull() || area != drawn || s != scale || gen != Cua::generation()) {
+            drawn = area;
+            scale = s;
+            gen = Cua::generation();
+            image = juce::Image(juce::Image::ARGB, juce::jmax(1, juce::roundToInt((float) area.getWidth() * s)),
+                                juce::jmax(1, juce::roundToInt((float) area.getHeight() * s)), true);
+            juce::Graphics ig(image);
+            ig.addTransform(juce::AffineTransform::translation((float) -area.getX(), (float) -area.getY()).scaled(s));
+            draw(ig);
+        }
+        g.drawImageTransformed(image, juce::AffineTransform::scale(1.0f / s).translated((float) area.getX(), (float) area.getY()));
+    }
+
+private:
+    juce::Image image;
+    juce::Rectangle<int> drawn;
+    float scale = 0.0f;
+    int gen = -1;
+};
+
 // Drop-in for juce::VBlankAttachment capped at 60 fps: on 120 Hz+ displays every animated view
 // otherwise redraws on every refresh, doubling UI CPU for no visible gain.
 class VBlank60 {
@@ -121,32 +186,28 @@ private:
     juce::VBlankAttachment vblank;
 };
 
-// The finish menu. A small button sits at the top-right of the sidebar's brand block (the current
-// finish's swatch over a menu glyph); clicking it slides a side menu over the sidebar listing
-// Chrome, Frost and Lime. Picking one re-skins every Chained Up plug-in at once. It also follows
-// changes made in other Chained Up plug-ins (checks the saved choice once a second).
+// The engraved CHR / FRS / LIM finish selector at the header's right. Picking one re-skins every
+// Chained Up plug-in at once. It also follows changes made in other Chained Up plug-ins (checks
+// the saved choice once a second).
 class FinishPicker : public juce::Component, public juce::TooltipClient, private juce::Timer, private Cua::FinishListener {
 public:
     FinishPicker();
     ~FinishPicker() override;
     void paint(juce::Graphics&) override;
-    void mouseEnter(const juce::MouseEvent&) override;
+    void mouseMove(const juce::MouseEvent&) override;
     void mouseExit(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
     juce::String getTooltip() override;
-    // Where it sits: the brand block of a sidebar sideW wide.
-    static juce::Rectangle<int> boundsFor(int sideW, int y = 20) { return { sideW - 30, y, 16, 42 }; }
-
-    void showMenu();
-    void closeMenu();
-    bool isMenuOpen() const { return menu != nullptr; }
+    static constexpr int kWidth = 110;
+    // Where it sits: flush right in the 48 px header of a panel w wide.
+    static juce::Rectangle<int> headerBounds(int w = Cua::studio::kW) { return { w - Cua::studio::kPad - kWidth, 10, kWidth, 28 }; }
 
 private:
+    juce::Rectangle<float> option(int i) const;
     void timerCallback() override;
     void finishChanged() override;
-    bool hover = false;
+    int hover = -1;
     juce::Time lastSeen;
-    std::unique_ptr<juce::Component> menu;
 };
 } // namespace cua
 
@@ -162,7 +223,7 @@ public:
     void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool highlighted, bool down) override;
     void drawButtonText(juce::Graphics&, juce::TextButton&, bool highlighted, bool down) override;
     void drawComboBox(juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
-    juce::Font getComboBoxFont(juce::ComboBox&) override { return font(13.0f); }
+    juce::Font getComboBoxFont(juce::ComboBox&) override { return Cua::css(9.5f, 600, 0.06f); }
     void positionComboBoxText(juce::ComboBox&, juce::Label&) override;
     juce::Font getLabelFont(juce::Label&) override { return font(12.5f); }
     juce::Label* createSliderTextBox(juce::Slider&) override;
@@ -172,9 +233,8 @@ public:
     juce::Font getPopupMenuFont() override { return font(13.0f); }
     void drawTooltip(juce::Graphics&, const juce::String&, int w, int h) override;
 
-    juce::Typeface::Ptr getTypefaceForFont(const juce::Font&) override;
     static juce::Font font(float height, bool bold = false); // text (Apfel Grotezk; Mittel when bold)
-    static juce::Font caption(); // small uppercase-tracked mono captions
+    static juce::Font caption(); // small uppercase-tracked captions
 
 private:
     void finishChanged() override { applyColours(); }

@@ -66,8 +66,10 @@ class PresetBar : public juce::Component, private juce::Timer {
 public:
     explicit PresetBar(PresetManager&, juce::UndoManager* undo = nullptr);
     ~PresetBar() override { stopTimer(); saveDialog.reset(); }
+    void paint(juce::Graphics&) override;
     void resized() override;
-    int preferredWidth() const { return undo != nullptr ? 444 : 324; }
+    static constexpr int kSlotW = 212; // the recessed preset window; icon buttons follow it
+    int preferredWidth() const { return undo != nullptr ? kSlotW + 4 + 3 * 32 - 4 : kSlotW + 4 + 28; }
 
 private:
     void timerCallback() override;
@@ -77,7 +79,7 @@ private:
 
     PresetManager& presets;
     juce::UndoManager* undo;
-    juce::TextButton prev { "<" }, next { ">" }, name, saveButton { "save" }, undoButton { "undo" }, redoButton { "redo" };
+    juce::TextButton prev, next, name, saveButton, undoButton, redoButton;
     std::unique_ptr<juce::AlertWindow> saveDialog;
 };
 

@@ -3,6 +3,7 @@
 #include "Ducker.h"
 
 #include "ChainedUpLicense.h"
+#include "ChainedUpMeter.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace TzIds {
@@ -64,6 +65,7 @@ public:
     juce::AudioProcessorParameter* getBypassParameter() const override { return bypassParam; }
 
     // ---- for the editor ----
+    cua::OutputLevel outLevel; // footer LED meter
     juce::AudioProcessorValueTreeState apvts;
     const tranzit::Ducker& engine() const { return ducker; }
     int popScope(tranzit::ScopeFrame* out, int maxFrames) { return ducker.popScope(out, maxFrames); }

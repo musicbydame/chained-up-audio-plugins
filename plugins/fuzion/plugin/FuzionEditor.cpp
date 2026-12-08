@@ -3,209 +3,35 @@
 
 using namespace juce;
 
-// ------------------------------------------------------------------------------------ widgets
-
-FzKnob::FzKnob(const String& caption, FzAPVTS& state, const char* id, const String& tip)
-    : slider(Slider::RotaryHorizontalVerticalDrag, Slider::TextBoxBelow), attachment(state, id, slider) {
-    slider.setRotaryParameters(MathConstants<float>::pi * 1.2f, MathConstants<float>::pi * 2.8f, true);
-    slider.setTooltip(tip);
-    slider.setDoubleClickReturnValue(true, state.getParameter(id)->convertFrom0to1(state.getParameter(id)->getDefaultValue()));
-    slider.setColour(Slider::textBoxTextColourId, Cua::ink);
-    slider.setColour(Slider::textBoxBackgroundColourId, Cua::well);
-    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-    label.setText(caption, dontSendNotification);
-    label.setJustificationType(Justification::centred);
-    label.setFont(ChainedUpLookAndFeel::caption());
-    label.setColour(Label::textColourId, Cua::dim);
-    addAndMakeVisible(label);
-    addAndMakeVisible(slider);
-}
-
-void FzKnob::resized() {
-    auto r = getLocalBounds();
-    label.setBounds(r.removeFromTop(18));
-    slider.setBounds(r);
-}
-
-FzField::FzField(const String& caption, FzAPVTS& state, const char* id, const String& tip, int captionWidth)
-    : captionW(captionWidth), slider(Slider::LinearBar, Slider::TextBoxLeft), attachment(state, id, slider) {
-    slider.setTooltip(tip);
-    slider.setDoubleClickReturnValue(true, state.getParameter(id)->convertFrom0to1(state.getParameter(id)->getDefaultValue()));
-    slider.setColour(Slider::textBoxTextColourId, Cua::ink);
-    slider.setColour(Slider::textBoxBackgroundColourId, Colours::transparentBlack);
-    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-    label.setText(caption, dontSendNotification);
-    label.setFont(ChainedUpLookAndFeel::caption());
-    label.setColour(Label::textColourId, Cua::dim);
-    label.setJustificationType(Justification::centredLeft);
-    addAndMakeVisible(label);
-    addAndMakeVisible(slider);
-}
-
-void FzField::resized() {
-    auto r = getLocalBounds();
-    label.setBounds(r.removeFromLeft(captionW));
-    slider.setBounds(r);
-}
-
-FzToggle::FzToggle(const String& text, FzAPVTS& state, const char* id, const String& tip) : TextButton(text), attachment(state, id, *this) {
-    setClickingTogglesState(true);
-    setTooltip(tip);
-}
-
-FzTabs::FzTabs(FzAPVTS& state, const char* id, const StringArray& labels, const String& tip)
-    : attachment(*state.getParameter(id), [this](float v) {
-          selected = roundToInt(v);
-          for (int i = 0; i < tabs.size(); ++i) tabs[i]->setToggleState(i == selected, dontSendNotification);
-      }, state.undoManager) {
-    for (int i = 0; i < labels.size(); ++i) {
-        auto* b = tabs.add(new TextButton(labels[i]));
-        b->getProperties().set("tab", true);
-        b->setColour(TextButton::buttonOnColourId, Cua::purple);
-        b->setTooltip(tip);
-        b->onClick = [this, i] { attachment.setValueAsCompleteGesture((float) i); };
-        addAndMakeVisible(b);
-    }
-    attachment.sendInitialUpdate();
-}
-
-void FzTabs::resized() {
-    const int n = tabs.size(), gap = 4;
-    const int w = (getWidth() - gap * (n - 1)) / jmax(1, n);
-    for (int i = 0; i < n; ++i) tabs[i]->setBounds(i * (w + gap), 0, i == n - 1 ? getWidth() - i * (w + gap) : w, getHeight());
-}
-
-// ------------------------------------------------------------------------------------ cards
-
-FzCard::FzCard(const String& t, int knobsPerRow) : title(t), perRow(knobsPerRow) {}
-
-void FzCard::addKnob(std::unique_ptr<FzKnob> k) { addAndMakeVisible(*k); knobs.add(k.release()); }
-
-void FzCard::paint(Graphics& g) {
-    const auto r = getLocalBounds().toFloat().reduced(0.5f);
-    Cua::paintCard(g, r);
-    Cua::paintHeading(g, title, Rectangle<float>(14, 8, 140, 24));
-}
-
-void FzCard::resized() {
-    if (header != nullptr) header->setBounds(getWidth() - 10 - headerW, 8, headerW, 24);
-    const auto a = customArea.isEmpty() ? knobArea() : customArea;
-    const int n = knobs.size();
-    if (n == 0) return;
-    const int rows = (n + perRow - 1) / perRow, rowH = a.getHeight() / rows;
-    for (int i = 0; i < n; ++i) {
-        const int row = i / perRow, inRow = jmin(perRow, n - row * perRow), col = i % perRow;
-        const int kw = jmin(84, a.getWidth() / jmax(1, inRow));
-        const int gap = inRow > 1 ? (a.getWidth() - inRow * kw) / (inRow - 1) : 0;
-        const int x0 = inRow == 1 ? a.getX() + (a.getWidth() - kw) / 2 : a.getX();
-        knobs[i]->setBounds(x0 + col * (kw + gap), a.getY() + row * rowH, kw, rowH);
-    }
-}
-
-AlignCard::AlignCard(FuzionAudioProcessor& p) : FzCard("ALIGN", 1), proc(p) {
-    addKnob(std::make_unique<FzKnob>("rotate", p.apvts, FzIds::align,
-                                     "Rotates the sub layer's phase against the top layer (layers mode). Line them up and the low-mids "
-                                     "fill in instead of cancelling. Auto sets it from what's playing"));
-    autoButton.setTooltip("Listen to both layers and set the rotation that lines them up best (play both layers first)");
-    autoButton.onClick = [this] {
-        message = proc.autoAlign() ? String() : String(proc.layersMode() ? "play both layers" : "layers mode only");
-        messageAt = Time::getMillisecondCounterHiRes();
-        repaint();
-    };
-    setHeader(&autoButton, 64);
-}
-
-void AlignCard::resized() {
-    setKnobArea({ 10, 36, 80, getHeight() - 40 });
-    FzCard::resized();
-}
-
-void AlignCard::refresh(double now) {
-    const bool on = proc.layersMode();
-    knobs[0]->setEnabled(on);
-    autoButton.setEnabled(on);
-    const float dt = now > 0.0 && lastRefresh > 0.0 ? (float) jlimit(0.0, 0.1, now - lastRefresh) : -1.0f;
-    lastRefresh = now;
-    const float target = proc.meters().phase.load();
-    shownPhase += (target - shownPhase) * (dt < 0.0f ? 1.0f : 1.0f - std::exp(-dt / 0.12f));
-    // only redraw when the meter or message visibly changes
-    const bool msg = message.isNotEmpty() && Time::getMillisecondCounterHiRes() - messageAt < 3200.0;
-    if (on != drawnOn || msg || msgWasShown) {
-        drawnPhase = shownPhase;
-        drawnOn = on;
-        msgWasShown = msg;
-        repaint();
-    } else if (std::abs(shownPhase - drawnPhase) > 0.002f) {
-        drawnPhase = shownPhase;
-        repaint(98, 40, getWidth() - 110, getHeight() - 48); // just the meter (paint's r), not the knob
-    }
-}
-
-void AlignCard::paint(Graphics& g) {
-    FzCard::paint(g);
-    auto r = Rectangle<float>(98, 40, (float) getWidth() - 110, (float) getHeight() - 48);
-    const bool on = proc.layersMode();
-    g.setFont(ChainedUpLookAndFeel::caption());
-    g.setColour(Cua::dim);
-    g.drawText("PHASE", r.removeFromTop(16), Justification::centredLeft);
-    if (!on) {
-        g.setColour(Cua::faint);
-        g.setFont(ChainedUpLookAndFeel::font(11.5f));
-        g.drawFittedText("LAYERS MODE", r.toNearestInt().withTrimmedTop(4), Justification::topLeft, 1);
-        return;
-    }
-    const bool signal = proc.meters().sidechainSignal.load();
-    // the meter: -1 (cancelling) .. +1 (lined up)
-    auto bar = r.removeFromTop(10).withTrimmedTop(2);
-    g.setColour(Cua::track);
-    g.fillRoundedRectangle(bar, 3.0f);
-    const float mid = bar.getCentreX(), v = jlimit(-1.0f, 1.0f, shownPhase);
-    const float x = mid + v * bar.getWidth() * 0.5f;
-    g.setColour(v >= 0.0f ? Cua::ok : Cua::warn);
-    g.fillRoundedRectangle(Rectangle<float>(jmin(mid, x), bar.getY(), std::abs(x - mid), bar.getHeight()), 3.0f);
-    g.setColour(Cua::faint);
-    g.drawVerticalLine((int) mid, bar.getY() - 2, bar.getBottom() + 2);
-    r.removeFromTop(4);
-    g.setFont(ChainedUpLookAndFeel::font(12.5f, true));
-    g.setColour(signal ? Cua::ink : Cua::faint);
-    g.drawText(signal ? (v >= 0 ? "+" : "") + String(v, 2) + (v > 0.7f ? "  lined up" : v < 0.0f ? "  cancelling" : "") : String("--"),
-               r.removeFromTop(18), Justification::centredLeft);
-    g.setFont(ChainedUpLookAndFeel::font(11.0f));
-    g.setColour(Cua::dim);
-    const float conf = proc.meters().alignConfidence.load();
-    if (signal && conf >= 0.3f) {
-        const int s = roundToInt(proc.meters().suggestedAlign.load());
-        g.drawText("best: " + String(s > 0 ? "+" : "") + String(s) + String(CharPointer_UTF8("\xc2\xb0")), r.removeFromTop(16), Justification::centredLeft);
-    }
-    if (message.isNotEmpty() && Time::getMillisecondCounterHiRes() - messageAt < 3000.0) {
-        g.setColour(Cua::warn);
-        g.drawText(message, r.removeFromTop(16), Justification::centredLeft);
-    }
-}
-
 // ------------------------------------------------------------------------------------ scope
 
 namespace {
 constexpr double kWindowSeconds = 2.0;
+constexpr int kDeckY = 506;
+} // namespace
+
+FzScope::FzScope(FuzionAudioProcessor& p) : proc(p) {
+    setOpaque(false);
+    setInterceptsMouseClicks(false, false);
 }
 
-FzScope::FzScope(FuzionAudioProcessor& p) : proc(p) { setInterceptsMouseClicks(false, false); }
-
-Rectangle<float> FzScope::plot() const { return getLocalBounds().toFloat().reduced(14.0f, 12.0f).withTrimmedTop(18.0f); }
+Rectangle<float> FzScope::plot() const {
+    return getLocalBounds().toFloat().withTrimmedLeft(16.0f).withTrimmedRight(16.0f).withTrimmedTop(38.0f).withTrimmedBottom(12.0f);
+}
 
 int FzScope::framesShown() const {
     return jlimit(16, kCap, (int) (kWindowSeconds * proc.sampleRateNow() / fuzion::Engine::kScopeStride));
 }
 
-// Once per screen refresh. Easing uses the real time between frames, so the meters and zoom
-// move at the same speed on a 60, 120 or 180 Hz display.
+// Once per screen refresh (capped at 60 Hz by VBlank60). Easing uses elapsed time so meters and
+// zoom move at the same speed on 60, 120 or 180 Hz displays.
 void FzScope::tick(double now) {
     const float dt = now > 0.0 && lastTick > 0.0 ? (float) jlimit(0.0, 0.1, now - lastTick) : -1.0f; // -1: jump (snapshot)
     lastTick = now;
     auto k = [dt](float tau) { return dt < 0.0f ? 1.0f : 1.0f - std::exp(-dt / tau); };
 
     int got = 0;
-    for (;;) { // straight into the ring, at most up to its end each time
+    for (;;) {
         const int room = kCap - head, n = proc.popScope(ring.data() + head, room);
         head = (head + n) % kCap;
         got += n;
@@ -217,24 +43,24 @@ void FzScope::tick(double now) {
     ease(cohIn, m.cohesionIn.load());
     ease(cohOut, m.cohesionOut.load());
 
-    // vertical zoom: the loudest thing in view fills ~90 % of the lane; zooms out fast, in slowly
+    // vertical zoom: loudest peak in view fills ~90% of the lane; zooms out fast, in slowly
     const int frames = jmin(filled, framesShown());
     float peak = 1e-4f;
     for (int i = 0; i < frames; ++i) {
         const auto& f = ring[(size_t) ((head - 1 - i + kCap) % kCap)];
-        peak = jmax(peak, std::abs(f.subMin), std::abs(f.subMax), jmax(std::abs(f.topMin), std::abs(f.topMax), std::abs(f.subInMax), std::abs(f.topInMax)));
+        peak = jmax(peak, std::abs(f.subMin), std::abs(f.subMax),
+                    jmax(std::abs(f.topMin), std::abs(f.topMax), std::abs(f.subInMax), std::abs(f.topInMax)));
     }
     const float want = 0.9f / peak;
     const float oldScale = scale;
     scale = scale <= 0.0f ? want : scale + (want - scale) * k(want < scale ? 0.06f : 0.55f);
     const bool specMoved = updateSpectrum(dt);
-    // no new audio (host stopped, track muted) and the zoom has settled: keep the last picture
+    // no new audio and zoom settled: keep the last picture without burning CPU
     if (got > 0 || specMoved || dt < 0.0f || std::abs(scale - oldScale) > 1e-3f * scale)
         repaint();
 }
 
-// The crossover spectrum: reads the engine's band tap (copies of the audio, written after the
-// output), so analysing it here never touches the sound.
+// Crossover spectrum: reads the engine's band tap (copies of audio written after output).
 bool FzScope::updateSpectrum(float dt) {
     using Tap = fuzion::BandTap;
     constexpr int fftN = cua::RingSpectrum::kFft, hop = cua::RingSpectrum::kHop;
@@ -242,9 +68,8 @@ bool FzScope::updateSpectrum(float dt) {
     const double fs = proc.sampleRateNow();
     const long long now = tap.written.load(std::memory_order_acquire);
     if (now < fftN) return false;
-    if (now == lastWritten && specReady && dt >= 0.0f) return false; // nothing new to analyse
+    if (now == lastWritten && specReady && dt >= 0.0f) return false;
     lastWritten = now;
-    // spectrogram rows of the output, one per hop; start a screenful back the first time
     const long long oldest = now - Tap::kSize + fftN + hop;
     if (specPos < 0 || specPos < oldest || specPos > now) specPos = jmax(oldest, now - (long long) kSpecRows * hop);
     float row[kSpecPts];
@@ -266,16 +91,16 @@ bool FzScope::updateSpectrum(float dt) {
 
 void FzScope::paint(Graphics& g) {
     const auto a = plot();
-    auto waves = a.withHeight(a.getHeight() * 0.40f);
-    auto spectrum = a.withTrimmedTop(waves.getHeight() + 10.0f).withHeight(a.getHeight() * 0.36f);
+    auto waves = a.withHeight(a.getHeight() * 0.35f);
+    auto spectrum = a.withTrimmedTop(waves.getHeight() + 14.0f).withHeight(a.getHeight() * 0.39f);
     auto gains = a.withTrimmedTop(spectrum.getBottom() - a.getY() + 10.0f);
 
-    Cua::paintLegend(g, a.getX(), 4.0f, { { FzColours::sub, "Sub" }, { FzColours::top, "Top bass" }, { FzColours::topPale.brighter(0.6f), "Input" } });
+    Cua::paintLegend(g, 12.0f, 8.0f, { { Cua::alt, "Sub (phase locked)" }, { Cua::ink, "Top bass" } });
 
     paintWaves(g, waves);
     paintSpectrum(g, spectrum);
     paintGains(g, gains);
-    paintCohesion(g, Rectangle<float>(a.getRight() - 176, a.getY() + 4, 170, 88));
+    paintCohesion(g, Rectangle<float>((float) getWidth() - 176.0f, 40.0f, 152.0f, 83.0f));
 }
 
 void FzScope::paintWaves(Graphics& g, Rectangle<float> lane) {
@@ -284,15 +109,15 @@ void FzScope::paintWaves(Graphics& g, Rectangle<float> lane) {
     if (w <= 0) return;
     const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
 
-    g.setColour(Cua::grid);
+    g.setColour(Cua::ink.withAlpha(0.06f));
     g.drawHorizontalLine((int) mid, lane.getX(), lane.getRight());
-    for (int s = 1; s < (int) kWindowSeconds * 4; ++s) { // quarter-second ticks
+    g.setColour(Cua::ink.withAlpha(0.035f));
+    for (int s = 1; s < (int) kWindowSeconds * 4; ++s) {
         const float x = lane.getX() + lane.getWidth() * (float) s / (float) (kWindowSeconds * 4);
         g.drawVerticalLine((int) x, lane.getY(), lane.getBottom());
     }
 
-    // one column per pixel: min/max over the frames that land in it (newest on the right)
-    auto band = [&](auto getMin, auto getMax, Colour fill, Colour edge) {
+    auto band = [&](auto getMin, auto getMax, Colour fillTop, Colour fillBot, Colour edge, float strokeW) {
         cua::spec::Envelope env(0.5f, 0.8f);
         Path top;
         bool started = false;
@@ -301,7 +126,7 @@ void FzScope::paintWaves(Graphics& g, Rectangle<float> lane) {
             float lo = 0, hi = 0;
             bool any = false;
             for (int k = f0; k < f1; ++k) {
-                const int age = total - 1 - k; // 0 = newest
+                const int age = total - 1 - k;
                 if (age >= frames) continue;
                 const auto& f = ring[(size_t) ((head - 1 - age + kCap) % kCap)];
                 lo = any ? jmin(lo, getMin(f)) : getMin(f);
@@ -309,139 +134,52 @@ void FzScope::paintWaves(Graphics& g, Rectangle<float> lane) {
                 any = true;
             }
             if (!any) { env.gap(); continue; }
-            const float yTop = mid - jlimit(-1.0f, 1.0f, hi * scale) * half, yBot = mid - jlimit(-1.0f, 1.0f, lo * scale) * half;
+            const float yTop = mid - jlimit(-1.0f, 1.0f, hi * scale) * half;
+            const float yBot = mid - jlimit(-1.0f, 1.0f, lo * scale) * half;
             const float cx = lane.getX() + (float) x + 0.5f;
             env.add(cx, yTop, yBot);
             if (!started) { top.startNewSubPath(cx, yTop); started = true; }
             else top.lineTo(cx, yTop);
         }
-        g.setColour(fill);
-        g.fillPath(env.done());
+        const Path envPath = env.done();
+        if (!fillTop.isTransparent()) {
+            g.setGradientFill(ColourGradient(fillTop, 0.0f, lane.getY(), fillBot, 0.0f, lane.getBottom(), false));
+            g.fillPath(envPath);
+        }
         if (!edge.isTransparent() && started) {
             g.setColour(edge);
-            g.strokePath(top, PathStrokeType(1.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.strokePath(top, PathStrokeType(strokeW, PathStrokeType::curved, PathStrokeType::rounded));
         }
     };
+
     using F = const fuzion::ScopeFrame&;
-    band([](F f) { return f.subInMin; }, [](F f) { return f.subInMax; }, FzColours::subPale.withAlpha(0.55f), Colours::transparentBlack);
-    band([](F f) { return f.topInMin; }, [](F f) { return f.topInMax; }, FzColours::topPale.withAlpha(0.7f), Colours::transparentBlack);
-    band([](F f) { return f.subMin; }, [](F f) { return f.subMax; }, FzColours::sub.withAlpha(0.55f), FzColours::sub.withAlpha(0.9f));
-    band([](F f) { return f.topMin; }, [](F f) { return f.topMax; }, FzColours::top.withAlpha(0.6f), Colours::transparentBlack);
-
-    if (filled == 0) {
-        g.setColour(Cua::faint);
-        g.setFont(ChainedUpLookAndFeel::font(13.0f));
-        g.drawText(proc.layersMode() ? "play the sub here and the top into the sidechain" : "play your bass group through FUZION", lane, Justification::centred);
-    }
-}
-
-void FzScope::paintGains(Graphics& g, Rectangle<float> lane) {
-    constexpr float kRange = 24.0f; // dB shown
-    const int frames = jmin(filled, framesShown()), total = framesShown();
-    const int w = (int) lane.getWidth();
-    auto yOf = [&](float db) { return lane.getY() + lane.getHeight() * jlimit(0.0f, 1.0f, -db / kRange); };
-
-    g.setColour(Cua::side);
-    g.fillRoundedRectangle(lane, Cua::kR);
-    g.setFont(ChainedUpLookAndFeel::font(10.0f));
-    for (float db : { 0.0f, -6.0f, -12.0f, -18.0f }) {
-        g.setColour(db == 0.0f ? Cua::gridMaj : Cua::grid);
-        g.drawHorizontalLine((int) yOf(db), lane.getX(), lane.getRight());
-    }
-    g.setColour(Cua::dim);
-    g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText("GAIN CHANGE", lane.withTrimmedLeft(36).withHeight(16), Justification::centredLeft);
-
-    auto line = [&](auto get, Colour c, float thick, bool fill) {
-        Path p;
-        bool started = false;
-        float lastX = 0;
-        for (int x = 0; x < w; x += 2) {
-            const int k = (int) ((double) x / w * total), age = total - 1 - k;
-            if (age >= frames) continue;
-            const auto& f = ring[(size_t) ((head - 1 - age + kCap) % kCap)];
-            const float px = lane.getX() + (float) x, py = yOf(get(f));
-            if (!started) { p.startNewSubPath(px, fill ? lane.getY() : py); if (fill) p.lineTo(px, py); started = true; }
-            else p.lineTo(px, py);
-            lastX = px;
-        }
-        if (!started) return;
-        if (fill) {
-            p.lineTo(lastX, lane.getY());
-            p.closeSubPath();
-            g.setColour(c.withAlpha(0.12f));
-            g.fillPath(p);
-        } else {
-            g.setColour(c);
-            g.strokePath(p, PathStrokeType(thick, PathStrokeType::curved, PathStrokeType::rounded));
-        }
-    };
-    using F = const fuzion::ScopeFrame&;
-    line([](F f) { return f.subGainDb; }, FzColours::sub, 0, true);
-    line([](F f) { return f.glueDb; }, Cua::shade.withAlpha(0.55f), 1.2f, false);
-    line([](F f) { return f.topGainDb; }, FzColours::top, 1.8f, false);
-    line([](F f) { return f.subGainDb; }, FzColours::sub, 1.8f, false);
-    g.setFont(ChainedUpLookAndFeel::font(10.0f));
-    g.setColour(Cua::dim);
-    for (float db : { -6.0f, -12.0f, -18.0f })
-        g.drawText(String((int) db), Rectangle<float>(lane.getX() + 4, yOf(db) + 1, 30, 11), Justification::centredLeft);
-
-    // current values, in a box at the right
-    const auto& m = proc.meters();
-    auto box = Rectangle<float>(lane.getRight() - 132, lane.getY() + 8, 124, 62);
-    g.setColour(Cua::bg.withAlpha(0.92f));
-    g.fillRoundedRectangle(box, Cua::kR);
-    g.setColour(Cua::line);
-    g.drawRoundedRectangle(box, Cua::kR, 1.0f);
-    box = box.reduced(10, 8);
-    g.setFont(ChainedUpLookAndFeel::font(11.0f, true));
-    auto row = [&](const String& name, float v, Colour c) {
-        auto r = box.removeFromTop(15);
-        g.setColour(c);
-        g.fillEllipse(r.getX(), r.getCentreY() - 3, 6, 6);
-        g.setColour(Cua::dim);
-        g.drawText(name, r.withTrimmedLeft(12), Justification::centredLeft);
-        g.setColour(Cua::ink);
-        g.drawText(String(v, 1) + " dB", r, Justification::centredRight);
-    };
-    row("sub", m.subGainDb.load(), FzColours::sub);
-    row("top", m.topGainDb.load(), FzColours::top);
-    row("glue", m.glueDb.load(), Cua::shade);
+    band([](F f) { return f.subInMin; }, [](F f) { return f.subInMax; },
+         Cua::purple.withAlpha(0.12f), Cua::purpleLo.withAlpha(0.06f), Colours::transparentBlack, 0.0f);
+    band([](F f) { return f.topInMin; }, [](F f) { return f.topInMax; },
+         Cua::ink.withAlpha(0.08f), Cua::ink.withAlpha(0.03f), Colours::transparentBlack, 0.0f);
+    band([](F f) { return f.subMin; }, [](F f) { return f.subMax; },
+         Cua::purple.withAlpha(0.36f), Cua::purpleLo.withAlpha(0.16f), Cua::purpleHi.withAlpha(0.92f), 1.4f);
+    band([](F f) { return f.topMin; }, [](F f) { return f.topMax; },
+         Cua::ink.withAlpha(0.10f), Cua::ink.withAlpha(0.04f), Cua::ink.withAlpha(0.55f), 1.0f);
 }
 
 void FzScope::paintSpectrum(Graphics& g, Rectangle<float> lane) {
     constexpr float kTop = -6.0f, kBottom = -96.0f;
-    const auto p = lane.withTrimmedTop(16.0f).withTrimmedBottom(14.0f).withTrimmedRight(30.0f);
+    const auto p = lane.withTrimmedTop(16.0f).withTrimmedBottom(15.0f).withTrimmedRight(30.0f);
     const float lmin = std::log(cua::RingSpectrum::kMinHz), lspan = std::log(cua::RingSpectrum::kMaxHz) - lmin;
     auto xOf = [&](float hz) { return p.getX() + (std::log(jmax(hz, 1.0f)) - lmin) / lspan * p.getWidth(); };
     auto yOf = [&](float db) { return p.getY() + (kTop - jlimit(kBottom, kTop, db)) / (kTop - kBottom) * p.getHeight(); };
     auto xPt = [&](int i) { return p.getX() + (float) i / (float) (kSpecPts - 1) * p.getWidth(); };
 
-    // caption and legend
-    g.setFont(ChainedUpLookAndFeel::caption());
-    g.setColour(Cua::dim);
-    g.drawText("CROSSOVER + HARMONIC BRIDGE SPECTRUM", lane.withHeight(14.0f), Justification::centredLeft);
-    {
-        auto lg = lane.withHeight(14.0f).withTrimmedRight(30.0f);
-        auto item = [&](const String& t, Colour c) {
-            auto r = lg.removeFromRight(52.0f);
-            g.setColour(c);
-            g.fillRoundedRectangle(r.getX(), r.getCentreY() - 2, 12, 4, 2);
-            g.setColour(Cua::dim);
-            g.drawText(t, r.withTrimmedLeft(17), Justification::centredLeft);
-        };
-        item("SUM", Cua::ink.withAlpha(0.7f));
-        item("TOP", FzColours::top);
-        item("SUB", FzColours::sub);
-    }
+    // section caption
+    g.setFont(Cua::css(9.5f, 600, 0.08f));
+    g.setColour(Cua::faint);
+    g.drawText("CROSSOVER + HARMONIC BRIDGE", lane.withHeight(14.0f), Justification::centredLeft, false);
 
-    // well and the output's spectrogram behind everything
-    g.setColour(Cua::well);
-    g.fillRect(p);
     g.saveState();
     g.reduceClipRegion(p.toNearestInt());
     g.setImageResamplingQuality(Graphics::highResamplingQuality);
-    g.setOpacity(0.45f);
+    g.setOpacity(0.28f);
     g.drawImage(spectro.image(), p);
     g.setOpacity(1.0f);
 
@@ -450,11 +188,11 @@ void FzScope::paintSpectrum(Graphics& g, Rectangle<float> lane) {
         for (int m = 2; m < 10; ++m) {
             const float f = d * (float) m;
             if (f < 20.0f || f > 20000.0f) continue;
-            g.setColour(Cua::ink.withAlpha(0.03f));
+            g.setColour(Cua::ink.withAlpha(0.025f));
             g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
         }
     for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f }) {
-        g.setColour(Cua::ink.withAlpha(0.07f));
+        g.setColour(Cua::ink.withAlpha(0.06f));
         g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
     }
     for (float db : { -24.0f, -48.0f, -72.0f }) {
@@ -464,7 +202,7 @@ void FzScope::paintSpectrum(Graphics& g, Rectangle<float> lane) {
     cua::spec::freqTicks(g, xOf, p.getBottom());
     cua::spec::atmosGrid(g, p);
 
-    // the bridge's band (where its harmonics of the sub land) and the crossover
+    // harmonic bridge band and crossover
     const auto& apv = proc.apvts;
     const float xo = apv.getRawParameterValue(FzIds::xover)->load();
     const float bridge = apv.getRawParameterValue(FzIds::bridge)->load();
@@ -473,9 +211,6 @@ void FzScope::paintSpectrum(Graphics& g, Rectangle<float> lane) {
         const float b0 = xOf(0.8f * xo), b1 = xOf(jmin(5.0f * xo, 20000.0f));
         g.setGradientFill(ColourGradient(Cua::purple.withAlpha(0.02f), 0, p.getBottom(), Cua::purple.withAlpha(0.09f), 0, p.getY(), false));
         g.fillRect(Rectangle<float>(b0, p.getY(), b1 - b0, p.getHeight()));
-        g.setColour(Cua::purpleHi.withAlpha(0.8f));
-        g.setFont(Cua::mono(9.0f).withExtraKerningFactor(0.1f));
-        g.drawText("BRIDGE", Rectangle<float>(b0 + 6, p.getBottom() - 16, b1 - b0 - 12, 12), Justification::centredRight);
     }
 
     if (specReady) {
@@ -495,82 +230,143 @@ void FzScope::paintSpectrum(Graphics& g, Rectangle<float> lane) {
         };
         const Path topL = line(sTop), subL = line(sSub), outL = line(sOut);
         const Path topF = fillOf(topL), subF = fillOf(subL);
-        g.setColour(FzColours::top.withAlpha(cua::spec::fillAlpha(0.22f)));
+        g.setGradientFill(ColourGradient(Cua::dim.withAlpha(0.22f), 0.0f, p.getY(), Colours::transparentBlack, 0.0f, p.getBottom(), false));
         g.fillPath(topF);
-        cua::spec::fadeDown(g, topF, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.45f);
-        g.setColour(FzColours::sub.withAlpha(cua::spec::fillAlpha(0.24f)));
+        g.setGradientFill(ColourGradient(Cua::purple.withAlpha(0.38f), 0.0f, p.getY(), Cua::purpleLo.withAlpha(0.04f), 0.0f, p.getBottom(), false));
         g.fillPath(subF);
-        cua::spec::fadeDown(g, subF, p.getY() + p.getHeight() * 0.3f, p.getBottom(), 0.45f);
-        g.setColour(Cua::ink.withAlpha(cua::spec::atmosphere() ? 0.3f : 0.5f));
+        g.setColour(Cua::ink.withAlpha(0.26f));
         g.strokePath(outL, PathStrokeType(1.0f, PathStrokeType::curved, PathStrokeType::rounded));
-        cua::spec::trace(g, topL, FzColours::top, 1.4f);
-        cua::spec::trace(g, subL, FzColours::sub, 1.4f);
+        cua::spec::trace(g, topL, Cua::dim, 1.2f);
+        cua::spec::trace(g, subL, Cua::purpleHi, 1.5f);
     }
 
-    // crossover marker over the curves
+    // crossover marker line + chip
     {
-        Path l;
-        l.startNewSubPath(xx, p.getY());
-        l.lineTo(xx, p.getBottom());
-        Path d;
-        const float dashes[] = { 4.0f, 3.0f };
-        PathStrokeType(1.2f).createDashedStroke(d, l, dashes, 2);
-        g.setColour(Cua::ink.withAlpha(0.75f));
-        g.fillPath(d);
+        g.setColour(Cua::ink.withAlpha(0.38f));
+        g.fillRect(Rectangle<float>(xx, p.getY(), 1.0f, p.getHeight()));
         const String t = "XO " + String(roundToInt(xo)) + " Hz";
-        g.setFont(Cua::mono(9.5f));
-        const float tw = GlyphArrangement::getStringWidth(g.getCurrentFont(), t) + 10.0f;
-        const auto chip = Rectangle<float>(xx + 5, p.getY() + 18, tw, 14);
-        g.setColour(Cua::well.withAlpha(0.9f));
-        g.fillRect(chip);
+        const auto f = Cua::css(9.5f, 500);
+        g.setFont(f);
+        const float tw = GlyphArrangement::getStringWidth(f, t) + 12.0f;
+        const auto chip = Rectangle<float>(xx + 6.0f, p.getY() + 6.0f, tw, 18.0f);
+        g.setColour(Cua::well.withAlpha(0.92f));
+        g.fillRoundedRectangle(chip, 3.0f);
+        g.setColour(Cua::seam);
+        g.drawRoundedRectangle(chip.reduced(0.5f), 3.0f, 1.0f);
         g.setColour(Cua::ink);
-        g.drawText(t, chip, Justification::centred);
-    }
-    if (!specReady) {
-        g.setColour(Cua::faint);
-        g.setFont(ChainedUpLookAndFeel::font(12.0f));
-        g.drawText("the spectrum shows once audio plays", p, Justification::centred);
+        g.drawText(t, chip, Justification::centred, false);
     }
     g.restoreState();
 
     // axis labels outside the plot
-    g.setFont(Cua::mono(9.5f));
-    g.setColour(Cua::dim);
+    g.setFont(Cua::css(9.5f, 500));
+    g.setColour(Cua::faint);
     for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
-        g.drawText(f >= 1000.0f ? String((int) (f / 1000.0f)) + "k" : String((int) f), Rectangle<float>(xOf(f) - 20, p.getBottom() + 2, 40, 12), Justification::centred);
+        g.drawText(f >= 1000.0f ? String((int) (f / 1000.0f)) + "k" : String((int) f),
+                   Rectangle<float>(xOf(f) - 20.0f, p.getBottom() + 3.0f, 40.0f, 12.0f), Justification::centred, false);
     for (float db : { -24.0f, -48.0f, -72.0f })
-        g.drawText(String((int) db), Rectangle<float>(p.getRight() + 4, yOf(db) - 6, 28, 12), Justification::centredLeft);
+        g.drawText(String((int) db), Rectangle<float>(p.getRight() + 4.0f, yOf(db) - 6.0f, 26.0f, 12.0f), Justification::centredLeft, false);
+}
+
+void FzScope::paintGains(Graphics& g, Rectangle<float> lane) {
+    constexpr float kRange = 24.0f;
+    g.setFont(Cua::css(9.5f, 600, 0.08f));
+    g.setColour(Cua::faint);
+    g.drawText("GAIN REDUCTION", lane.removeFromTop(15.0f), Justification::centredLeft, false);
+
+    const auto box = lane.withTrimmedTop(2.0f);
+    const int frames = jmin(filled, framesShown()), total = framesShown();
+    const int w = (int) box.getWidth();
+    if (w <= 0 || box.getHeight() <= 2.0f) return;
+    auto yOf = [&](float db) { return box.getY() + 6.0f + (box.getHeight() - 10.0f) * jlimit(0.0f, 1.0f, -db / kRange); };
+
+    g.setColour(Cua::well.withAlpha(0.55f));
+    g.fillRoundedRectangle(box, 4.0f);
+    g.setColour(Cua::seam);
+    g.drawRoundedRectangle(box.reduced(0.5f), 4.0f, 1.0f);
+
+    g.saveState();
+    Path clip;
+    clip.addRoundedRectangle(box.reduced(1.0f), 3.0f);
+    g.reduceClipRegion(clip);
+
+    for (float db : { 0.0f, -6.0f, -12.0f, -18.0f }) {
+        g.setColour(Cua::ink.withAlpha(db == 0.0f ? 0.14f : 0.04f));
+        g.drawHorizontalLine((int) yOf(db), box.getX(), box.getRight());
+    }
+
+    const float y0 = yOf(0.0f);
+    auto line = [&](auto get, Colour c, float thick, bool fill) {
+        Path p;
+        bool started = false;
+        float lastX = 0.0f;
+        for (int x = 0; x < w; x += 2) {
+            const int k = (int) ((double) x / w * total), age = total - 1 - k;
+            if (age >= frames) continue;
+            const auto& f = ring[(size_t) ((head - 1 - age + kCap) % kCap)];
+            const float px = box.getX() + (float) x, py = yOf(get(f));
+            if (!started) {
+                p.startNewSubPath(px, fill ? y0 : py);
+                if (fill) p.lineTo(px, py);
+                started = true;
+            } else {
+                p.lineTo(px, py);
+            }
+            lastX = px;
+        }
+        if (!started) return;
+        if (fill) {
+            p.lineTo(lastX, y0);
+            p.closeSubPath();
+            g.setGradientFill(ColourGradient(c.withAlpha(0.06f), 0.0f, y0, c.withAlpha(0.24f), 0.0f, box.getBottom(), false));
+            g.fillPath(p);
+        } else {
+            g.setColour(c);
+            g.strokePath(p, PathStrokeType(thick, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+    };
+
+    using F = const fuzion::ScopeFrame&;
+    line([](F f) { return f.subGainDb; }, Cua::purple, 0.0f, true);
+    line([](F f) { return f.glueDb; }, Cua::shade.withAlpha(0.45f), 1.0f, false);
+    line([](F f) { return f.topGainDb; }, Cua::dim.withAlpha(0.75f), 1.2f, false);
+    line([](F f) { return f.subGainDb; }, Cua::purpleHi.withAlpha(0.88f), 1.4f, false);
+    g.restoreState();
 }
 
 void FzScope::paintCohesion(Graphics& g, Rectangle<float> box) {
-    DropShadow(Cua::purpleLo.withAlpha(0.10f), 12, { 0, 3 }).drawForRectangle(g, box.toNearestInt());
-    g.setColour(Cua::bg.withAlpha(0.94f));
-    g.fillRoundedRectangle(box, Cua::kR);
-    g.setColour(Cua::line);
-    g.drawRoundedRectangle(box, Cua::kR, 1.0f);
-    auto in = box.reduced(12, 8);
-    g.setColour(Cua::dim);
-    g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText("COHESION", in.removeFromTop(16), Justification::centredLeft);
-    auto pct = [](float v) { return v < 0.0f ? String("--") : String(roundToInt(jmax(0.0f, v) * 100.0f)) + " %"; };
-    auto big = in.removeFromTop(30);
+    DropShadow(Colours::black.withAlpha(0.45f), 14, { 0, 4 }).drawForRectangle(g, box.toNearestInt());
+    g.setColour(Cua::chassis.withAlpha(0.90f));
+    g.fillRoundedRectangle(box, 6.0f);
+    g.setColour(Cua::seam);
+    g.drawRoundedRectangle(box.reduced(0.5f), 6.0f, 1.0f);
+    g.setColour(Colours::white.withAlpha(0.06f));
+    g.fillRect(box.reduced(6.0f, 0.0f).withHeight(1.0f));
+
+    auto in = box.reduced(17.0f, 15.0f);
+    g.setColour(Cua::faint);
+    g.setFont(Cua::css(9.5f, 600, 0.10f));
+    g.drawText("COHESION", in.removeFromTop(12.0f), Justification::centredLeft, false);
+
+    in.removeFromTop(5.0f);
+    const String pct = cohOut < 0.0f ? String("--") : String(roundToInt(jlimit(0.0f, 1.0f, cohOut) * 100.0f)) + "%";
     g.setColour(cohOut < 0.0f ? Cua::faint : Cua::ink);
-    g.setFont(Cua::display(34.0f));
-    g.drawText(pct(cohOut), big, Justification::centredLeft);
-    g.setFont(ChainedUpLookAndFeel::font(11.0f));
-    g.setColour(Cua::dim);
-    g.drawText("was " + pct(cohIn), big, Justification::centredRight);
-    // the bar: input marker, output fill
-    auto bar = in.removeFromTop(14).withTrimmedTop(4).withHeight(6);
-    g.setColour(Cua::track);
-    g.fillRoundedRectangle(bar, 3.0f);
+    g.setFont(Cua::css(24.0f, 500));
+    g.drawText(pct, in.removeFromTop(26.0f), Justification::centredLeft, false);
+
+    in.removeFromTop(8.0f);
+    const auto rail = in.withHeight(4.0f);
+    g.setColour(Cua::well);
+    g.fillRoundedRectangle(rail, 2.0f);
+    g.setColour(Cua::seam);
+    g.drawRoundedRectangle(rail.reduced(0.5f), 2.0f, 1.0f);
     if (cohOut >= 0.0f) {
-        g.setColour(Cua::purple);
-        g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * jlimit(0.0f, 1.0f, cohOut)), 3.0f);
-    }
-    if (cohIn >= 0.0f) {
-        g.setColour(Cua::ink);
-        g.fillRect(bar.getX() + bar.getWidth() * jlimit(0.0f, 1.0f, cohIn) - 1.0f, bar.getY() - 2, 2.0f, bar.getHeight() + 4);
+        const float fw = (rail.getWidth() - 2.0f) * jlimit(0.0f, 1.0f, cohOut);
+        if (fw > 0.5f) {
+            const auto fill = Rectangle<float>(rail.getX() + 1.0f, rail.getY() + 1.0f, fw, 2.0f);
+            g.setGradientFill(ColourGradient(Cua::purple, fill.getX(), 0.0f, Cua::purpleHi, fill.getRight(), 0.0f, false));
+            g.fillRoundedRectangle(fill, 1.0f);
+        }
     }
 }
 
@@ -579,76 +375,125 @@ void FzScope::paintCohesion(Graphics& g, Rectangle<float> box) {
 FuzionPanel::FuzionPanel(FuzionAudioProcessor& p)
     : proc(p),
       presets(p.presetManager(), &p.undo),
-      mode(p.apvts, FzIds::mode, { "bus", "layers" },
-           "Bus: put FUZION on your bass group; it splits the sub and top at the crossover.\n"
-           "Layers: put FUZION on the sub and send the mid/top bass to its sidechain (set that track to Sends Only so you don't hear it twice). "
-           "Hearing each layer on its own makes ALIGN possible"),
-      compress("COMPRESS", 2), link("LINK", 2), follow("FOLLOW", 2),
-      autoRel("auto release", p.apvts, FzIds::autoRel, "Auto release: lets go faster after short hits and slower when it's holding down a lot"),
-      xover("crossover", p.apvts, FzIds::xover, "Where the sub ends and the top begins. Use listen sub / top to set it by ear", 76),
-      align(p),
-      bind("BIND", 2), stereo("STEREO", 1),
-      monoSub("mono sub", p.apvts, FzIds::monoSub, "Everything below the crossover is made mono"),
+      mode(p.apvts, FzIds::mode, { "Bus", "Layers" }),
       scope(p),
-      bypass("bypass", p.apvts, FzIds::bypass, "Bypass (in layers mode: the two layers simply added)"),
-      autoGain("auto gain", p.apvts, FzIds::autoGain, "Keeps the output as loud as the input, so you judge the glue and not the level"),
-      listen(p.apvts, FzIds::listen, { "both", "sub", "top" }, "Listen to the sub band or the top band alone, after FUZION's processing"),
-      mix("mix", p.apvts, FzIds::mix, "Blend with the dry signal", 40),
-      output("out", p.apvts, FzIds::output, "Output gain", 40) {
-    addAndMakeVisible(finishPicker);
-    setLookAndFeel(&lnf);
+      listen(p.apvts, FzIds::listen, { "Both", "Sub", "Top" }, true),
+      leds(p.outLevel) {
+    auto& s = proc.apvts;
 
-    compress.addKnob(std::make_unique<FzKnob>("threshold", p.apvts, FzIds::thresh, "Where compression starts. Both bands use the same threshold"));
-    compress.addKnob(std::make_unique<FzKnob>("ratio", p.apvts, FzIds::ratio, "How hard it compresses above the threshold"));
-    compress.addKnob(std::make_unique<FzKnob>("attack", p.apvts, FzIds::attack, "How fast it clamps down. Slower lets the front of each note through"));
-    compress.addKnob(std::make_unique<FzKnob>("release", p.apvts, FzIds::release, "How fast it lets go"));
-    compress.setHeader(&autoRel, 104);
+    // header
+    xover.attach(s, FzIds::xover);
+    xover.slider.setTooltip("Crossover frequency: where the sub ends and the top begins");
+    const String modeTip = "Bus: put FUZION on your bass group; it splits sub and top at the crossover.\n"
+                           "Layers: put FUZION on the sub and send the top bass to its sidechain for phase alignment.";
+    mode.setTooltip(modeTip);
+    for (auto* t : mode.tabs) t->setTooltip(modeTip);
 
-    link.addKnob(std::make_unique<FzKnob>("link", p.apvts, FzIds::link,
-                                          "0 %: sub and top are compressed separately. 100 %: both get exactly the same gain change, "
-                                          "so their balance stays locked and they move as one"));
-    link.addKnob(std::make_unique<FzKnob>("focus", p.apvts, FzIds::focus,
-                                          "Who drives the linked compressor. Even: the whole bass, like a bus compressor (the sub's weight "
-                                          "dominates). Toward top: the growl's rhythm drives it instead"));
-    follow.addKnob(std::make_unique<FzKnob>("follow", p.apvts, FzIds::follow,
-                                            "The sub takes the top's rhythm: when the growl gaps, chops or dips, the sub dips with it. "
-                                            "It only ever turns the sub down"));
-    follow.addKnob(std::make_unique<FzKnob>("smooth", p.apvts, FzIds::smooth, "How tightly the sub follows. Short for chops, longer for wobbles and swells"));
+    // Compress
+    autoRel.attach(s, FzIds::autoRel);
+    autoRel.setTooltip("Auto release: lets go faster after short hits and slower when holding down sustained notes");
+    thresh.attach(s, FzIds::thresh);
+    thresh.slider.setTooltip("Where compression starts. Both bands share the same threshold");
+    ratio.attach(s, FzIds::ratio);
+    ratio.slider.setTooltip("How hard it compresses above the threshold");
+    attack.attach(s, FzIds::attack);
+    attack.slider.setTooltip("How fast it clamps down. Slower lets the front of each note through");
+    release.attach(s, FzIds::release);
+    release.slider.setTooltip("How fast it lets go");
 
-    bind.addKnob(std::make_unique<FzKnob>("bridge", p.apvts, FzIds::bridge,
-                                          "Adds the sub's 2nd and 3rd harmonics in the gap just above the crossover, plus light saturation "
-                                          "of the sum, so the two layers share a voice"));
-    bind.addKnob(std::make_unique<FzKnob>("glue", p.apvts, FzIds::glue,
-                                          "A gentle bus compressor on the finished bass. It sets its own threshold from the level, and "
-                                          "listens above the crossover so the sub doesn't pump it"));
-    stereo.addKnob(std::make_unique<FzKnob>("taper", p.apvts, FzIds::taper,
-                                            "The top's width fades in over this many octaves above the crossover, instead of switching on, "
-                                            "so there's no jump between a mono sub and a wide top"));
-    stereo.setHeader(&monoSub, 92);
+    // Link & Follow
+    link.attach(s, FzIds::link);
+    link.slider.setTooltip("0%: sub and top compress separately. 100%: both get identical gain change so their balance stays locked");
+    follow.attach(s, FzIds::follow);
+    follow.slider.setTooltip("The sub takes the top's rhythm: when the growl gaps or dips, the sub dips with it");
 
-    for (auto* c : std::initializer_list<Component*> { &presets, &mode, &compress, &link, &follow, &xover, &align, &bind, &stereo, &scope,
-                                                       &bypass, &autoGain, &listen, &mix, &output })
+    // Align & Bind
+    autoPhase.setClickingTogglesState(true);
+    autoPhase.setTooltip("Listen to both layers and automatically lock the sub phase rotation (Layers mode)");
+    autoPhase.onClick = [this] {
+        if (autoPhase.getToggleState()) {
+            if (proc.layersMode()) autoPhasePending = !proc.autoAlign();
+            else autoPhasePending = true;
+        } else {
+            autoPhasePending = false;
+        }
+        updateRotateState();
+    };
+    rotate.attach(s, FzIds::align);
+    rotate.slider.setTooltip("Rotates the sub layer's phase against the top layer (Layers mode)");
+    bridge.attach(s, FzIds::bridge);
+    bridge.slider.setTooltip("Adds the sub's 2nd and 3rd harmonics above the crossover plus light saturation so both layers share a voice");
+    glue.attach(s, FzIds::glue);
+    glue.slider.setTooltip("Gentle bus compression on the finished bass, listening above the crossover so the sub doesn't pump it");
+
+    // Stereo
+    monoSub.attach(s, FzIds::monoSub);
+    monoSub.setTooltip("Everything below the crossover is summed to mono");
+    taper.attach(s, FzIds::taper);
+    taper.slider.setTooltip("The top's stereo width fades in over this many octaves above the crossover");
+    const String listenTip = "Monitor both bands, the sub band alone, or the top band alone";
+    listen.setTooltip(listenTip);
+    for (auto* t : listen.tabs) t->setTooltip(listenTip);
+
+    // Footer
+    bypass.attach(s, FzIds::bypass);
+    bypass.setTooltip("Bypass (in Layers mode: the two layers simply added)");
+    autoGain.attach(s, FzIds::autoGain);
+    autoGain.setTooltip("Keeps the output as loud as the input, so you judge the glue and not the level");
+    mix.attach(s, FzIds::mix);
+    mix.slider.setTooltip("Parallel blend with the dry signal");
+    output.attach(s, FzIds::output);
+    output.slider.setTooltip("Output gain");
+
+    for (Component* c : std::initializer_list<Component*> {
+             &presets, &xover, &mode, &finishPicker, &scope,
+             &autoRel, &thresh, &ratio, &attack, &release,
+             &link, &follow,
+             &autoPhase, &rotate, &bridge, &glue,
+             &monoSub, &taper, &listen,
+             &bypass, &autoGain, &mix, &output, &leds })
         addAndMakeVisible(c);
 
+    setLookAndFeel(&lnf); // after children exist so they all pick it up
+    updateRotateState();
     setSize(kWidth, kHeight);
-    timerCallback();
     startTimerHz(20);
 }
 
-FuzionPanel::~FuzionPanel() { setLookAndFeel(nullptr); }
+FuzionPanel::~FuzionPanel() {
+    stopTimer();
+    setLookAndFeel(nullptr);
+}
+
+void FuzionPanel::updateRotateState() {
+    const bool dim = !proc.layersMode() || autoPhase.getToggleState();
+    if (!rotateStateInit || dim != lastRotateDimmed) {
+        rotateStateInit = true;
+        lastRotateDimmed = dim;
+        rotate.setEnabled(!dim);
+    }
+}
+
+void FuzionPanel::refresh() {
+    updateRotateState();
+    scope.tick();
+    repaint();
+}
 
 void FuzionPanel::timerCallback() {
-    // the sidechain warning in the header: redraw only when it changes
-    const int warning = !proc.layersMode() || proc.meters().sidechainSignal.load() ? 0 : proc.sidechainConnected() ? 1 : 2;
-    if (warning != shownWarning) {
-        shownWarning = warning;
-        repaint(0, 0, getWidth(), 60);
-    }
+    updateRotateState();
+    if (autoPhasePending && autoPhase.getToggleState() && proc.layersMode())
+        if (proc.autoAlign()) autoPhasePending = false;
 
     // group parameter moves into one undo step once they settle
     const int n = proc.undo.getNumActionsInCurrentTransaction();
     if (n > 0 && n == lastUndoCount) {
-        if (++quietTicks > 8) { proc.undo.beginNewTransaction(); quietTicks = 0; lastUndoCount = 0; return; }
+        if (++quietTicks > 8) {
+            proc.undo.beginNewTransaction();
+            quietTicks = 0;
+            lastUndoCount = 0;
+            return;
+        }
     } else {
         quietTicks = 0;
     }
@@ -656,74 +501,84 @@ void FuzionPanel::timerCallback() {
 }
 
 void FuzionPanel::paint(Graphics& g) {
-    Cua::paintChassis(g, getLocalBounds(), 250);
-    Cua::paintBrand(g, "FUZION", "sub + top bass glue", 20.0f, 250);
+    chrome.paint(g, getLocalBounds(), [this](Graphics& g) {
+        Cua::studio::paintChassis(g, getLocalBounds(), kDeckY);
+        Cua::studio::paintBrand(g, "FUZION");
+        Cua::paintDisplayWell(g, aperture.toFloat());
 
-    // right column
-    const int rx = getWidth() - 16 - 212;
-    g.setColour(Cua::side);
-    g.fillRoundedRectangle(Rectangle<float>((float) rx - 8, 60, 228, (float) getHeight() - 60 - 16), Cua::kR);
-    // maker mark at the bottom of the sidebar
-    Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, 250.0f - 32.0f, 30.0f));
+        // control deck module titles & vertical seams (exact Studio V5 coordinates)
+        Cua::studio::paintModuleTitle(g, "Compress", 16.0f, 519.0f);
+        Cua::studio::paintSeam(g, Rectangle<float>(352.0f, 523.0f, 2.0f, 157.0f));
+        Cua::studio::paintModuleTitle(g, "Link & Follow", 370.0f, 519.0f);
+        Cua::studio::paintSeam(g, Rectangle<float>(550.0f, 523.0f, 2.0f, 157.0f));
+        Cua::studio::paintModuleTitle(g, "Align & Bind", 568.0f, 519.0f);
+        Cua::studio::paintSeam(g, Rectangle<float>(832.0f, 523.0f, 2.0f, 157.0f));
+        Cua::studio::paintModuleTitle(g, "Stereo", 850.0f, 519.0f);
 
-    g.setColour(Cua::dim);
-    g.setFont(ChainedUpLookAndFeel::caption());
-    g.drawText("LISTEN", rx + 4, 548, 200, 16, Justification::centredLeft);
+        // MONITOR caption above the quiet Segmented rocker in Stereo
+        g.setColour(Cua::faint);
+        g.setFont(Cua::css(9.5f, 500, 0.08f));
+        g.drawText("MONITOR", Rectangle<float>(914.0f, 597.0f, 230.0f, 13.0f), Justification::centredLeft, false);
 
-    Cua::paintDisplayWell(g, scope.getBounds().toFloat().expanded(1.0f));
-
-    if (proc.layersMode() && !proc.meters().sidechainSignal.load()) {
-        g.setColour(Cua::warn);
-        g.setFont(ChainedUpLookAndFeel::font(11.5f));
-        const String msg = proc.sidechainConnected() ? "layers: nothing on the sidechain yet - send it your top bass"
-                                                     : "layers: route your top bass to FUZION's sidechain";
-        g.drawText(msg, Rectangle<float>((float) getWidth() - 16 - 360, 45, 360, 13), Justification::centredRight);
-    }
+        Cua::studio::paintFooterBrand(g, getLocalBounds());
+    });
 }
 
 void FuzionPanel::resized() {
-    finishPicker.setBounds(cua::FinishPicker::boundsFor(250));
-    const int W = getWidth(), H = getHeight();
-    // sidebar (keeps its design size)
-    compress.setBounds(14, 72, 222, 226);
-    link.setBounds(14, 306, 222, 132);
-    follow.setBounds(14, 446, 222, 132);
+    // header (48 px)
+    presets.setBounds(282, 10, presets.preferredWidth(), 28);
+    finishPicker.setBounds(cua::FinishPicker::headerBounds(getWidth()));
+    const int modeW = mode.preferredWidth(false);
+    mode.setBounds(finishPicker.getX() - 8 - modeW, 10, modeW, 28);
+    xover.setBounds(mode.getX() - 8 - 132, 12, 132, 24);
 
-    presets.setBounds(266, 16, presets.preferredWidth(), 30);
-    mode.setBounds(W - 16 - 140, 16, 140, 28);
+    // visual stage
+    aperture = { 16, 60, 1128, 434 };
+    scope.setBounds(aperture.reduced(1));
 
-    // right column
-    const int rx = W - 16 - 212;
-    xover.setBounds(rx + 4, 70, 204, 28);
-    align.setBounds(rx, 106, 212, 150);
-    bind.setBounds(rx, 264, 212, 132);
-    stereo.setBounds(rx, 404, 212, 132);
-    listen.setBounds(rx, 568, 212, 28);
+    // control deck: Compress
+    autoRel.setBounds(255, 519, 81, 24);
+    thresh.setBounds(16, 580, 74, 80);
+    ratio.setBounds(98, 580, 74, 80);
+    attack.setBounds(180, 580, 74, 80);
+    release.setBounds(262, 580, 74, 80);
 
-    // the display and the bottom bar take the spare room
-    const int by = H - 16 - 30;
-    scope.setBounds(266, 60, rx - 16 - 266, by - 12 - 60);
-    bypass.setBounds(266, by, 84, 30);
-    autoGain.setBounds(358, by, 98, 30);
-    output.setBounds(scope.getRight() - 118, by, 118, 30);
-    mix.setBounds(output.getX() - 8 - 118, by, 118, 30);
+    // control deck: Link & Follow
+    link.setBounds(370, 580, 78, 80);
+    follow.setBounds(456, 580, 78, 80);
+
+    // control deck: Align & Bind
+    autoPhase.setBounds(722, 519, 94, 24);
+    rotate.setBounds(568, 580, 77, 80);
+    bridge.setBounds(653, 580, 77, 80);
+    glue.setBounds(739, 580, 77, 80);
+
+    // control deck: Stereo
+    monoSub.setBounds(1058, 519, 86, 24);
+    taper.setBounds(850, 580, 48, 80);
+    listen.setBounds(914, 618, 230, 24);
+
+    // footer (40 px)
+    cua::ui::layoutFooter(*this, { &bypass, &autoGain }, { &mix, &output }, &leds);
 }
 
-// ------------------------------------------------------------------------------------ editor
+// ------------------------------------------------------------------------------------ editor (scaling shell)
 
 namespace {
 const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
-constexpr int kMinW = 800; // the height follows the design proportions
+constexpr int kMinW = 800; // height follows the design proportions
 } // namespace
 
-// Same resizing rules as the other Chained Up Audio plug-ins.
 FuzionEditor::FuzionEditor(FuzionAudioProcessor& p) : AudioProcessorEditor(p), proc(p), panel(p) {
     addAndMakeVisible(panel);
     addChildComponent(licenseOverlay);
     licenseOverlay.refresh(true);
     int w = FuzionPanel::kWidth, h = FuzionPanel::kHeight;
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
-    if (savedW >= kMinW && savedH > 0) { w = savedW; h = cua::heightFor(savedW, FuzionPanel::kWidth, FuzionPanel::kHeight); }
+    if (savedW >= kMinW && savedH > 0) {
+        w = savedW;
+        h = cua::heightFor(savedW, FuzionPanel::kWidth, FuzionPanel::kHeight);
+    }
     cua::lockAspect(*this, FuzionPanel::kWidth, FuzionPanel::kHeight, kMinW);
     setSize(w, h);
     constructed = true;

@@ -1,119 +1,18 @@
 #include "PluginEditor.h"
-#include "ChainedUpEqIcons.h"
 #include "ChainedUpWindow.h"
 
 using namespace juce;
 
 namespace {
-constexpr int kSideW = 264, kPad = 16, kBarH = 30, kBandCardH = 196, kKnobH = 112, kCaptionH = 18;
-
-void styleCaption(Label& l, const String& text, Justification j = Justification::centred) {
-    l.setText(text, dontSendNotification);
-    l.setFont(UmbraLookAndFeel::caption());
-    l.setColour(Label::textColourId, Palette::dim);
-    l.setJustificationType(j);
-    l.setBorderSize({});
-    l.setInterceptsMouseClicks(false, false);
-}
-
 String dbText(float v) {
     if (std::abs(v) < 0.05f) return "0.0 dB";
     return (v > 0 ? "+" : "-") + String(std::abs(v), 1) + " dB";
 }
 } // namespace
 
-// ---------------------------------------------------------------------------------- widgets
-
-Knob::Knob(const String& name) {
-    slider.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(Slider::TextBoxBelow, false, 72, 22);
-    slider.setRotaryParameters(MathConstants<float>::pi * 1.2f, MathConstants<float>::pi * 2.8f, true);
-    slider.setVelocityBasedMode(false);
-    slider.setMouseDragSensitivity(220);
-    slider.setColour(Slider::textBoxTextColourId, Palette::ink);
-    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-    styleCaption(label, name);
-    addAndMakeVisible(slider);
-    addAndMakeVisible(label);
-}
-
-void Knob::attach(APVTS& state, const String& id) {
-    attachment.reset();
-    attachment = std::make_unique<APVTS::SliderAttachment>(state, id, slider);
-    if (auto* p = state.getParameter(id))
-        slider.setDoubleClickReturnValue(true, p->convertFrom0to1(p->getDefaultValue()));
-}
-
-void Knob::setAccent(Colour c) {
-    slider.setColour(Slider::rotarySliderFillColourId, c);
-    slider.repaint();
-}
-
-void Knob::resized() {
-    auto r = getLocalBounds();
-    label.setBounds(r.removeFromTop(kCaptionH));
-    slider.setBounds(r);
-}
-
-Toggle::Toggle(const String& text, bool pill) : TextButton(text) {
-    setClickingTogglesState(true);
-    if (pill) getProperties().set("pill", true);
-}
-
-void Toggle::attach(APVTS& state, const String& id) {
-    attachment.reset();
-    attachment = std::make_unique<APVTS::ButtonAttachment>(state, id, *this);
-}
-
-Choice::Choice(const String& name, const StringArray& items) {
-    box.addItemList(items, 1);
-    styleCaption(label, name, Justification::centredLeft);
-    addAndMakeVisible(box);
-    addAndMakeVisible(label);
-}
-
-void Choice::attach(APVTS& state, const String& id) {
-    attachment.reset();
-    attachment = std::make_unique<APVTS::ComboBoxAttachment>(state, id, box);
-}
-
-void Choice::resized() {
-    auto r = getLocalBounds();
-    if (label.isVisible()) {
-        label.setBounds(r.removeFromTop(kCaptionH));
-        r.removeFromTop(4);
-    }
-    box.setBounds(r);
-}
-
-Field::Field(const String& name) {
-    slider.setSliderStyle(Slider::LinearBar);
-    slider.setTextBoxStyle(Slider::TextBoxLeft, false, 80, 30);
-    slider.setColour(Slider::textBoxTextColourId, Palette::ink);
-    slider.setColour(Slider::textBoxBackgroundColourId, Colours::transparentBlack);
-    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-    styleCaption(label, name, Justification::centredRight);
-    addAndMakeVisible(slider);
-    addAndMakeVisible(label);
-}
-
-void Field::attach(APVTS& state, const String& id) {
-    attachment.reset();
-    attachment = std::make_unique<APVTS::SliderAttachment>(state, id, slider);
-    if (auto* p = state.getParameter(id))
-        slider.setDoubleClickReturnValue(true, p->convertFrom0to1(p->getDefaultValue()));
-}
-
-void Field::resized() {
-    auto r = getLocalBounds();
-    label.setBounds(r.removeFromLeft(34));
-    r.removeFromLeft(8);
-    slider.setBounds(r);
-}
-
 // ---------------------------------------------------------------------------------- panel
 
-UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(p.presetManager()) {
+UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(p.presetManager(), &p.undo), leds(p.outLevel) {
     auto& s = proc.apvts;
     addAndMakeVisible(presetBar);
 
@@ -121,12 +20,13 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(
     display.setComponentID("display");
     display.onBandSelected = [this](int b) { selectBand(b); };
 
-    // sidebar
+    // resonance module
     resOn.attach(s, ParamIDs::resOn);
     resOn.setTooltip("Turn the resonance suppressor on");
     mode.attach(s, ParamIDs::mode);
     mode.box.setTooltip("Soft follows the peaks gently; Hard cuts them closer to flat");
     stereo.attach(s, ParamIDs::stereo);
+    stereo.box.setTooltip("Stereo mode");
     depth.attach(s, ParamIDs::depth);
     sharpness.attach(s, ParamIDs::sharpness);
     selectivity.attach(s, ParamIDs::selectivity);
@@ -140,18 +40,13 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(
     release.slider.setTooltip("How fast a cut lets go.");
     link.slider.setTooltip("Stereo link: 100% gives both channels identical cuts.");
 
-    // top bar
-    latency.setFont(UmbraLookAndFeel::font(12.5f));
-    latency.setColour(Label::textColourId, Palette::ink);
-    latency.setJustificationType(Justification::centredLeft);
-    latency.setInterceptsMouseClicks(false, false);
+    // header
     quality.attach(s, ParamIDs::quality);
-    quality.label.setVisible(false);
     quality.box.setTooltip("FFT size. Changes the plug-in latency, so it is not automatable.");
     sidechain.attach(s, ParamIDs::sidechain);
     sidechain.setTooltip("Detect resonances on the sidechain input, cut them on the main input.");
 
-    // bottom bar
+    // footer
     bypass.attach(s, ParamIDs::bypass);
     bypass.setTooltip("Bypass, keeping the latency so timing doesn't jump");
     delta.attach(s, ParamIDs::delta);
@@ -162,16 +57,15 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(
     output.slider.setTooltip("Output gain");
 
     for (Component* c : std::initializer_list<Component*> { &resOn, &mode, &stereo, &depth, &sharpness, &selectivity, &link, &attack,
-                                                            &release, &latency, &quality, &sidechain, &bypass, &delta, &mix, &output })
+                                                            &release, &quality, &sidechain, &bypass, &delta, &mix, &output, &leds })
         addAndMakeVisible(c);
 
-    // band strip
+    // band module
     for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) {
         auto& btn = bandButtons[b];
         btn.setButtonText(String(b + 1));
         btn.getProperties().set("tab", true);
         btn.getProperties().set("bandOn", false);
-        btn.getProperties().set("eqType", 0); // drawn as the band's filter shape
         btn.setColour(TextButton::buttonOnColourId, Palette::band(b));
         btn.setTooltip("Band " + String(b + 1));
         btn.onClick = [this, b] { selectBand(b); };
@@ -182,10 +76,7 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(
     bandAutoRel.setTooltip("Release adapts to the material: short hits let go fast, sustained notes let go slowly.");
     bandThr.slider.setTooltip("Level in the band's range where the dynamics start.");
     bandRange.slider.setTooltip("How far the dynamics may move the gain. Negative cuts, positive boosts.");
-    bandType.label.setVisible(false);
-    bandSlope.label.setVisible(false);
     bandType.box.setTooltip("Filter type");
-    cua::eq::addIcons(bandType.box, Colour(0xffd8dde4)); // the shapes in the list (a neutral light grey that reads on every finish)
     bandSlope.box.setTooltip("Cut slope");
     for (Component* c : std::initializer_list<Component*> { &bandOn, &bandDyn, &bandAutoRel, &bandType, &bandSlope, &bandFreq, &bandGain,
                                                             &bandQ, &bandThr, &bandRange, &bandAtt, &bandRel })
@@ -239,17 +130,17 @@ void UmbraPanel::selectBand(int b) {
 void UmbraPanel::tick() {
     const double fs = proc.currentSampleRate();
     const int lat = proc.getLatencySamples();
-    latency.setText("latency " + String(lat) + String(CharPointer_UTF8(" smp  \xc2\xb7  ")) + String(1000.0 * lat / fs, 1) + " ms",
-                    dontSendNotification);
+    if (const auto t = String(1000.0 * lat / fs, 1) + " ms"; t != latencyText) {
+        latencyText = t;
+        repaint(latencyArea);
+    }
 
     for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) {
         auto& btn = bandButtons[b];
         const bool on = proc.readBand(b).on;
         btn.setToggleState(b == selectedBand, dontSendNotification);
-        const int type = (int) proc.readBand(b).type;
-        if ((bool) btn.getProperties()["bandOn"] != on || (int) btn.getProperties()["eqType"] != type) {
+        if ((bool) btn.getProperties()["bandOn"] != on) {
             btn.getProperties().set("bandOn", on);
-            btn.getProperties().set("eqType", type);
             btn.repaint();
         }
     }
@@ -282,161 +173,90 @@ void UmbraPanel::tick() {
     const float live = (band.on && hasGain) ? band.gainDb + (band.dynamic ? display.shownDynamicGainDb(selectedBand) : 0.0f) : 0.0f;
     liveGainShown += (live - liveGainShown) * ease(0.05f);
     // only repaint the readouts when what they show has actually moved
-    if (std::abs(cutShown - cutDrawn) > 0.01f) { cutDrawn = cutShown; repaint(cutChip); }
+    if (std::abs(cutShown - cutDrawn) > 0.01f) { cutDrawn = cutShown; repaint(cutMeter); }
     if (std::abs(liveGainShown - liveDrawn) > 0.01f) { liveDrawn = liveGainShown; repaint(liveCell); }
 }
 
+// Studio V5 layout (docs/mockups/studio-v5, UMBRA): every rectangle below is the mock-up's.
+namespace {
+constexpr int kDeckY = 466;
+}
+
 void UmbraPanel::paint(Graphics& g) {
-    Cua::paintChassis(g, getLocalBounds(), kSideW);
-    Cua::paintBrand(g, "UMBRA", "resonance suppressor + EQ", 20.0f, kSideW);
-    // maker mark at the bottom of the sidebar
-    Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, (float) kSideW - 32.0f, 30.0f));
+    chrome.paint(g, getLocalBounds(), [this](Graphics& g) {
+        Cua::studio::paintChassis(g, getLocalBounds(), kDeckY);
+        Cua::studio::paintBrand(g, "UMBRA");
+        Cua::paintDisplayWell(g, aperture.toFloat());
+        Cua::studio::paintModuleTitle(g, "Resonance", 16.0f, 479.0f);
+        Cua::studio::paintMacroBay(g, Rectangle<float>(16.0f, 515.0f, 154.0f, 181.0f));
+        Cua::studio::paintSeam(g, Rectangle<float>(476.0f, 483.0f, 2.0f, 197.0f));
+        Cua::studio::paintSeam(g, Rectangle<float>(808.0f, 567.0f, 2.0f, 64.0f));
+        Cua::studio::paintFooterBrand(g, getLocalBounds());
+    });
 
-    Cua::paintHeading(g, "resonance", Rectangle<float>(22, 92, 140, 28), Justification::centredLeft, 24.0f);
+    Cua::studio::paintTelemetry(g, latencyText, latencyArea.toFloat(), Justification::centredRight);
+    Cua::studio::paintBarMeter(g, cutMeter.toFloat(), "MAX CUT", std::abs(cutShown) / 20.0f, dbText(-std::abs(cutShown)));
 
-    // max cut meter
-    {
-        const auto chip = cutChip.toFloat();
-        g.setColour(Cua::well);
-        g.fillRoundedRectangle(chip, Cua::kR);
-        g.setFont(UmbraLookAndFeel::font(12.0f));
-        g.setColour(Palette::dim);
-        g.drawText("max cut", chip.withWidth(70).withTrimmedLeft(12), Justification::centredLeft);
-        const auto bar = Rectangle<float>(chip.getX() + 68, chip.getCentreY() - 3, chip.getWidth() - 68 - 70, 6);
-        g.setColour(Cua::track);
-        g.fillRoundedRectangle(bar, 3.0f);
-        const float frac = jlimit(0.0f, 1.0f, std::abs(cutShown) / 20.0f);
-        if (frac > 0.005f) {
-            g.setGradientFill(ColourGradient(Cua::purpleHi, bar.getX(), 0, Cua::shade, bar.getRight(), 0, false));
-            g.fillRoundedRectangle(bar.withWidth(jmax(6.0f, bar.getWidth() * frac)), 3.0f);
-        }
-        g.setColour(Cua::shade);
-        g.setFont(UmbraLookAndFeel::font(12.0f, true));
-        g.drawText(dbText(-std::abs(cutShown)), chip.withTrimmedLeft(chip.getWidth() - 66).withTrimmedRight(10), Justification::centredRight);
-    }
-
-    // ---- top bar: latency pill
-    {
-        const auto pill = latencyPill.toFloat();
-        g.setColour(Cua::well);
-        g.fillRoundedRectangle(pill, Cua::kR);
-        g.setColour(Cua::purple);
-        g.fillEllipse(Rectangle<float>(0, 0, 8, 8).withCentre({ pill.getX() + 16, pill.getCentreY() }));
-        g.setColour(Palette::dim);
-        g.setFont(UmbraLookAndFeel::caption());
-        g.drawText("QUALITY", qualityCaption, Justification::centredRight);
-    }
-
-    // ---- cards
-    Cua::paintDisplayWell(g, displayCard.toFloat());
-    Cua::paintCard(g, bandCard.toFloat());
-    g.setColour(Palette::divider);
-    g.fillRect(dynDivider);
-
-    // ---- live gain cell: caption, meter well, value pill
+    // live gain column: caption, rail, value
     {
         const auto band = proc.readBand(selectedBand);
         const bool active = band.on && umbra::bandHasGain(band.type);
-        const auto col = Palette::band(selectedBand);
-        const float a = active ? 1.0f : 0.35f;
-        auto r = liveCell;
-        g.setColour(Palette::dim.withMultipliedAlpha(a));
-        g.setFont(UmbraLookAndFeel::caption());
-        g.drawText("LIVE GAIN", r.removeFromTop(kCaptionH), Justification::centred);
-        auto pill = r.removeFromBottom(22).withSizeKeepingCentre(72, 22).toFloat();
-        r.removeFromBottom(6);
-        const auto well = r.toFloat().withSizeKeepingCentre(52, jmin(60.0f, (float) r.getHeight() - 4.0f));
-        g.setColour(Cua::well);
-        g.fillRoundedRectangle(well, Cua::kR);
-        const auto meter = well.withSizeKeepingCentre(8, well.getHeight() - 14.0f);
-        g.setColour(Cua::track.darker(0.03f));
-        g.fillRoundedRectangle(meter, Cua::kR);
-        g.setColour(Palette::faint);
-        g.fillRect(meter.withHeight(1.0f).withY(meter.getCentreY()));
-        const float h = jlimit(0.0f, 1.0f, std::abs(liveGainShown) / 18.0f) * meter.getHeight() * 0.5f;
-        if (active && h > 0.5f) {
-            g.setColour(col);
-            g.fillRoundedRectangle(liveGainShown >= 0 ? meter.withTop(meter.getCentreY() - h).withHeight(h)
-                                                      : meter.withTop(meter.getCentreY()).withHeight(h), 3.0f);
-        }
-        g.setColour(Cua::bg.overlaidWith(col.withAlpha(active ? 0.12f : 0.05f)));
-        g.fillRoundedRectangle(pill, Cua::kR);
+        const float a = active ? 1.0f : 0.36f;
+        auto r = liveCell.toFloat();
+        g.setColour(Palette::faint.withMultipliedAlpha(a));
+        g.setFont(Cua::css(9.5f, 500, 0.08f));
+        g.drawText("LIVE", r.removeFromTop(10.0f), Justification::centred, false);
+        const auto rail = Rectangle<float>(r.getCentreX() - 4.0f, r.getY() + 4.5f, 8.0f, 48.0f);
+        g.setOpacity(a);
+        Cua::studio::paintGainRail(g, rail, active ? liveGainShown / 18.0f : 0.0f, Palette::band(selectedBand));
         g.setColour(Palette::ink.withMultipliedAlpha(a));
-        g.setFont(UmbraLookAndFeel::font(13.0f, true));
-        g.drawText(dbText(active ? liveGainShown : 0.0f), pill, Justification::centred);
+        g.setFont(Cua::css(10.5f, 500));
+        g.drawText(dbText(active ? liveGainShown : 0.0f), Rectangle<float>(r.getX() - 8.0f, rail.getBottom() + 4.0f, r.getWidth() + 16.0f, 14.0f),
+                   Justification::centred, false);
     }
 }
 
 void UmbraPanel::resized() {
-    finishPicker.setBounds(cua::FinishPicker::boundsFor(kSideW));
-    const int W = getWidth(), H = getHeight();
+    // header
+    presetBar.setBounds(290, 10, presetBar.preferredWidth(), 28);
+    latencyArea = { 778, 10, 50, 28 };
+    quality.setBounds(837, 10, 97, 28);
+    sidechain.setBounds(941, 10, 86, 28);
+    finishPicker.setBounds(cua::FinishPicker::headerBounds(getWidth()));
 
-    // ---- sidebar
-    resOn.setBounds(kSideW - 22 - 56, 92, 56, 28);
-    cutChip = { 22, 128, kSideW - 44, 26 };
-    mode.setBounds(22, 168, 104, 54);
-    stereo.setBounds(kSideW - 22 - 104, 168, 104, 54);
-    depth.setBounds(kSideW / 2 - 90, 236, 180, 196);
-    {
-        const int kw = 74, gap = (kSideW - 3 * kw) / 4;
-        const int xs[3] = { gap, gap * 2 + kw, gap * 3 + kw * 2 };
-        sharpness.setBounds(xs[0], 448, kw, kKnobH);
-        selectivity.setBounds(xs[1], 448, kw, kKnobH);
-        link.setBounds(xs[2], 448, kw, kKnobH);
-        attack.setBounds(xs[0] + (kw + gap) / 2, 576, kw, kKnobH);
-        release.setBounds(xs[1] + (kw + gap) / 2, 576, kw, kKnobH);
-    }
+    // visual stage
+    aperture = { 16, 60, 1128, 394 };
+    display.setBounds(aperture.reduced(1));
 
-    // ---- main column
-    const int x0 = kSideW + kPad, x1 = W - kPad, mw = x1 - x0;
+    // resonance module
+    resOn.setBounds(96, 479, 36, 24);
+    cutMeter = { 290, 479, 170, 24 };
+    depth.setBounds(51, 528, 84, 123);
+    mode.setBounds(33, 659, 63, 24);
+    stereo.setBounds(100, 659, 54, 24);
+    sharpness.setBounds(186, 522, 86, 78);
+    selectivity.setBounds(280, 522, 86, 78);
+    link.setBounds(374, 522, 86, 78);
+    attack.setBounds(210, 611, 109, 78);
+    release.setBounds(327, 611, 109, 78);
 
-    latencyPill = { x0, kPad, 220, 28 };
-    latency.setBounds(latencyPill.withTrimmedLeft(28).withTrimmedRight(8));
-    presetBar.setBounds(latencyPill.getRight() + 12, kPad, presetBar.preferredWidth(), 28);
-    sidechain.setBounds(x1 - 120, kPad, 120, 28);
-    quality.setBounds(sidechain.getX() - 12 - 132, kPad, 132, 28);
-    qualityCaption = { quality.getX() - 70, kPad, 62, 28 };
+    // band module
+    for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) bandButtons[b].setBounds(494 + 28 * b, 479, 24, 24);
+    bandOn.setBounds(722, 479, 39, 24);
+    bandType.setBounds(769, 479, 88, 24);
+    bandSlope.setBounds(865, 479, 92, 24);
+    bandAutoRel.setBounds(981, 479, 78, 24);
+    bandDyn.setBounds(1067, 479, 77, 24);
+    bandFreq.setBounds(494, 559, 75, 82);
+    bandGain.setBounds(577, 559, 75, 82);
+    bandQ.setBounds(661, 559, 75, 82);
+    liveCell = { 744, 560, 56, 82 };
+    bandThr.setBounds(818, 560, 75, 80);
+    bandRange.setBounds(902, 560, 75, 80);
+    bandAtt.setBounds(985, 560, 75, 80);
+    bandRel.setBounds(1069, 560, 75, 80);
 
-    const int by = H - kPad - kBarH;
-    bypass.setBounds(x0, by, 86, kBarH);
-    delta.setBounds(x0 + 94, by, 76, kBarH);
-    output.setBounds(x1 - 130, by, 130, kBarH);
-    mix.setBounds(output.getX() - 12 - 130, by, 130, kBarH);
-
-    bandCard = { x0, by - 14 - kBandCardH, mw, kBandCardH };
-    displayCard = { x0, kPad + 28 + 14, mw, bandCard.getY() - 14 - (kPad + 28 + 14) };
-    display.setBounds(displayCard.reduced(10, 8));
-
-    // ---- band strip
-    {
-        auto p = bandCard.reduced(16, 14);
-        auto top = p.removeFromTop(30);
-        for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) {
-            bandButtons[b].setBounds(top.removeFromLeft(30));
-            top.removeFromLeft(5);
-        }
-        top.removeFromLeft(12);
-        bandOn.setBounds(top.removeFromLeft(52));
-        bandDyn.setBounds(top.removeFromRight(100));
-        top.removeFromRight(8);
-        bandAutoRel.setBounds(top.removeFromRight(118));
-        top.removeFromRight(10);
-        bandSlope.setBounds(top.removeFromRight(118));
-        top.removeFromRight(10);
-        top.removeFromLeft(10);
-        bandType.setBounds(top);
-        p.removeFromTop(14);
-
-        auto row = p.removeFromTop(kKnobH + 6);
-        const int cw = row.getWidth() / 8;
-        Knob* cells[] = { &bandFreq, &bandGain, &bandQ, nullptr, &bandThr, &bandRange, &bandAtt, &bandRel };
-        for (int i = 0; i < 8; ++i) {
-            const auto cell = Rectangle<int>(row.getX() + i * cw, row.getY(), cw, row.getHeight()).withSizeKeepingCentre(jmin(cw, 96), row.getHeight());
-            if (cells[i]) cells[i]->setBounds(cell);
-            else liveCell = cell;
-        }
-        dynDivider = { row.getX() + 4 * cw, row.getY() + 6, 1, row.getHeight() - 12 };
-    }
+    cua::ui::layoutFooter(*this, { &bypass, &delta }, { &mix, &output }, &leds);
 }
 
 // ---------------------------------------------------------------------------------- editor (scaling shell)

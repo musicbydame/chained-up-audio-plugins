@@ -1,87 +1,35 @@
 #pragma once
-#include "ChainedUpLicense.h"
 
+#include "ChainedUpLicense.h"
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
+#include "ChainedUpWidgets.h"
 #include "ImplozionProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-using IzAPVTS = juce::AudioProcessorValueTreeState;
-
 namespace IzColours {
 inline const juce::Colour& hit = Cua::refTone; // the hit / sample: the finish's complement
 } // namespace IzColours
-
-struct IzKnob : juce::Component {
-    IzKnob(const juce::String& caption, IzAPVTS& state, const char* id, const juce::String& tip);
-    void resized() override;
-    juce::Slider slider;
-    juce::Label label;
-    IzAPVTS::SliderAttachment attachment;
-};
-
-struct IzField : juce::Component {
-    IzField(const juce::String& caption, IzAPVTS& state, const char* id, const juce::String& tip, int captionWidth);
-    void resized() override;
-    int captionW;
-    juce::Slider slider;
-    juce::Label label;
-    IzAPVTS::SliderAttachment attachment;
-};
-
-struct IzToggle : juce::TextButton {
-    IzToggle(const juce::String& text, IzAPVTS& state, const char* id, const juce::String& tip);
-    IzAPVTS::ButtonAttachment attachment;
-};
-
-class IzTabs : public juce::Component {
-public:
-    IzTabs(IzAPVTS& state, const char* id, const juce::StringArray& labels, const juce::String& tip);
-    void resized() override;
-private:
-    juce::OwnedArray<juce::TextButton> tabs;
-    juce::ParameterAttachment attachment;
-};
-
-struct IzCombo : juce::Component {
-    IzCombo(IzAPVTS& state, const char* id, const juce::String& tip);
-    void resized() override { box.setBounds(getLocalBounds()); }
-    juce::ComboBox box;
-    IzAPVTS::ComboBoxAttachment attachment;
-};
-
-// A white card with a title, an optional control in its header, and knobs in rows.
-class IzCard : public juce::Component {
-public:
-    IzCard(const juce::String& title, int knobsPerRow);
-    void addKnob(std::unique_ptr<IzKnob>);
-    IzKnob* knob(int i) { return knobs[i]; }
-    void setHeader(juce::Component* c, int width) { header = c; headerW = width; addAndMakeVisible(c); }
-    void paint(juce::Graphics&) override;
-    void resized() override;
-protected:
-    juce::String title;
-    int perRow;
-    juce::Component* header = nullptr;
-    int headerW = 0;
-    juce::OwnedArray<IzKnob> knobs;
-};
 
 // Drag this into the DAW to get the riser as a WAV.
 class DragHandle : public juce::Component, public juce::SettableTooltipClient {
 public:
     explicit DragHandle(ImplozionAudioProcessor& p) : proc(p) { setMouseCursor(juce::MouseCursor::DraggingHandCursor); }
     void paint(juce::Graphics&) override;
+    void mouseEnter(const juce::MouseEvent&) override { hovered = true; repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { hovered = false; repaint(); }
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override { dragging = false; repaint(); }
     std::function<bool()> withHit;
+
 private:
     ImplozionAudioProcessor& proc;
     bool dragging = false;
+    bool hovered = false;
 };
 
-// The riser (purple, swelling) leading into the hit (pink), on a beat grid, with a play head.
+// The riser (purple, swelling) leading into the hit (refTone), on a beat grid, with a play head and spectrum.
 class RiserView : public juce::Component {
 public:
     explicit RiserView(ImplozionAudioProcessor&);
@@ -92,18 +40,19 @@ public:
     std::function<void()> onEmptyClick;
 
 private:
-    juce::Rectangle<float> content() const; // the whole display area
-    juce::Rectangle<float> plot() const;    // the waveform (top half)
+    juce::Rectangle<float> content() const;      // the whole display area below the legend
+    juce::Rectangle<float> plot() const;         // the waveform (top half)
     juce::Rectangle<float> spectrumLane() const; // the riser's spectrum (bottom half)
     void paintSpectrum(juce::Graphics&, const std::vector<float>& db, const std::vector<uint8_t>& cells, int serial);
+
     ImplozionAudioProcessor& proc;
     juce::Image spectroImage;
     int spectroSerial = -1, spectroGen = -1;
     bool spectroSample = false;
     int liveSerial = -1, sampleSerial = -1;
     implozion::Engine::Shown shownLive;
-    float lastProgress = -2.0f, lastHitProgress = -2.0f, lastInput = -200.0f;
-    int lastRisers = -1;
+    float lastProgress = -2.0f, lastHitProgress = -2.0f;
+    uint64_t lastParamHash = 0;
     bool hover = false;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };
@@ -114,7 +63,8 @@ class ImplozionPanel : public juce::Component,
                        private juce::ChangeListener,
                        private juce::Timer {
 public:
-    static constexpr int kWidth = 1000, kHeight = 640;
+    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
+
     explicit ImplozionPanel(ImplozionAudioProcessor&);
     ~ImplozionPanel() override;
     void paint(juce::Graphics&) override;
@@ -128,25 +78,58 @@ public:
 
 private:
     void timerCallback() override;
-    void changeListenerCallback(juce::ChangeBroadcaster*) override { timerCallback(); repaint(); }
+    void changeListenerCallback(juce::ChangeBroadcaster*) override { timerCallback(); }
     void browse();
-    void caption(juce::Graphics&, const juce::String&, int x, int y) const;
+
+    using Knob = cua::ui::Knob;
+    using Toggle = cua::ui::Toggle;
+    using Choice = cua::ui::Choice;
+    using Field = cua::ui::Field;
+    using Segmented = cua::ui::Segmented;
 
     ImplozionAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
     cua::FinishPicker finishPicker;
+    cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
     cua::PresetBar presets;
-    IzToggle liveListen;
-    IzCard space, riser, trigger, sample, fxCard, tremCard;
-    IzCombo spaceBox, lengthBox, maxLen, fxBox, tremRate;
-    IzTabs triggerTabs, tremShape;
+
+    // header
+    Segmented triggerSeg;
+    Toggle liveListen { "live listen", true };
+    juce::String telemetryText;
+    bool telemetryLive = false;
+    juce::Rectangle<int> telemetryArea;
+
+    // visual stage
+    juce::Rectangle<int> aperture;
     RiserView view;
-    juce::TextButton load { "load..." }, play { "play" }, save { "save .wav" }, withHit { "with hit" };
+
+    // control deck — SPACE
+    Choice spaceBox;
+    Knob decay { "decay" }, tone { "tone" }, width { "width" }, lowCut { "lo cut" };
+
+    // control deck — RISER
+    Choice lengthBox;
+    Knob freeTime { "time" }, tension { "tens" }, sweep { "sweep" }, gap { "gap" };
+
+    // control deck — FX & TREMOLO
+    Choice fxBox;
+    Segmented tremShape;
+    Knob fxAmount { "fx amt" }, tremDepth { "depth" }, tremAccel { "accel" };
+    juce::Label rateLabel;
+    Choice tremRate;
+
+    // control deck — SAMPLE
+    Toggle withHit { "with hit" };
+    juce::TextButton load { "load" }, save { "save .wav" };
     DragHandle drag;
-    juce::Label status, rateLabel;
-    IzToggle bypass, hits;
-    IzField level, output;
+
+    // footer
+    Toggle bypass { "bypass" }, hits { "hits" };
+    Field level { "riser" }, output { "out" };
+    cua::OutputLeds leds;
+
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String note;
     double noteAt = 0.0;
@@ -158,6 +141,7 @@ public:
     explicit ImplozionEditor(ImplozionAudioProcessor&);
     void resized() override;
     void refresh() { panel.refresh(); }
+
 private:
     ImplozionAudioProcessor& proc;
     ImplozionPanel panel;

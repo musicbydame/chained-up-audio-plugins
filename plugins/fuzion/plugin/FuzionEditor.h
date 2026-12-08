@@ -1,99 +1,17 @@
 #pragma once
-#include "ChainedUpLicense.h"
 
+#include "ChainedUpAnalyzer.h"
+#include "ChainedUpLicense.h"
+#include "ChainedUpMeter.h"
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
+#include "ChainedUpWidgets.h"
 #include "FuzionProcessor.h"
-#include "ChainedUpAnalyzer.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-using FzAPVTS = juce::AudioProcessorValueTreeState;
-
-namespace FzColours {
-inline const juce::Colour& sub = Cua::purple;  // the sub, in the accent (refresh mock-up)
-inline const juce::Colour& subPale = Cua::bass;
-inline const juce::Colour& top = Cua::dim;     // the mid/top, in silver
-inline const juce::Colour& topPale = Cua::line;
-} // namespace FzColours
-
-// Caption, dial, value pill.
-struct FzKnob : juce::Component {
-    FzKnob(const juce::String& caption, FzAPVTS& state, const char* id, const juce::String& tip);
-    void resized() override;
-    juce::Slider slider;
-    juce::Label label;
-    FzAPVTS::SliderAttachment attachment;
-};
-
-// A draggable value field ("crossover  110 Hz").
-struct FzField : juce::Component {
-    FzField(const juce::String& caption, FzAPVTS& state, const char* id, const juce::String& tip, int captionWidth);
-    void resized() override;
-    int captionW;
-    juce::Slider slider;
-    juce::Label label;
-    FzAPVTS::SliderAttachment attachment;
-};
-
-struct FzToggle : juce::TextButton {
-    FzToggle(const juce::String& text, FzAPVTS& state, const char* id, const juce::String& tip);
-    FzAPVTS::ButtonAttachment attachment;
-};
-
-// A choice parameter as a row of small tabs.
-class FzTabs : public juce::Component {
-public:
-    FzTabs(FzAPVTS& state, const char* id, const juce::StringArray& labels, const juce::String& tip);
-    void resized() override;
-
-private:
-    juce::OwnedArray<juce::TextButton> tabs;
-    juce::ParameterAttachment attachment;
-    int selected = 0;
-};
-
-// A white card with a title, an optional control in its header, and knobs in rows.
-class FzCard : public juce::Component {
-public:
-    FzCard(const juce::String& title, int knobsPerRow);
-    void addKnob(std::unique_ptr<FzKnob>);
-    void setHeader(juce::Component* c, int width) { header = c; headerW = width; addAndMakeVisible(c); }
-    void paint(juce::Graphics&) override;
-    void resized() override;
-    juce::Rectangle<int> knobArea() const { return getLocalBounds().withTrimmedTop(36).reduced(10, 0).withTrimmedBottom(4); }
-    void setKnobArea(juce::Rectangle<int> r) { customArea = r; }
-
-protected:
-    juce::String title;
-    int perRow;
-    juce::Component* header = nullptr;
-    int headerW = 0;
-    juce::OwnedArray<FzKnob> knobs;
-    juce::Rectangle<int> customArea;
-};
-
-// ALIGN: the rotation knob, and a meter of how the layers line up at the crossover.
-class AlignCard : public FzCard {
-public:
-    explicit AlignCard(FuzionAudioProcessor&);
-    void paint(juce::Graphics&) override;
-    void resized() override;
-    void refresh(double now = 0.0); // 0: jump to the current value (snapshot tool)
-
-private:
-    FuzionAudioProcessor& proc;
-    juce::TextButton autoButton { "auto" };
-    float shownPhase = 0.0f, drawnPhase = -9.0f;
-    bool drawnOn = false, msgWasShown = false;
-    double lastRefresh = 0.0;
-    juce::String message;
-    double messageAt = 0.0;
-    cua::VBlank60 vblank { this, [this](double t) { refresh(t); } };
-};
-
-// The display: the sub (pink) and the top (purple) as waveforms, newest on the right, with the
-// input ghosted behind; underneath, the gain each band gets; top right, the cohesion meter.
+// The display: sub + top waveforms, crossover + harmonic bridge spectrum, gain reduction lane,
+// and the floating cohesion HUD card.
 class FzScope : public juce::Component {
 public:
     explicit FzScope(FuzionAudioProcessor&);
@@ -104,19 +22,20 @@ private:
     static constexpr int kCap = 1 << 14;
     juce::Rectangle<float> plot() const;
     void paintWaves(juce::Graphics&, juce::Rectangle<float> lane);
+    void paintSpectrum(juce::Graphics&, juce::Rectangle<float> lane);
     void paintGains(juce::Graphics&, juce::Rectangle<float> lane);
     void paintCohesion(juce::Graphics&, juce::Rectangle<float> box);
-    void paintSpectrum(juce::Graphics&, juce::Rectangle<float> lane);
     bool updateSpectrum(float dt); // true when new audio was analysed
     int framesShown() const;
 
     FuzionAudioProcessor& proc;
-    std::vector<fuzion::ScopeFrame> ring = std::vector<fuzion::ScopeFrame>(kCap); // the engine's frames pop straight in here
+    std::vector<fuzion::ScopeFrame> ring = std::vector<fuzion::ScopeFrame>(kCap);
     int head = 0, filled = 0;
     float scale = 0.0f; // eased vertical zoom
     float cohIn = -1.0f, cohOut = -1.0f;
     double lastTick = 0.0;
-    // crossover spectrum: sub, top and the summed output, analysed from the engine's band tap
+
+    // crossover spectrum: sub, top and summed output, analysed from the engine's band tap
     static constexpr int kSpecPts = cua::RingSpectrum::kPoints, kSpecRows = 96;
     cua::RingSpectrum analyzer;
     cua::SpectroImage spectro { kSpecPts, kSpecRows };
@@ -126,36 +45,62 @@ private:
     cua::VBlank60 vblank { this, [this](double t) { tick(t); } };
 };
 
-// The whole UI at its design size; the editor scales it uniformly.
+// The whole UI at its Studio V5 design size (1160 x 740); the editor scales it uniformly.
 class FuzionPanel : public juce::Component, private juce::Timer {
 public:
-    static constexpr int kWidth = 1000, kHeight = 640;
+    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
+
     explicit FuzionPanel(FuzionAudioProcessor&);
     ~FuzionPanel() override;
+
     void paint(juce::Graphics&) override;
     void resized() override;
-    void refresh() { scope.tick(); align.refresh(); repaint(); }
+    void refresh(); // for the snapshot tool
 
 private:
     void timerCallback() override;
+    void updateRotateState();
 
     FuzionAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
     cua::FinishPicker finishPicker;
+    cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
+
+    // header
     cua::PresetBar presets;
-    FzTabs mode;
-    FzCard compress, link, follow;
-    FzToggle autoRel;
-    FzField xover;
-    AlignCard align;
-    FzCard bind, stereo;
-    FzToggle monoSub;
+    cua::ui::Field xover { "xo" };
+    cua::ui::Segmented mode;
+
+    // visual stage
     FzScope scope;
-    FzToggle bypass, autoGain;
-    FzTabs listen;
-    FzField mix, output;
-    int lastUndoCount = 0, quietTicks = 0, shownWarning = -1;
+    juce::Rectangle<int> aperture;
+
+    // control deck: Compress
+    cua::ui::Toggle autoRel { "Auto Rel" };
+    cua::ui::Knob thresh { "thresh" }, ratio { "ratio" }, attack { "attack" }, release { "release" };
+
+    // control deck: Link & Follow
+    cua::ui::Knob link { "link" }, follow { "follow" };
+
+    // control deck: Align & Bind
+    juce::TextButton autoPhase { "Auto Phase" };
+    cua::ui::Knob rotate { "rotate" }, bridge { "bridge" }, glue { "glue" };
+
+    // control deck: Stereo
+    cua::ui::Toggle monoSub { "Mono Sub" };
+    cua::ui::Knob taper { "taper" };
+    cua::ui::Segmented listen;
+
+    // footer
+    cua::ui::Toggle bypass { "Bypass" }, autoGain { "Auto Gain" };
+    cua::ui::Field mix { "mix" }, output { "out" };
+    cua::OutputLeds leds;
+
+    int lastUndoCount = 0, quietTicks = 0;
+    bool autoPhasePending = false;
+    bool lastRotateDimmed = false;
+    bool rotateStateInit = false;
 };
 
 class FuzionEditor : public juce::AudioProcessorEditor {

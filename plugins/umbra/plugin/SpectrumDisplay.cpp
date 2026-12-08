@@ -36,7 +36,7 @@ bool SpectrumDisplay::resonanceOn() const { return proc.apvts.getRawParameterVal
 void SpectrumDisplay::resized() { staticLayer = {}; sweepStrip = {}; }
 
 Rectangle<float> SpectrumDisplay::plot() const {
-    return getLocalBounds().toFloat().withTrimmedLeft(38).withTrimmedRight(34).withTrimmedTop(30).withTrimmedBottom(22);
+    return getLocalBounds().toFloat().withTrimmedLeft(42).withTrimmedRight(36).withTrimmedTop(44).withTrimmedBottom(28);
 }
 
 float SpectrumDisplay::xForFreq(double f) const {
@@ -192,8 +192,8 @@ float SpectrumDisplay::maxCutDb() const {
 void SpectrumDisplay::paintStatic(Graphics& g, bool resOn) const {
     const auto r = plot();
 
-    Cua::paintLegend(g, r.getX() - 30.0f, 0.0f,
-                     { { Cua::purpleHi, "Output" }, { Palette::faint, "Input" }, { Palette::coral, "Resonance cut" }, { Palette::curve, "EQ curve" } });
+    Cua::paintLegend(g, 12.0f, 8.0f,
+                     { { Cua::purpleHi, "Output" }, { Palette::faint, "Input" }, { Palette::coral, "Shaping" }, { Palette::curve, "EQ" } });
 
     // grid
     for (double f : { 30.0, 40.0, 60.0, 70.0, 80.0, 90.0, 300.0, 400.0, 600.0, 700.0, 800.0, 900.0, 3000.0, 4000.0, 6000.0, 7000.0, 8000.0, 9000.0 }) {

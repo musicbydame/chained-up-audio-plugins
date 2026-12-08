@@ -5,6 +5,7 @@
 
 #include "ChainedUpLicense.h"
 #include "ChainedUpState.h"
+#include "ChainedUpMeter.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace FzIds {
@@ -70,6 +71,7 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     juce::UndoManager undo;
+    cua::OutputLevel outLevel; // footer LED meter
     juce::AudioProcessorValueTreeState apvts;
     mutable cua::RawParams rawParam { apvts }; // cached lookups: the audio thread reads these every block
     cua::PresetManager& presetManager() { return *presets; }

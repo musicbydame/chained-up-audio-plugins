@@ -61,13 +61,13 @@ AudioProcessorValueTreeState::ParameterLayout ChronozAudioProcessor::createLayou
         ParameterID { CzIds::tighten, 1 }, "Tighten",
         NormalisableRange<float>(0.0f, 100.0f, 1.0f), 100.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
-            return String(roundToInt(v)) + " %";
+            return String(roundToInt(v)) + "%";
         })));
     p.push_back(std::make_unique<AudioParameterFloat>(
         ParameterID { CzIds::swing, 1 }, "Swing",
         NormalisableRange<float>(0.0f, 100.0f, 1.0f), 0.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
-            return String(roundToInt(v)) + " %";
+            return String(roundToInt(v)) + "%";
         })));
     p.push_back(std::make_unique<AudioParameterFloat>(
         ParameterID { CzIds::phaseNudge, 1 }, "Phase Nudge",
@@ -82,7 +82,7 @@ AudioProcessorValueTreeState::ParameterLayout ChronozAudioProcessor::createLayou
         ParameterID { CzIds::transients, 1 }, "Transients",
         NormalisableRange<float>(0.0f, 100.0f, 1.0f), 85.0f,
         AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
-            return String(roundToInt(v)) + " %";
+            return String(roundToInt(v)) + "%";
         })));
     p.push_back(std::make_unique<AudioParameterBool>(ParameterID { CzIds::pitchEnable, 1 }, "Pitch Shift Enable", false));
     p.push_back(std::make_unique<AudioParameterFloat>(
@@ -159,6 +159,7 @@ double ChronozAudioProcessor::activeTargetBpm() const {
 }
 
 void ChronozAudioProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&) {
+    const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
     ScopedNoDenormals noDenormals;
     const bool locked = licence.locked();
     const bool bypassed = locked || (bypassParam_ != nullptr && bypassParam_->get());
@@ -188,6 +189,7 @@ void ChronozAudioProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&
 }
 
 void ChronozAudioProcessor::processBlockBypassed(AudioBuffer<float>& buffer, MidiBuffer&) {
+    const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
     ScopedNoDenormals noDenormals;
     chronoz::PlayParams p;
     p.bypassed = true;

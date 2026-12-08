@@ -8,6 +8,7 @@
 #include "LibraryScanner.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
+#include "ChainedUpMeter.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
@@ -63,6 +64,7 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
     cua::LicenceGate licence;
+    cua::OutputLevel outLevel; // footer LED meter
     juce::AudioProcessorValueTreeState apvts;
     mutable cua::RawParams rawParam { apvts }; // cached lookups: the audio thread reads these every block
 

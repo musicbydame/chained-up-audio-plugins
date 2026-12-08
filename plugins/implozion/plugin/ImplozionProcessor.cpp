@@ -22,7 +22,7 @@ std::unique_ptr<juce::AudioParameterFloat> num(const char* id, const juce::Strin
         juce::ParameterID { id, 1 }, name, range, def,
         Attr().withLabel(unit).withStringFromValueFunction([unit, decimals, signedValue](float v, int) {
             if (std::abs(v) < 0.5f * std::pow(10.0f, (float) -decimals)) v = 0.0f;
-            return (signedValue && v > 0 ? "+" : "") + juce::String(v, decimals) + (unit.isNotEmpty() ? " " + unit : juce::String());
+            return (signedValue && v > 0 ? "+" : "") + juce::String(v, decimals) + (unit == "%" ? unit : unit.isNotEmpty() ? " " + unit : juce::String()); // "100%", "0.0 dB" as in the V5 mock-up
         }));
 }
 
@@ -196,10 +196,14 @@ void ImplozionAudioProcessor::run(juce::AudioBuffer<float>& buffer, juce::MidiBu
 }
 
 void ImplozionAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
     if (licence.locked()) return processBlockBypassed(buffer, midi); // not activated: behave as bypassed
     run(buffer, midi, bypassParam->get());
 }
-void ImplozionAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { run(buffer, midi, true); }
+void ImplozionAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
+    run(buffer, midi, true);
+}
 
 // ------------------------------------------------------------------------------------ sample mode
 

@@ -155,6 +155,7 @@ double VaultzAudioProcessor::activeTargetBpm() const {
 }
 
 void VaultzAudioProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&) {
+    const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
     ScopedNoDenormals noDenormals;
     const bool locked = licence.locked();
     const bool bypassed = locked || (bypassParam_ != nullptr && bypassParam_->get());
@@ -189,6 +190,7 @@ void VaultzAudioProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&)
 }
 
 void VaultzAudioProcessor::processBlockBypassed(AudioBuffer<float>& buffer, MidiBuffer& midi) {
+    const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
     processBlock(buffer, midi);
 }
 

@@ -36,7 +36,7 @@ std::unique_ptr<juce::AudioParameterFloat> floatParam(const juce::String& id, co
         juce::ParameterID { id, 1 }, name, range, def,
         Attr().withLabel(unit).withStringFromValueFunction([unit, decimals](float v, int) {
             if (std::abs(v) < 0.5f * std::pow(10.0f, (float) -decimals)) v = 0.0f; // no "-0.0"
-            return juce::String(v, decimals) + (unit.isNotEmpty() ? " " + unit : juce::String());
+            return juce::String(v, decimals) + (unit == "%" ? unit : unit.isNotEmpty() ? " " + unit : juce::String()); // "100%", "0.0 dB" as in the V5 mock-up
         }));
 }
 
@@ -190,10 +190,14 @@ void StarburztProcessor::applyWindow() {
 }
 
 void StarburztProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
+    const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
     if (licence.locked()) return processBlockBypassed(buffer, midi); // not activated: behave as bypassed
     process(buffer, false);
 }
-void StarburztProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, true); }
+void StarburztProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) {
+    const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
+    process(buffer, true);
+}
 
 void StarburztProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBypass) {
     juce::ScopedNoDenormals noDenormals;

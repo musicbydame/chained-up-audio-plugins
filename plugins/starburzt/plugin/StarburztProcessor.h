@@ -4,6 +4,7 @@
 #include "TransientEngine.h"
 
 #include "ChainedUpLicense.h"
+#include "ChainedUpMeter.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace SbIDs {
@@ -67,6 +68,7 @@ public:
     juce::AudioProcessorParameter* getBypassParameter() const override { return bypassParam; }
 
     // ---- for the editor ----
+    cua::OutputLevel outLevel; // footer LED meter
     juce::AudioProcessorValueTreeState apvts;
     juce::UndoManager undo;
     cua::PresetManager& presetManager() { return *presets; }

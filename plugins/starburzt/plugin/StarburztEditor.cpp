@@ -6,19 +6,10 @@ using namespace juce;
 using namespace sbui;
 
 namespace {
-constexpr int kSideW = 264, kPad = 16, kBarH = 30, kBandCardH = 196, kKnobH = 112, kCaptionH = 18;
+constexpr int kDeckY = 476;
 const char* const kTabText[StarburztProcessor::kBands] = { "L", "1", "2", "3", "H" };
 const char* const kTabTips[StarburztProcessor::kBands] = { "Lo cut: no processing below it", "Band 1", "Band 2", "Band 3",
                                                            "Hi cut: no processing above it" };
-
-void styleCaption(Label& l, const String& text, Justification j = Justification::centred) {
-    l.setText(text, dontSendNotification);
-    l.setFont(UmbraLookAndFeel::caption());
-    l.setColour(Label::textColourId, Palette::dim);
-    l.setJustificationType(j);
-    l.setBorderSize({});
-    l.setInterceptsMouseClicks(false, false);
-}
 
 String dbText(float v) {
     if (std::abs(v) < 0.05f) return "0.0 dB";
@@ -32,115 +23,10 @@ int tabShape(int band, int type) {
 }
 } // namespace
 
-// ---------------------------------------------------------------------------------- widgets
-
-Knob::Knob(const String& name) {
-    slider.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(Slider::TextBoxBelow, false, 72, 22);
-    slider.setRotaryParameters(MathConstants<float>::pi * 1.2f, MathConstants<float>::pi * 2.8f, true);
-    slider.setVelocityBasedMode(false);
-    slider.setMouseDragSensitivity(220);
-    slider.setColour(Slider::textBoxTextColourId, Palette::ink);
-    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-    styleCaption(label, name);
-    addAndMakeVisible(slider);
-    addAndMakeVisible(label);
-}
-
-void Knob::attach(APVTS& state, const String& id) {
-    attachment.reset();
-    attachment = std::make_unique<APVTS::SliderAttachment>(state, id, slider);
-    if (auto* p = state.getParameter(id)) slider.setDoubleClickReturnValue(true, p->convertFrom0to1(p->getDefaultValue()));
-}
-
-void Knob::setAccent(Colour c) {
-    slider.setColour(Slider::rotarySliderFillColourId, c);
-    slider.repaint();
-}
-
-void Knob::resized() {
-    auto r = getLocalBounds();
-    label.setBounds(r.removeFromTop(kCaptionH));
-    slider.setBounds(r);
-}
-
-Toggle::Toggle(const String& text) : TextButton(text) { setClickingTogglesState(true); }
-
-void Toggle::attach(APVTS& state, const String& id) {
-    attachment.reset();
-    attachment = std::make_unique<APVTS::ButtonAttachment>(state, id, *this);
-}
-
-Choice::Choice(const String& name, const StringArray& items) {
-    box.addItemList(items, 1);
-    styleCaption(label, name, Justification::centredLeft);
-    addAndMakeVisible(box);
-    addAndMakeVisible(label);
-}
-
-void Choice::attach(APVTS& state, const String& id) {
-    attachment.reset();
-    attachment = std::make_unique<APVTS::ComboBoxAttachment>(state, id, box);
-}
-
-void Choice::resized() {
-    auto r = getLocalBounds();
-    if (label.isVisible()) {
-        label.setBounds(r.removeFromTop(kCaptionH));
-        r.removeFromTop(4);
-    }
-    box.setBounds(r);
-}
-
-Field::Field(const String& name) {
-    slider.setSliderStyle(Slider::LinearBar);
-    slider.setTextBoxStyle(Slider::TextBoxLeft, false, 80, 30);
-    slider.setColour(Slider::textBoxTextColourId, Palette::ink);
-    slider.setColour(Slider::textBoxBackgroundColourId, Colours::transparentBlack);
-    slider.setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
-    styleCaption(label, name, Justification::centredRight);
-    addAndMakeVisible(slider);
-    addAndMakeVisible(label);
-}
-
-void Field::attach(APVTS& state, const String& id) {
-    attachment.reset();
-    attachment = std::make_unique<APVTS::SliderAttachment>(state, id, slider);
-    if (auto* p = state.getParameter(id)) slider.setDoubleClickReturnValue(true, p->convertFrom0to1(p->getDefaultValue()));
-}
-
-void Field::resized() {
-    auto r = getLocalBounds();
-    label.setBounds(r.removeFromLeft(34));
-    r.removeFromLeft(8);
-    slider.setBounds(r);
-}
-
-Segmented::Segmented(APVTS& state, const char* id, const StringArray& labels)
-    : attachment(*state.getParameter(id), [this](float v) {
-          const int sel = roundToInt(v);
-          for (int i = 0; i < tabs.size(); ++i) tabs[i]->setToggleState(i == sel, dontSendNotification);
-      }, state.undoManager) {
-    for (int i = 0; i < labels.size(); ++i) {
-        auto* b = tabs.add(new TextButton(labels[i]));
-        b->getProperties().set("tab", true);
-        b->setColour(TextButton::buttonOnColourId, Cua::purple);
-        b->onClick = [this, i] { attachment.setValueAsCompleteGesture((float) i); };
-        addAndMakeVisible(b);
-    }
-    attachment.sendInitialUpdate();
-}
-
-void Segmented::resized() {
-    auto r = getLocalBounds();
-    const int w = r.getWidth() / jmax(1, tabs.size());
-    for (auto* t : tabs) t->setBounds(r.removeFromLeft(w).reduced(1, 0));
-}
-
 // ---------------------------------------------------------------------------------- panel
 
 StarburztPanel::StarburztPanel(StarburztProcessor& p)
-    : proc(p), display(p), presetBar(p.presetManager(), &p.undo), mode(p.apvts, SbIDs::mode, { "cut", "boost" }) {
+    : proc(p), display(p), presetBar(p.presetManager(), &p.undo), mode(p.apvts, SbIDs::mode, { "cut", "boost" }), leds(p.outLevel) {
     auto& s = proc.apvts;
     addAndMakeVisible(presetBar);
     addAndMakeVisible(display);
@@ -160,12 +46,7 @@ StarburztPanel::StarburztPanel(StarburztProcessor& p)
     decay.slider.setTooltip("How long a cut or boost takes to let go. 0 touches only the very onset. Below 5 is the most natural.");
     tilt.slider.setTooltip("Decay balance between lows and highs. Below 5 the lows decay longer, above 5 the highs do.");
 
-    latency.setFont(UmbraLookAndFeel::font(12.5f));
-    latency.setColour(Label::textColourId, Palette::ink);
-    latency.setJustificationType(Justification::centredLeft);
-    latency.setInterceptsMouseClicks(false, false);
     window.attach(s, SbIDs::window);
-    window.label.setVisible(false);
     window.box.setTooltip("Analysis window. Short: tightest timing, least ringing, weaker lows (clicks). Medium: all-round. "
                           "Long: smoothest, best lows (piano, full mixes). Changes the latency, so it is not automatable.");
     hires.attach(s, SbIDs::hires);
@@ -180,8 +61,8 @@ StarburztPanel::StarburztPanel(StarburztProcessor& p)
     trim.attach(s, SbIDs::trim);
     trim.slider.setTooltip("Make-up gain on the processed signal only.");
 
-    for (Component* c : std::initializer_list<Component*> { &mode, &depth, &sensitivity, &sharpness, &decay, &tilt, &latency, &window, &hires,
-                                                            &bypass, &delta, &mix, &trim })
+    for (Component* c : std::initializer_list<Component*> { &mode, &depth, &sensitivity, &sharpness, &decay, &tilt, &window, &hires,
+                                                            &bypass, &delta, &mix, &trim, &leds })
         addAndMakeVisible(c);
 
     // band + stereo card
@@ -202,8 +83,6 @@ StarburztPanel::StarburztPanel(StarburztProcessor& p)
         if (auto* prm = proc.apvts.getParameter(SbIDs::listen))
             prm->setValueNotifyingHost(prm->convertTo0to1(listen.getToggleState() ? (float) (selectedBand + 1) : 0.0f));
     };
-    bandType.label.setVisible(false);
-    bandSlope.label.setVisible(false);
     bandType.box.setTooltip("Band shape");
     {
         PopupMenu::MenuItemIterator it(*bandType.box.getRootMenu());
@@ -215,7 +94,6 @@ StarburztPanel::StarburztPanel(StarburztProcessor& p)
     bandGain.slider.setTooltip("Up: more processing in this range. Down: less. The curve weights detection and depth; it never EQs the sound.");
     bandQ.slider.setTooltip("Band width");
     stereo.attach(s, SbIDs::stereo);
-    stereo.label.setVisible(false);
     stereo.box.setTooltip("Process left/right or mid/side");
     link.attach(s, SbIDs::link);
     link.slider.setTooltip("Stereo link: 0% = each channel on its own, 100% = both get the same processing.");
@@ -269,8 +147,7 @@ void StarburztPanel::selectBand(int b) {
 void StarburztPanel::tick() {
     const double fs = proc.currentSampleRate();
     const int lat = proc.getLatencySamples();
-    latency.setText("latency " + String(lat) + String(CharPointer_UTF8(" smp  \xc2\xb7  ")) + String(1000.0 * lat / fs, 1) + " ms",
-                    dontSendNotification);
+    if (const auto t = String(1000.0 * lat / fs, 1) + " ms"; t != latencyText) { latencyText = t; repaint(latencyArea); }
 
     const auto curve = proc.readCurve();
     for (int b = 0; b < StarburztProcessor::kBands; ++b) {
@@ -291,20 +168,20 @@ void StarburztPanel::tick() {
     listen.setToggleState(roundToInt(proc.apvts.getRawParameterValue(SbIDs::listen)->load()) > 0, dontSendNotification);
 
     const bool ms = proc.apvts.getRawParameterValue(SbIDs::stereo)->load() > 0.5f;
-    balA.label.setText(ms ? "mid" : "left", dontSendNotification);
-    balB.label.setText(ms ? "side" : "right", dontSendNotification);
+    balA.setCaption(ms ? "mid" : "left");
+    balB.setCaption(ms ? "side" : "right");
     const bool stereoBus = proc.getMainBusNumInputChannels() > 1;
     for (Component* c : std::initializer_list<Component*> { &stereo, &link, &balB }) c->setEnabled(stereoBus);
 
     const bool boost = proc.apvts.getRawParameterValue(SbIDs::mode)->load() > 0.5f;
-    if (boost != lastBoost) { lastBoost = boost; repaint(peakChip); }
+    if (boost != lastBoost) { lastBoost = boost; repaint(peakMeter); }
 
     const double now = Time::getMillisecondCounterHiRes();
     const float dt = lastTickMs > 0.0 ? (float) jlimit(0.0, 0.1, (now - lastTickMs) / 1000.0) : 1.0f;
     lastTickMs = now;
     const float pk = std::abs(display.peakChangeDb());
     peakShown += (pk - peakShown) * (1.0f - std::exp(-dt / (pk > peakShown ? 0.02f : 0.3f)));
-    if (std::abs(peakShown - peakDrawn) > 0.01f) { peakDrawn = peakShown; repaint(peakChip); }
+    if (std::abs(peakShown - peakDrawn) > 0.01f) { peakDrawn = peakShown; repaint(peakMeter); }
 
     // group parameter moves into one undo step once they settle
     const int n = proc.undo.getNumActionsInCurrentTransaction();
@@ -316,113 +193,65 @@ void StarburztPanel::tick() {
     lastUndoCount = n;
 }
 
+// Studio V5 layout (docs/mockups/studio-v5, STARBURZT): every rectangle below is the mock-up's.
 void StarburztPanel::paint(Graphics& g) {
-    Cua::paintChassis(g, getLocalBounds(), kSideW);
-    Cua::paintBrand(g, "STARBURZT", "adaptive transient processor", 20.0f, kSideW);
-    Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, (float) kSideW - 32.0f, 30.0f));
-    Cua::paintHeading(g, "transients", Rectangle<float>(22, 92, 140, 28), Justification::centredLeft, 24.0f);
+    chrome.paint(g, getLocalBounds(), [this](Graphics& g) {
+        Cua::studio::paintChassis(g, getLocalBounds(), kDeckY);
+        Cua::studio::paintBrand(g, "STARBURZT");
+        Cua::paintDisplayWell(g, aperture.toFloat());
+        Cua::studio::paintModuleTitle(g, "Transients", 16.0f, 489.0f);
+        Cua::studio::paintMacroBay(g, Rectangle<float>(16.0f, 525.0f, 138.0f, 159.0f));
+        Cua::studio::paintSeam(g, Rectangle<float>(508.0f, 493.0f, 2.0f, 187.0f));
+        Cua::studio::paintSeam(g, Rectangle<float>(834.0f, 572.0f, 2.0f, 64.0f));
+        // .param-key "STEREO" before its select
+        g.setColour(Cua::faint);
+        g.setFont(Cua::css(9.5f, 500, 0.08f));
+        g.drawText("STEREO", Rectangle<float>(1000.0f, 489.0f, 72.0f, 24.0f), Justification::centredRight, false);
+        Cua::studio::paintFooterBrand(g, getLocalBounds());
+    });
 
-    // peak change meter
-    {
-        const bool boost = lastBoost;
-        const auto chip = peakChip.toFloat();
-        g.setColour(Cua::well);
-        g.fillRoundedRectangle(chip, Cua::kR);
-        g.setFont(UmbraLookAndFeel::font(12.0f));
-        g.setColour(Palette::dim);
-        g.drawText(boost ? "peak boost" : "peak cut", chip.withWidth(84).withTrimmedLeft(12), Justification::centredLeft);
-        const auto bar = Rectangle<float>(chip.getX() + 82, chip.getCentreY() - 3, chip.getWidth() - 82 - 70, 6);
-        g.setColour(Cua::track);
-        g.fillRoundedRectangle(bar, 3.0f);
-        const float frac = jlimit(0.0f, 1.0f, peakShown / 20.0f);
-        const auto col = boost ? Cua::alt : Cua::shade;
-        if (frac > 0.005f) {
-            g.setGradientFill(ColourGradient(Cua::purpleHi, bar.getX(), 0, col, bar.getRight(), 0, false));
-            g.fillRoundedRectangle(bar.withWidth(jmax(6.0f, bar.getWidth() * frac)), 3.0f);
-        }
-        g.setColour(col);
-        g.setFont(UmbraLookAndFeel::font(12.0f, true));
-        g.drawText(dbText(boost ? peakShown : -peakShown), chip.withTrimmedLeft(chip.getWidth() - 66).withTrimmedRight(10), Justification::centredRight);
-    }
-
-    {
-        const auto pill = latencyPill.toFloat();
-        g.setColour(Cua::well);
-        g.fillRoundedRectangle(pill, Cua::kR);
-        g.setColour(Cua::purple);
-        g.fillEllipse(Rectangle<float>(0, 0, 8, 8).withCentre({ pill.getX() + 16, pill.getCentreY() }));
-    }
-
-    Cua::paintDisplayWell(g, displayCard.toFloat());
-    Cua::paintCard(g, bandCard.toFloat());
-    g.setColour(Palette::divider);
-    g.fillRect(divider);
-    g.setColour(Palette::dim);
-    g.setFont(UmbraLookAndFeel::caption());
-    g.drawText("STEREO", stereoCaption, Justification::centredRight);
+    Cua::studio::paintTelemetry(g, latencyText, latencyArea.toFloat(), Justification::centredRight);
+    const bool boost = lastBoost;
+    Cua::studio::paintBarMeter(g, peakMeter.toFloat(), boost ? "PEAK BOOST" : "PEAK CUT", peakShown / 20.0f,
+                               dbText(boost ? peakShown : -peakShown));
 }
 
 void StarburztPanel::resized() {
-    finishPicker.setBounds(cua::FinishPicker::boundsFor(kSideW));
-    const int W = getWidth(), H = getHeight();
+    // header
+    presetBar.setBounds(300, 10, presetBar.preferredWidth(), 28);
+    latencyArea = { 764, 10, 51, 28 };
+    window.setBounds(823, 10, 132, 28);
+    hires.setBounds(963, 10, 64, 28);
+    finishPicker.setBounds(cua::FinishPicker::headerBounds(getWidth()));
 
-    // ---- sidebar
-    mode.setBounds(kSideW - 22 - 124, 92, 124, 28);
-    peakChip = { 22, 132, kSideW - 44, 26 };
-    depth.setBounds(kSideW / 2 - 90, 176, 180, 206);
-    {
-        const int kw = 74, gap = (kSideW - 2 * kw) / 3;
-        const int xs[2] = { gap, gap * 2 + kw };
-        sensitivity.setBounds(xs[0], 404, kw, kKnobH);
-        sharpness.setBounds(xs[1], 404, kw, kKnobH);
-        decay.setBounds(xs[0], 540, kw, kKnobH);
-        tilt.setBounds(xs[1], 540, kw, kKnobH);
-    }
+    // visual stage
+    aperture = { 16, 60, 1128, 404 };
+    display.setBounds(aperture.reduced(1));
 
-    // ---- main column
-    const int x0 = kSideW + kPad, x1 = W - kPad, mw = x1 - x0;
-    latencyPill = { x0, kPad, 204, 28 };
-    latency.setBounds(latencyPill.withTrimmedLeft(28).withTrimmedRight(8));
-    presetBar.setBounds(latencyPill.getRight() + 12, kPad, presetBar.preferredWidth(), 28);
-    hires.setBounds(x1 - 84, kPad, 84, 28);
-    window.setBounds(hires.getX() - 10 - 140, kPad, 140, 28);
+    // transients module
+    mode.setBounds(97, 489, 99, 24);
+    peakMeter = { 318, 489, 174, 24 };
+    depth.setBounds(42, 542, 86, 125);
+    sensitivity.setBounds(170, 565, 75, 80);
+    sharpness.setBounds(253, 565, 75, 80);
+    decay.setBounds(335, 565, 75, 80);
+    tilt.setBounds(418, 565, 75, 80);
 
-    const int by = H - kPad - kBarH;
-    bypass.setBounds(x0, by, 86, kBarH);
-    delta.setBounds(x0 + 94, by, 76, kBarH);
-    trim.setBounds(x1 - 130, by, 130, kBarH);
-    mix.setBounds(trim.getX() - 12 - 130, by, 130, kBarH);
+    // band + stereo module
+    for (int b = 0; b < StarburztProcessor::kBands; ++b) bandButtons[b].setBounds(526 + 28 * b, 489, 24, 24);
+    bandOn.setBounds(670, 489, 39, 24);
+    bandType.setBounds(717, 489, 72, 24);
+    bandSlope.setBounds(717, 489, 72, 24);
+    listen.setBounds(797, 489, 60, 24);
+    stereo.setBounds(1080, 489, 64, 24);
+    bandFreq.setBounds(526, 564, 91, 82);
+    bandGain.setBounds(629, 564, 91, 82);
+    bandQ.setBounds(731, 564, 91, 82);
+    link.setBounds(848, 565, 91, 80);
+    balA.setBounds(951, 565, 91, 80);
+    balB.setBounds(1053, 565, 91, 80);
 
-    bandCard = { x0, by - 14 - kBandCardH, mw, kBandCardH };
-    displayCard = { x0, kPad + 28 + 14, mw, bandCard.getY() - 14 - (kPad + 28 + 14) };
-    display.setBounds(displayCard.reduced(10, 8));
-
-    {
-        auto p = bandCard.reduced(16, 14);
-        auto top = p.removeFromTop(30);
-        for (int b = 0; b < StarburztProcessor::kBands; ++b) {
-            bandButtons[b].setBounds(top.removeFromLeft(30));
-            top.removeFromLeft(5);
-        }
-        top.removeFromLeft(12);
-        bandOn.setBounds(top.removeFromLeft(52));
-        top.removeFromLeft(10);
-        const auto typeArea = top.removeFromLeft(140);
-        bandType.setBounds(typeArea);
-        bandSlope.setBounds(typeArea);
-        top.removeFromLeft(10);
-        listen.setBounds(top.removeFromLeft(76));
-        stereo.setBounds(top.removeFromRight(110));
-        stereoCaption = top.removeFromRight(80).withTrimmedRight(10);
-        p.removeFromTop(14);
-
-        auto row = p.removeFromTop(kKnobH + 6);
-        const int cw = row.getWidth() / 6;
-        Knob* cells[] = { &bandFreq, &bandGain, &bandQ, &link, &balA, &balB };
-        for (int i = 0; i < 6; ++i)
-            cells[i]->setBounds(Rectangle<int>(row.getX() + i * cw, row.getY(), cw, row.getHeight()).withSizeKeepingCentre(jmin(cw, 96), row.getHeight()));
-        divider = { row.getX() + 3 * cw, row.getY() + 6, 1, row.getHeight() - 12 };
-    }
+    cua::ui::layoutFooter(*this, { &bypass, &delta }, { &mix, &trim }, &leds);
 }
 
 // ---------------------------------------------------------------------------------- editor (scaling shell)

@@ -5,6 +5,7 @@
 #include "Suppressor.h"
 
 #include "ChainedUpLicense.h"
+#include "ChainedUpMeter.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace ParamIDs {
@@ -67,6 +68,8 @@ public:
     juce::AudioProcessorParameter* getBypassParameter() const override { return bypassParam; }
 
     // ---- for the editor ----
+    juce::UndoManager undo; // before apvts, which records into it
+    cua::OutputLevel outLevel; // footer LED meter
     juce::AudioProcessorValueTreeState apvts;
     cua::PresetManager& presetManager() { return *presets; }
     umbra::TripleBuffer<umbra::AnalysisFrame>& analysis() { return suppressor.analysis(); }
