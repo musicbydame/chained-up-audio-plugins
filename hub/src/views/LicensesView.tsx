@@ -143,7 +143,7 @@ export function LicensesView({
             <input
               type="text"
               className="input mono"
-              placeholder="CUA2-..."
+              placeholder="CUAP-..."
               value={serialInput}
               onChange={(e) => setSerialInput(e.target.value)}
             />

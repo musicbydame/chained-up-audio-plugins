@@ -115,7 +115,7 @@ export function LicenseModal({
             <input
               type="text"
               className="input mono"
-              placeholder="CUA2-..."
+              placeholder="CUAP-..."
               value={key}
               onChange={(e) => setKey(e.target.value)}
               style={{ width: "100%" }}

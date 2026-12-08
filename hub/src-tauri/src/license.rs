@@ -177,16 +177,54 @@ fn embedded_verifying_key() -> Result<VerifyingKey, String> {
     Ok(signing.verifying_key())
 }
 
-/// Issue a signed, email-bound lifetime activation code (`CUA2-...`) using Dame's private key.
+/// Activation server (server/activation): mints CUAP- codes and trades them for the Ed25519 signature.
+pub const ACTIVATION_URL: &str = "https://chained-up-activation.chainedupaudio.workers.dev";
+
+/// POSTs JSON to the activation server with the system curl; the server's `error` comes back as Err.
+fn activation_post(path: &str, body: serde_json::Value, admin_token: Option<&str>) -> Result<serde_json::Value, String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let url = format!("{ACTIVATION_URL}{path}");
+    let mut cmd = Command::new("/usr/bin/curl");
+    cmd.args(["-sS", "--max-time", "20", "-X", "POST", "-H", "Content-Type: application/json", "--data-binary", "@-"]);
+    if let Some(t) = admin_token {
+        cmd.args(["-H", &format!("Authorization: Bearer {t}")]);
+    }
+    let mut child = cmd
+        .arg(&url)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Failed to run curl: {e}"))?;
+    child
+        .stdin
+        .take()
+        .ok_or("curl has no stdin")?
+        .write_all(body.to_string().as_bytes())
+        .map_err(|e| format!("Failed to send request: {e}"))?;
+    let out = child.wait_with_output().map_err(|e| format!("curl failed: {e}"))?;
+    if !out.status.success() {
+        return Err("Couldn't reach the activation server. Check your internet connection and try again.".to_string());
+    }
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .map_err(|_| "The activation server sent an unexpected reply.".to_string())?;
+    match v.get("error").and_then(|e| e.as_str()) {
+        Some(e) => Err(e.to_string()),
+        None => Ok(v),
+    }
+}
+
+/// Issue an email-bound lifetime activation code (`CUAP-...`).
 pub fn issue_email_lifetime_code(email: &str) -> Result<String, String> {
     let norm = normalize_email(email);
     if !norm.contains('@') || !norm.contains('.') {
         return Err("Enter a valid email address.".to_string());
     }
-    let signing_key = load_or_create_dev_signing_key()?;
-    let msg = email_lifetime_message(&norm, "all");
-    let sig = signing_key.sign(msg.as_bytes());
-    let code = format!("CUA2-{}", BASE64URL.encode(sig.to_bytes()));
+    let token = fs::read_to_string(paths::admin_token_path())
+        .map_err(|e| format!("Minting needs {}: {e}", paths::admin_token_path().display()))?;
+    let reply = activation_post("/mint", serde_json::json!({ "email": norm }), Some(token.trim()))?;
+    let code = reply["code"].as_str().ok_or("The activation server sent no code.")?.to_string();
     // no code leaves this Mac unrecorded: a failed write fails the issue
     record_issued_license(&paths::issued_licenses_path(), &norm, &code)?;
     Ok(code)
@@ -207,17 +245,38 @@ pub fn record_issued_license(ledger: &std::path::Path, email: &str, code: &str) 
     writeln!(f, "{line}").map_err(|e| format!("Failed to record issued licence: {e}"))
 }
 
-/// Verify an email-bound `CUA2-...` code against the embedded Ed25519 public key.
-pub fn verify_email_lifetime_code(email: &str, code: &str) -> Result<[u8; 64], String> {
+/// True if `sig` is Dame's Ed25519 signature of this email's lifetime grant (what the plug-ins check too).
+pub fn verify_email_signature(email: &str, sig: &[u8]) -> bool {
+    let Ok(arr) = <[u8; 64]>::try_from(sig) else { return false };
+    let Ok(vk) = embedded_verifying_key() else { return false };
+    vk.verify(email_lifetime_message(email, "all").as_bytes(), &Signature::from_bytes(&arr)).is_ok()
+}
+
+/// Verify an email-bound code and return its Ed25519 signature: a `CUAP-...` code is exchanged for it
+/// with the activation server; a legacy `CUA2-...` code is the signature itself.
+pub fn verify_email_lifetime_code(email: &str, code: &str) -> Result<Vec<u8>, String> {
     let norm = normalize_email(email);
     if !norm.contains('@') || !norm.contains('.') {
         return Err("Enter the email address associated with this license key.".to_string());
     }
     let trimmed = code.trim();
+    if trimmed.to_ascii_uppercase().starts_with("CUAP-") {
+        let reply = activation_post("/activate", serde_json::json!({ "email": norm, "code": trimmed }), None)?;
+        let sig = reply["signature"]
+            .as_str()
+            .and_then(|s| BASE64.decode(s).ok())
+            .ok_or("The activation server sent an unexpected reply.")?;
+        // never trust the reply blindly: it must be a real signature for this email
+        return if verify_email_signature(&norm, &sig) {
+            Ok(sig)
+        } else {
+            Err("The activation server sent an invalid license.".to_string())
+        };
+    }
     let payload = trimmed
         .strip_prefix("CUA2-")
         .or_else(|| trimmed.strip_prefix("cua2-"))
-        .ok_or_else(|| "Invalid license code format (expected CUA2-...).".to_string())?;
+        .ok_or_else(|| "Invalid license code format (expected CUAP-...).".to_string())?;
 
     let sig_bytes = BASE64URL
         .decode(payload.trim())
@@ -230,10 +289,10 @@ pub fn verify_email_lifetime_code(email: &str, code: &str) -> Result<[u8; 64], S
     let msg = email_lifetime_message(&norm, "all");
     vk.verify(msg.as_bytes(), &sig)
         .map_err(|_| "License key does not match this email address.".to_string())?;
-    Ok(sig_arr)
+    Ok(sig_arr.to_vec())
 }
 
-/// Activate an email-bound lifetime code (`CUA2-...`) on any Mac without needing the private key.
+/// Activate an email-bound lifetime code (`CUAP-...` or legacy `CUA2-...`) on any Mac without needing the private key.
 pub fn activate_email_lifetime_code(
     catalog: &Catalog,
     email: &str,
@@ -247,7 +306,7 @@ pub fn activate_email_lifetime_code(
         owner_email: norm,
         scope: "all".to_string(),
         issued_at: Utc::now().to_rfc3339(),
-        grant_code: code.trim().to_string(),
+        grant_code: code.trim().to_ascii_uppercase(),
         signature: BASE64.encode(sig_arr),
     };
     let path = paths::license_file_path();
@@ -411,7 +470,10 @@ pub fn evaluate_license(
     // Schema v2: email-bound lifetime grant (works on any friend's Mac using embedded public key)
     if let Ok(v2) = serde_json::from_str::<EmailLifetimeLicenseFile>(&raw) {
         if v2.schema_version == 2 && v2.grant_type == "email_lifetime" {
-            let verified = verify_email_lifetime_code(&v2.owner_email, &v2.grant_code).is_ok();
+            // the stored signature, not the code: re-checking a CUAP code would go online on every launch
+            let verified = BASE64
+                .decode(v2.signature.trim())
+                .is_ok_and(|sig| verify_email_signature(&normalize_email(&v2.owner_email), &sig));
             if verified {
                 for id in &unique_products {
                     map.insert(
@@ -683,14 +745,15 @@ pub fn activate_license_key(
     raw_key: &str,
 ) -> Result<LicenseSummary, String> {
     let trimmed = raw_key.trim();
-    if trimmed.starts_with("CUA2-") || trimmed.starts_with("cua2-") {
+    let upper = trimmed.to_ascii_uppercase();
+    if upper.starts_with("CUAP-") || upper.starts_with("CUA2-") {
         let em = email
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| "Enter your email address along with your CUA2 license code.".to_string())?;
+            .ok_or_else(|| "Enter your email address along with your license code.".to_string())?;
         return activate_email_lifetime_code(catalog, em, trimmed);
     }
-    Err("Enter your email and the CUA2-... lifetime license code sent to you.".to_string())
+    Err("Enter your email and the CUAP-... license code sent to you.".to_string())
 }
 
 pub fn dev_generate_serial(scope: &str) -> Result<String, String> {
@@ -747,6 +810,21 @@ mod tests {
         assert_eq!(lines[0]["email"], "a@b.co");
         assert_eq!(lines[1]["code"], "CUA2-two");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Live check against the deployed server: `cargo test -- --ignored activation_server` (Dame's Mac only).
+    #[test]
+    #[ignore]
+    fn activation_server_round_trip() {
+        let token = fs::read_to_string(paths::admin_token_path()).unwrap();
+        let reply = activation_post("/mint", serde_json::json!({ "email": "roundtrip@test.invalid" }), Some(token.trim())).unwrap();
+        let code = reply["code"].as_str().unwrap();
+        assert_eq!(code.len(), 20);
+        assert!(code.starts_with("CUAP-"));
+        let sig = verify_email_lifetime_code(" RoundTrip@test.invalid ", &code.to_ascii_lowercase()).unwrap();
+        assert!(verify_email_signature("roundtrip@test.invalid", &sig));
+        assert!(verify_email_lifetime_code("other@test.invalid", code).is_err());
+        assert!(activation_post("/mint", serde_json::json!({ "email": "x@test.invalid" }), Some("wrong")).is_err());
     }
 
     #[test]

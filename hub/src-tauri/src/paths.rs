@@ -47,6 +47,11 @@ pub fn dev_key_path() -> PathBuf {
     home_dir().join(".config/chained-up-hub-dev/dev.key")
 }
 
+/// Bearer token for the activation server's /mint (Dame's Mac only, never committed).
+pub fn admin_token_path() -> PathBuf {
+    home_dir().join(".config/chained-up-hub-dev/admin.token")
+}
+
 /// Every lifetime code ever issued, one JSON line each (beside the private key, never committed).
 pub fn issued_licenses_path() -> PathBuf {
     home_dir().join(".config/chained-up-hub-dev/issued-licenses.jsonl")

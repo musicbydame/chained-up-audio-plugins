@@ -3,7 +3,7 @@
 Chained Up Audio: answer friends' lifetime-licence requests automatically.
 
 The Hub's "Request Code" opens a mail to musicbydame.us@gmail.com with the subject below and
-"Email: <their email>" in the body. This finds those requests, mints an email-bound CUA2 code
+"Email: <their email>" in the body. This finds those requests, mints an email-bound CUAP code
 with this Mac's private key (issue_friend_key), and saves a reply in the same thread as a Gmail
 DRAFT. It never sends: you review each draft and press Send. Each request is drafted once;
 handled message ids are kept in STATE_FILE (the stored Gmail login is read + compose only, so it
@@ -52,7 +52,7 @@ def mint_code(email):
     if exe is None:
         raise RuntimeError("issue_friend_key not found (install the Hub or build hub/src-tauri)")
     out = subprocess.run([exe, email], capture_output=True, text=True, check=True).stdout
-    m = re.search(r"^Lifetime Code: (CUA2-\S+)$", out, re.M)
+    m = re.search(r"^Lifetime Code: (CUAP-\S+|CUA2-\S+)$", out, re.M)
     if not m:
         raise RuntimeError(f"issue_friend_key gave no code for {email}")
     return m.group(1)
