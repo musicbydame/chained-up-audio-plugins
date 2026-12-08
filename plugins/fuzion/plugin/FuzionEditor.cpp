@@ -222,20 +222,25 @@ void FzScope::tick(double now) {
         peak = jmax(peak, std::abs(f.subMin), std::abs(f.subMax), jmax(std::abs(f.topMin), std::abs(f.topMax), std::abs(f.subInMax), std::abs(f.topInMax)));
     }
     const float want = 0.9f / peak;
+    const float oldScale = scale;
     scale = scale <= 0.0f ? want : scale + (want - scale) * k(want < scale ? 0.06f : 0.55f);
-    updateSpectrum(dt);
-    repaint();
+    const bool specMoved = updateSpectrum(dt);
+    // no new audio (host stopped, track muted) and the zoom has settled: keep the last picture
+    if (got > 0 || specMoved || dt < 0.0f || std::abs(scale - oldScale) > 1e-3f * scale)
+        repaint();
 }
 
 // The crossover spectrum: reads the engine's band tap (copies of the audio, written after the
 // output), so analysing it here never touches the sound.
-void FzScope::updateSpectrum(float dt) {
+bool FzScope::updateSpectrum(float dt) {
     using Tap = fuzion::BandTap;
     constexpr int fftN = cua::RingSpectrum::kFft, hop = cua::RingSpectrum::kHop;
     const auto& tap = proc.bandTap();
     const double fs = proc.sampleRateNow();
     const long long now = tap.written.load(std::memory_order_acquire);
-    if (now < fftN) return;
+    if (now < fftN) return false;
+    if (now == lastWritten && specReady && dt >= 0.0f) return false; // nothing new to analyse
+    lastWritten = now;
     // spectrogram rows of the output, one per hop; start a screenful back the first time
     const long long oldest = now - Tap::kSize + fftN + hop;
     if (specPos < 0 || specPos < oldest || specPos > now) specPos = jmax(oldest, now - (long long) kSpecRows * hop);
@@ -253,6 +258,7 @@ void FzScope::updateSpectrum(float dt) {
     cua::easeSpectrum(sTop, tTop, kSpecPts, jmax(dt, 0.0f), jump);
     cua::easeSpectrum(sOut, tOut, kSpecPts, jmax(dt, 0.0f), jump);
     specReady = true;
+    return true;
 }
 
 void FzScope::paint(Graphics& g) {

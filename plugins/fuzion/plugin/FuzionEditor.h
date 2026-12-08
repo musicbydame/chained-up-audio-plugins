@@ -107,7 +107,7 @@ private:
     void paintGains(juce::Graphics&, juce::Rectangle<float> lane);
     void paintCohesion(juce::Graphics&, juce::Rectangle<float> box);
     void paintSpectrum(juce::Graphics&, juce::Rectangle<float> lane);
-    void updateSpectrum(float dt);
+    bool updateSpectrum(float dt); // true when new audio was analysed
     int framesShown() const;
 
     FuzionAudioProcessor& proc;
@@ -121,7 +121,7 @@ private:
     cua::RingSpectrum analyzer;
     cua::SpectroImage spectro { kSpecPts, kSpecRows };
     float tSub[kSpecPts] {}, tTop[kSpecPts] {}, tOut[kSpecPts] {}, sSub[kSpecPts] {}, sTop[kSpecPts] {}, sOut[kSpecPts] {};
-    long long specPos = -1;
+    long long specPos = -1, lastWritten = -1;
     bool specReady = false;
     cua::VBlank60 vblank { this, [this](double t) { tick(t); } };
 };
