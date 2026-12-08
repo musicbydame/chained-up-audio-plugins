@@ -2,6 +2,7 @@
 
 #include "AuditionEngine.h"
 #include "ChainedUpLicense.h"
+#include "ChainedUpState.h"
 #include "LibraryExporter.h"
 #include "LibraryIndex.h"
 #include "LibraryScanner.h"
@@ -63,6 +64,7 @@ public:
 
     cua::LicenceGate licence;
     juce::AudioProcessorValueTreeState apvts;
+    mutable cua::RawParams rawParam { apvts }; // cached lookups: the audio thread reads these every block
 
     // ---- Default macOS folders ----
     static juce::File defaultSpliceDir();

@@ -148,10 +148,10 @@ bool VaultzAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) co
 }
 
 double VaultzAudioProcessor::activeTargetBpm() const {
-    const bool sync = apvts.getRawParameterValue(VzIds::dawSync)->load() > 0.5f;
+    const bool sync = rawParam(VzIds::dawSync)->load() > 0.5f;
     const double hb = hostBpm_.load(std::memory_order_relaxed);
     if (sync && hb >= 40.0 && hb <= 240.0) return hb;
-    return static_cast<double>(apvts.getRawParameterValue(VzIds::targetBpm)->load());
+    return static_cast<double>(rawParam(VzIds::targetBpm)->load());
 }
 
 void VaultzAudioProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&) {
@@ -173,12 +173,12 @@ void VaultzAudioProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&)
 
     vaultz::AuditionEngine::PlayParams p;
     p.bypassed = bypassed;
-    p.tempoSync = apvts.getRawParameterValue(VzIds::dawSync)->load() > 0.5f;
-    p.loopMode = roundToInt(apvts.getRawParameterValue(VzIds::loopMode)->load());
+    p.tempoSync = rawParam(VzIds::dawSync)->load() > 0.5f;
+    p.loopMode = roundToInt(rawParam(VzIds::loopMode)->load());
     p.targetBpm = activeTargetBpm();
-    p.pitchSemitones = apvts.getRawParameterValue(VzIds::pitch)->load();
-    p.auditionGainDb = apvts.getRawParameterValue(VzIds::auditionGain)->load();
-    p.outputGainDb = apvts.getRawParameterValue(VzIds::output)->load();
+    p.pitchSemitones = rawParam(VzIds::pitch)->load();
+    p.auditionGainDb = rawParam(VzIds::auditionGain)->load();
+    p.outputGainDb = rawParam(VzIds::output)->load();
 
     // Pass incoming DAW audio straight through at unity and mix auditioned sample on top
     float* ch0 = buffer.getWritePointer(0);

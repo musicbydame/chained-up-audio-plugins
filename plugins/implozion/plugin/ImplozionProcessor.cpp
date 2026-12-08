@@ -117,15 +117,15 @@ bool ImplozionAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts)
 }
 
 double ImplozionAudioProcessor::riserSeconds() const {
-    const int idx = juce::jlimit(0, 6, juce::roundToInt(apvts.getRawParameterValue(IzIds::length)->load()));
-    const double maxSec = kMaxLengths[juce::jlimit(0, 2, juce::roundToInt(apvts.getRawParameterValue(IzIds::maxLen)->load()))];
+    const int idx = juce::jlimit(0, 6, juce::roundToInt(rawParam(IzIds::length)->load()));
+    const double maxSec = kMaxLengths[juce::jlimit(0, 2, juce::roundToInt(rawParam(IzIds::maxLen)->load()))];
     const double sec = kLengthBeats[idx] > 0.0 ? kLengthBeats[idx] * 60.0 / juce::jmax(20.0, bpm.load())
-                                               : (double) apvts.getRawParameterValue(IzIds::freeTime)->load();
+                                               : (double) rawParam(IzIds::freeTime)->load();
     return juce::jlimit(0.05, maxSec, sec);
 }
 
 RenderParams ImplozionAudioProcessor::readRender() const {
-    auto f = [this](const char* id) { return apvts.getRawParameterValue(id)->load(); };
+    auto f = [this](const char* id) { return rawParam(id)->load(); };
     RenderParams p;
     p.space = (Space) juce::jlimit(0, (int) Space::Count - 1, juce::roundToInt(f(IzIds::space)));
     p.decaySec = f(IzIds::decay);
@@ -146,7 +146,7 @@ RenderParams ImplozionAudioProcessor::readRender() const {
 }
 
 LiveParams ImplozionAudioProcessor::readLive(bool bypassed) const {
-    auto f = [this](const char* id) { return apvts.getRawParameterValue(id)->load(); };
+    auto f = [this](const char* id) { return rawParam(id)->load(); };
     LiveParams p;
     p.sampleMode = f(IzIds::liveListen) < 0.5f;
     p.midiTrigger = f(IzIds::trigger) > 0.5f;
@@ -162,7 +162,7 @@ LiveParams ImplozionAudioProcessor::readLive(bool bypassed) const {
 }
 
 void ImplozionAudioProcessor::prepareToPlay(double sampleRate, int) {
-    appliedMaxLen = juce::jlimit(0, 2, juce::roundToInt(apvts.getRawParameterValue(IzIds::maxLen)->load()));
+    appliedMaxLen = juce::jlimit(0, 2, juce::roundToInt(rawParam(IzIds::maxLen)->load()));
     engine.setMaxRiser(kMaxLengths[appliedMaxLen]);
     engine.setParams(readLive(bypassParam->get()), readRender());
     engine.prepare(sampleRate, juce::jlimit(1, 2, getMainBusNumInputChannels()));
@@ -181,7 +181,7 @@ void ImplozionAudioProcessor::run(juce::AudioBuffer<float>& buffer, juce::MidiBu
             if (auto b = p->getBpm()) bpm.store(*b);
 
     // the lookahead follows "max length" (not automatable; the host is told about the new latency)
-    const int ml = juce::jlimit(0, 2, juce::roundToInt(apvts.getRawParameterValue(IzIds::maxLen)->load()));
+    const int ml = juce::jlimit(0, 2, juce::roundToInt(rawParam(IzIds::maxLen)->load()));
     if (ml != appliedMaxLen) {
         appliedMaxLen = ml;
         engine.setMaxRiser(kMaxLengths[ml]);
@@ -288,7 +288,7 @@ uint64_t ImplozionAudioProcessor::renderSignature() const {
     };
     mix((double) rp.space); mix(rp.decaySec); mix(rp.tone); mix(rp.width); mix(rp.tension); mix(rp.sweep); mix(rp.lowCutHz); mix(rp.levelDb);
     mix((double) rp.fx); mix(rp.fxAmount); mix(rp.tremDepth); mix(rp.tremBeats); mix((double) rp.tremShape); mix(rp.tremAccel); mix(std::round(rp.bpm * 100.0));
-    mix(std::round(riserSeconds() * 1000.0)); mix(apvts.getRawParameterValue(IzIds::source)->load()); mix(apvts.getRawParameterValue(IzIds::gap)->load());
+    mix(std::round(riserSeconds() * 1000.0)); mix(rawParam(IzIds::source)->load()); mix(rawParam(IzIds::gap)->load());
     mix(getSampleRate());
     return h;
 }
@@ -302,8 +302,8 @@ void ImplozionAudioProcessor::startSampleRender() {
     const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     const auto rp = readRender();
     const int riserLen = juce::jmax(16, (int) std::round(riserSeconds() * fs));
-    const int srcLen = juce::jmax(16, (int) (apvts.getRawParameterValue(IzIds::source)->load() * fs));
-    const float gapMs = apvts.getRawParameterValue(IzIds::gap)->load();
+    const int srcLen = juce::jmax(16, (int) (rawParam(IzIds::source)->load() * fs));
+    const float gapMs = rawParam(IzIds::gap)->load();
     auto audio = sampleAudio;
     juce::WeakReference<ImplozionAudioProcessor> self(this);
     pool.addJob([self, audio, rp, riserLen, srcLen, fs, gapMs, gen] {

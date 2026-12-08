@@ -4,6 +4,7 @@
 #include "FuzionEngine.h"
 
 #include "ChainedUpLicense.h"
+#include "ChainedUpState.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace FzIds {
@@ -70,6 +71,7 @@ public:
 
     juce::UndoManager undo;
     juce::AudioProcessorValueTreeState apvts;
+    mutable cua::RawParams rawParam { apvts }; // cached lookups: the audio thread reads these every block
     cua::PresetManager& presetManager() { return *presets; }
 
     // ---- UI (message thread) ----

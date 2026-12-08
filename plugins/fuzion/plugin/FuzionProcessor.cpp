@@ -122,7 +122,7 @@ bool FuzionAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) co
 }
 
 fuzion::Params FuzionAudioProcessor::readParams() const {
-    auto f = [this](const char* id) { return apvts.getRawParameterValue(id)->load(); };
+    auto f = [this](const char* id) { return rawParam(id)->load(); };
     auto on = [&](const char* id) { return f(id) > 0.5f; };
     fuzion::Params p;
     p.layers = on(FzIds::mode);

@@ -5,6 +5,7 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "ChainedUpLicense.h"
+#include "ChainedUpState.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace IzIds {
@@ -80,6 +81,7 @@ public:
 
     juce::UndoManager undo;
     juce::AudioProcessorValueTreeState apvts;
+    mutable cua::RawParams rawParam { apvts }; // cached lookups: the audio thread reads these every block
     cua::PresetManager& presetManager() { return *presets; }
 
     // ---- sample mode (message thread) ----

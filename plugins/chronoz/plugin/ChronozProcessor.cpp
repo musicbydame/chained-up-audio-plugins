@@ -152,10 +152,10 @@ bool ChronozAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) c
 }
 
 double ChronozAudioProcessor::activeTargetBpm() const {
-    const bool sync = apvts.getRawParameterValue(CzIds::dawSync)->load() > 0.5f;
+    const bool sync = rawParam(CzIds::dawSync)->load() > 0.5f;
     const double hb = hostBpm_.load(std::memory_order_relaxed);
     if (sync && hb >= 40.0 && hb <= 240.0) return hb;
-    return (double) apvts.getRawParameterValue(CzIds::targetBpm)->load();
+    return (double) rawParam(CzIds::targetBpm)->load();
 }
 
 void ChronozAudioProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&) {
@@ -165,11 +165,11 @@ void ChronozAudioProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&
 
     chronoz::PlayParams p;
     p.bypassed = bypassed;
-    p.dawSync = apvts.getRawParameterValue(CzIds::dawSync)->load() > 0.5f;
-    p.loop = apvts.getRawParameterValue(CzIds::loop)->load() > 0.5f;
-    p.metronomeOn = apvts.getRawParameterValue(CzIds::metronome)->load() > 0.5f;
-    p.metronomeGain = Decibels::decibelsToGain(apvts.getRawParameterValue(CzIds::clickLevel)->load());
-    p.outputGain = Decibels::decibelsToGain(apvts.getRawParameterValue(CzIds::output)->load());
+    p.dawSync = rawParam(CzIds::dawSync)->load() > 0.5f;
+    p.loop = rawParam(CzIds::loop)->load() > 0.5f;
+    p.metronomeOn = rawParam(CzIds::metronome)->load() > 0.5f;
+    p.metronomeGain = Decibels::decibelsToGain(rawParam(CzIds::clickLevel)->load());
+    p.outputGain = Decibels::decibelsToGain(rawParam(CzIds::output)->load());
 
     if (auto* ph = getPlayHead()) {
         if (auto pos = ph->getPosition()) {
@@ -248,19 +248,19 @@ void ChronozAudioProcessor::setStateInformation(const void* data, int sizeInByte
 ChronozAudioProcessor::RenderKey ChronozAudioProcessor::currentRenderKey() const {
     RenderKey k;
     k.targetBpm = activeTargetBpm();
-    k.bpmMode = roundToInt(apvts.getRawParameterValue(CzIds::bpmMode)->load());
-    k.sourceBpm = (double) apvts.getRawParameterValue(CzIds::sourceBpm)->load();
-    k.bpmMult = roundToInt(apvts.getRawParameterValue(CzIds::bpmMult)->load());
-    k.gridSnap = roundToInt(apvts.getRawParameterValue(CzIds::gridSnap)->load());
-    k.tighten = apvts.getRawParameterValue(CzIds::tighten)->load();
-    k.swing = apvts.getRawParameterValue(CzIds::swing)->load();
-    k.phaseNudge = apvts.getRawParameterValue(CzIds::phaseNudge)->load();
-    k.engine = roundToInt(apvts.getRawParameterValue(CzIds::engine)->load());
-    k.transients = apvts.getRawParameterValue(CzIds::transients)->load();
-    k.pitchEnable = apvts.getRawParameterValue(CzIds::pitchEnable)->load() > 0.5f;
-    k.pitch = k.pitchEnable ? apvts.getRawParameterValue(CzIds::pitch)->load() : 0.0f;
-    k.formant = k.pitchEnable ? apvts.getRawParameterValue(CzIds::formant)->load() : 0.0f;
-    k.preserveFormant = apvts.getRawParameterValue(CzIds::preserveFormant)->load() > 0.5f;
+    k.bpmMode = roundToInt(rawParam(CzIds::bpmMode)->load());
+    k.sourceBpm = (double) rawParam(CzIds::sourceBpm)->load();
+    k.bpmMult = roundToInt(rawParam(CzIds::bpmMult)->load());
+    k.gridSnap = roundToInt(rawParam(CzIds::gridSnap)->load());
+    k.tighten = rawParam(CzIds::tighten)->load();
+    k.swing = rawParam(CzIds::swing)->load();
+    k.phaseNudge = rawParam(CzIds::phaseNudge)->load();
+    k.engine = roundToInt(rawParam(CzIds::engine)->load());
+    k.transients = rawParam(CzIds::transients)->load();
+    k.pitchEnable = rawParam(CzIds::pitchEnable)->load() > 0.5f;
+    k.pitch = k.pitchEnable ? rawParam(CzIds::pitch)->load() : 0.0f;
+    k.formant = k.pitchEnable ? rawParam(CzIds::formant)->load() : 0.0f;
+    k.preserveFormant = rawParam(CzIds::preserveFormant)->load() > 0.5f;
     k.userMarkerSerial = userMarkerSerial_;
     k.sourceSerial = sourceSerial_;
     return k;
@@ -268,26 +268,26 @@ ChronozAudioProcessor::RenderKey ChronozAudioProcessor::currentRenderKey() const
 
 chronoz::AnalysisConfig ChronozAudioProcessor::readAnalysisConfig() const {
     chronoz::AnalysisConfig c;
-    const int mode = roundToInt(apvts.getRawParameterValue(CzIds::bpmMode)->load());
-    if (mode == 1) c.bpmOverride = (double) apvts.getRawParameterValue(CzIds::sourceBpm)->load();
+    const int mode = roundToInt(rawParam(CzIds::bpmMode)->load());
+    if (mode == 1) c.bpmOverride = (double) rawParam(CzIds::sourceBpm)->load();
     c.bpmHint = chronoz::parseBpmHintFromFilename(sourceFile_.getFileName().toStdString());
-    c.bpmMultiplier = multForIndex(roundToInt(apvts.getRawParameterValue(CzIds::bpmMult)->load()));
-    c.phaseOffsetBeats = (double) apvts.getRawParameterValue(CzIds::phaseNudge)->load();
-    c.gridSnap = (chronoz::GridSnap) jlimit(0, 4, roundToInt(apvts.getRawParameterValue(CzIds::gridSnap)->load()));
-    c.tighten = apvts.getRawParameterValue(CzIds::tighten)->load() * 0.01f;
-    c.swing = apvts.getRawParameterValue(CzIds::swing)->load() * 0.01f;
+    c.bpmMultiplier = multForIndex(roundToInt(rawParam(CzIds::bpmMult)->load()));
+    c.phaseOffsetBeats = (double) rawParam(CzIds::phaseNudge)->load();
+    c.gridSnap = (chronoz::GridSnap) jlimit(0, 4, roundToInt(rawParam(CzIds::gridSnap)->load()));
+    c.tighten = rawParam(CzIds::tighten)->load() * 0.01f;
+    c.swing = rawParam(CzIds::swing)->load() * 0.01f;
     return c;
 }
 
 chronoz::StretchConfig ChronozAudioProcessor::readStretchConfig() const {
     chronoz::StretchConfig c;
-    c.engine = (chronoz::StretchEngine) jlimit(0, 2, roundToInt(apvts.getRawParameterValue(CzIds::engine)->load()));
+    c.engine = (chronoz::StretchEngine) jlimit(0, 2, roundToInt(rawParam(CzIds::engine)->load()));
     c.targetBpm = activeTargetBpm();
-    const bool pitchOn = apvts.getRawParameterValue(CzIds::pitchEnable)->load() > 0.5f;
-    c.pitchSemitones = pitchOn ? apvts.getRawParameterValue(CzIds::pitch)->load() : 0.0f;
-    c.formantShift = pitchOn ? apvts.getRawParameterValue(CzIds::formant)->load() : 0.0f;
-    c.preserveFormants = apvts.getRawParameterValue(CzIds::preserveFormant)->load() > 0.5f;
-    c.transientPreservation = apvts.getRawParameterValue(CzIds::transients)->load() * 0.01f;
+    const bool pitchOn = rawParam(CzIds::pitchEnable)->load() > 0.5f;
+    c.pitchSemitones = pitchOn ? rawParam(CzIds::pitch)->load() : 0.0f;
+    c.formantShift = pitchOn ? rawParam(CzIds::formant)->load() : 0.0f;
+    c.preserveFormants = rawParam(CzIds::preserveFormant)->load() > 0.5f;
+    c.transientPreservation = rawParam(CzIds::transients)->load() * 0.01f;
     c.trimToExactBars = true;
     return c;
 }
@@ -388,7 +388,7 @@ void ChronozAudioProcessor::resetUserMarkers() {
 
 void ChronozAudioProcessor::nudgePhase(double deltaBeats) {
     if (auto* param = apvts.getParameter(CzIds::phaseNudge)) {
-        const float cur = apvts.getRawParameterValue(CzIds::phaseNudge)->load();
+        const float cur = rawParam(CzIds::phaseNudge)->load();
         const float next = jlimit(-4.0f, 4.0f, cur + (float) deltaBeats);
         param->setValueNotifyingHost(param->convertTo0to1(next));
     }

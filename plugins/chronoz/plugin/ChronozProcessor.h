@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChainedUpLicense.h"
+#include "ChainedUpState.h"
 #include "ChainedUpPresets.h"
 #include "ChronozEngine.h"
 #include "VocalAnalyzer.h"
@@ -78,6 +79,7 @@ public:
     cua::LicenceGate licence;
     juce::UndoManager undo;
     juce::AudioProcessorValueTreeState apvts;
+    mutable cua::RawParams rawParam { apvts }; // cached lookups: the audio thread reads these every block
     cua::PresetManager& presetManager() { return *presets_; }
 
     // ---- vocal loading & warping (message thread) ----
