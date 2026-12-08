@@ -57,7 +57,7 @@ PLUGIN_TARGETS=(
 
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
   echo "==> Building universal Release plug-ins ($OSX_ARCH, licensing=$ENABLE_LICENSING)..."
-  CMAKE_EXTRA=()
+  CMAKE_EXTRA=(-DCHAINEDUP_ENABLE_LICENSING="$ENABLE_LICENSING")
   if [[ -d "$ROOT_DIR/build/juce-src-cache" ]]; then
     CMAKE_EXTRA+=("-DFETCHCONTENT_SOURCE_DIR_JUCE=$ROOT_DIR/build/juce-src-cache")
   fi
@@ -66,7 +66,6 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
     -DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH" \
     -DCHAINEDUP_BUILD_TESTS=OFF \
     -DCHAINEDUP_INSTALL_PLUGINS=OFF \
-    -DCHAINEDUP_ENABLE_LICENSING="$ENABLE_LICENSING" \
     "${CMAKE_EXTRA[@]}"
   cmake --build "$BUILD_DIR" -j"$(sysctl -n hw.ncpu)" --target "${PLUGIN_TARGETS[@]}"
 
