@@ -153,6 +153,7 @@ This builds all twelve plug-ins (including **SEIZMIC** and **SEIZMIC FX** for Ab
 **Checks**
 - Each plug-in has core tests: `build/release/<name>_tests` (or `ctest --test-dir build/release`).
 - Each has a snapshot tool that renders its UI to a PNG: `build/release/<Name>Snapshot_artefacts/Release/<Name>Snapshot out.png`.
+- `swift tools/au-screenshot.swift <type> <subtype> <out.png> [seconds] [preset]` loads an installed AU, plays a test loop through it and screenshots its real editor window; the README screenshots come from it.
 - `--fps 4` on a snapshot tool measures the frame rate the editor draws at on your fastest display.
 - All twelve pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 (VST3 and AU) and `auval`.
 - `build/release/pryzm-cli` prints the progressions PRYZM writes for a WAV; `build/release/seizmic-cli` prints ASCII piano rolls, groove audits, and WAV previews for SEIZMIC.
