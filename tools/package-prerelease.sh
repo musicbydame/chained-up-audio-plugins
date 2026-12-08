@@ -7,13 +7,13 @@ set -euo pipefail
 # and install directly from Chained Up Audio Hub.
 #
 # Usage:
-#   ./tools/package-prerelease.sh [--skip-build] [--no-licensing] [--arch "arm64;x86_64"] [--version 2.0.1]
+#   ./tools/package-prerelease.sh [--skip-build] [--no-licensing] [--arch "arm64;x86_64"] [--version 2.0.3]
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SKIP_BUILD=0
 ENABLE_LICENSING="ON"
 OSX_ARCH="arm64;x86_64"
-VERSION="2.0.1"
+VERSION="2.0.3"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -80,6 +80,12 @@ if [[ ! -d "$HUB_APP" ]]; then
   exit 1
 fi
 
+HUB_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$HUB_APP/Contents/Info.plist")"
+if [[ "$HUB_VERSION" != "$VERSION" ]]; then
+  echo "Error: Built Hub version $HUB_VERSION does not match package version $VERSION." >&2
+  exit 1
+fi
+
 echo "==> Staging self-contained $PKG_NAME..."
 rm -rf "$STAGE_DIR" "$ZIP_PATH"
 mkdir -p "$STAGE_DIR"
@@ -133,11 +139,20 @@ for b in "${VST3_BUNDLES[@]}" "${AU_BUNDLES[@]}"; do
     echo "Error: Bundle has no binary: $b" >&2
     exit 1
   fi
+  bundle_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$b/Contents/Info.plist")"
+  if [[ "$bundle_version" != "$VERSION" ]]; then
+    echo "Error: $name version $bundle_version does not match package version $VERSION." >&2
+    exit 1
+  fi
   ditto "$b" "$EMBEDDED_BUNDLES_DIR/$name"
   # JUCE writes moduleinfo.json after signing, breaking the VST3 seal; re-seal ad-hoc
   codesign --force --deep -s - "$EMBEDDED_BUNDLES_DIR/$name"
   codesign --verify --deep --strict "$EMBEDDED_BUNDLES_DIR/$name"
 done
+
+# Seal the Hub after copying in the plug-ins and removing developer tools.
+codesign --force -s - "$STAGED_APP"
+codesign --verify --deep --strict "$STAGED_APP"
 
 cat > "$STAGE_DIR/README-TESTERS.txt" << EOF
 Chained Up Audio Hub v${VERSION} for macOS: PRE-RELEASE TEST BUILD
@@ -145,13 +160,11 @@ Chained Up Audio Hub v${VERSION} for macOS: PRE-RELEASE TEST BUILD
 
 PLEASE READ FIRST
 -----------------
-This is an early test build, shared privately with friends. It is still in
-development, so expect rough edges, and please tell Dame about anything that
-breaks or feels off.
+Download this build from the official Chained Up Audio GitHub release.
 
 The app is not signed or notarized by Apple yet. macOS will warn that it
 "cannot verify the developer". That is expected for a test build: step 2
-below lets it open. Only install it if you got this zip from Dame directly.
+below lets it open.
 
 WHAT'S INSIDE
 -------------
@@ -176,7 +189,7 @@ GET YOUR FREE LIFETIME LICENSE
    opens with the request ready: just send it.
    No mail app (you use Gmail in a browser)? Click "Copy Request" and
    email it yourself to musicbydame.us@gmail.com.
-5. Dame replies with a code that starts with CUA2-. It only works with the
+5. Dame replies with a code that starts with CUAP-. It only works with the
    email you typed, so use that same email to activate.
 6. Click "Activate Key" again, stay on the "Activate" tab, and enter your
    email and the code. Every plug-in unlocks.
