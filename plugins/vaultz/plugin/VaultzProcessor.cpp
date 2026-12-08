@@ -548,6 +548,7 @@ void VaultzAudioProcessor::selectSample(const std::string& id, bool triggerPlayb
         selectedId_ = id;
     }
 
+    const bool legacyPlaceholder = rec.cloudOnly && File(rec.filePath).hasFileExtension("icloud");
     if (rec.cloudOnly) {
         engine_.setClip(nullptr, false);
         std::lock_guard<std::mutex> ck(clipMutex_);
@@ -561,16 +562,18 @@ void VaultzAudioProcessor::selectSample(const std::string& id, bool triggerPlayb
         waveform_.sampleRate = 0;
         waveform_.numChannels = 0;
         ++waveform_.serial;
-        auditionStatus_ = String::fromUTF8("iCloud placeholder \xe2\x80\x94 click FINDER to download locally");
+        auditionStatus_ = legacyPlaceholder ? "Open in Finder to download, then rescan"
+                        : triggerPlayback ? "Loading sample from iCloud..." : "Press Play to load from iCloud";
         waveformChanged.sendChangeMessage();
-        return;
     }
 
     {
         std::lock_guard<std::mutex> dk(decodeMutex_);
         unsigned nextGen = decodeReqGen_.fetch_add(1, std::memory_order_acq_rel) + 1;
-        pendingDecode_ = { rec.id, rec.filePath, rec.bpm, rec.form == vaultz::SampleForm::Loop, triggerPlayback, nextGen };
-        hasPendingDecode_ = true;
+        hasDecodedResult_ = false;
+        hasPendingDecode_ = !rec.cloudOnly || (triggerPlayback && !legacyPlaceholder);
+        if (hasPendingDecode_)
+            pendingDecode_ = { rec.id, rec.filePath, rec.bpm, rec.form == vaultz::SampleForm::Loop, triggerPlayback, nextGen };
     }
 }
 
@@ -637,11 +640,9 @@ void VaultzAudioProcessor::decodeLoop() {
             }
         }
 
-        if (job.gen != decodeReqGen_.load(std::memory_order_acquire))
-            continue;
-
         {
             std::lock_guard<std::mutex> dk(decodeMutex_);
+            if (job.gen != decodeReqGen_.load(std::memory_order_acquire)) continue;
             decodedClip_ = std::move(clip);
             decodedWave_ = std::move(wave);
             decodedId_ = job.sampleId;
@@ -657,14 +658,16 @@ void VaultzAudioProcessor::togglePlay() {
         engine_.stop();
         return;
     }
-    std::lock_guard<std::mutex> ck(clipMutex_);
-    if (activeClip_ != nullptr && !activeClip_->empty()) {
-        engine_.trigger();
-    } else if (!selectedId_.empty()) {
-        auto id = selectedId_;
-        // Re-request decode + play
-        selectSample(id, true);
+    std::string id;
+    {
+        std::lock_guard<std::mutex> ck(clipMutex_);
+        if (activeClip_ != nullptr && !activeClip_->empty()) {
+            engine_.trigger();
+            return;
+        }
+        id = selectedId_;
     }
+    if (!id.empty()) selectSample(id, true);
 }
 
 void VaultzAudioProcessor::stopPreview() {

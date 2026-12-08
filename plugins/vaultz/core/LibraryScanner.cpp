@@ -9,6 +9,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#if defined(__APPLE__)
+#include <sys/stat.h>
+#endif
+
 namespace fs = std::filesystem;
 
 namespace vaultz {
@@ -112,6 +116,15 @@ ScanResult LibraryScanner::scan(const std::vector<SourceFolder>& sources,
 
             std::string normPath = entry.path().lexically_normal().string();
             if (!seenPaths.insert(normPath).second) continue;
+
+#if defined(__APPLE__)
+            // File Provider placeholders can retain their normal audio extension.
+            if (!cloudOnly) {
+                struct stat info {};
+                cloudOnly = ::stat(entry.path().c_str(), &info) == 0 &&
+                            (info.st_flags & SF_DATALESS) != 0;
+            }
+#endif
 
             DiscoveredFile df;
             df.filePath = std::move(normPath);

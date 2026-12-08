@@ -16,6 +16,10 @@ const String kChevron = String::fromUTF8(" \xe2\x80\xba ");
 const String kStarFilled = String::fromUTF8("\xe2\x98\x85");
 const String kStarEmpty = String::fromUTF8("\xe2\x98\x86");
 
+bool canDragSample(const vaultz::SampleRecord& rec) {
+    return !rec.cloudOnly || !File(rec.filePath).hasFileExtension("icloud");
+}
+
 String formatDuration(double sec) {
     if (sec <= 0.0) return "--";
     if (sec < 10.0) return String(sec, 2) + "s";
@@ -351,7 +355,7 @@ void SampleTableComponent::RowComp::update(int row, const vaultz::SampleRecord& 
     row_ = row;
     rec_ = rec;
     selected_ = selected;
-    setMouseCursor(rec_.cloudOnly ? MouseCursor::NormalCursor : MouseCursor::PointingHandCursor);
+    setMouseCursor(canDragSample(rec_) ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
     repaint();
 }
 
@@ -443,7 +447,7 @@ void SampleTableComponent::RowComp::paint(Graphics& g) {
                Rectangle<float>(792.0f, 0.0f, 52.0f, h), Justification::centredRight, false);
 
     // Drag grip dots on right
-    if (!rec_.cloudOnly && w > 856.0f) {
+    if (canDragSample(rec_) && w > 856.0f) {
         g.setColour(hover_ || selected_ ? pal.acc : pal.dim.withAlpha(0.45f));
         const float gx = w - 16.0f, gy = h * 0.5f - 4.0f;
         for (int ry = 0; ry < 3; ++ry)
@@ -475,7 +479,7 @@ void SampleTableComponent::RowComp::mouseDown(const MouseEvent& e) {
 }
 
 void SampleTableComponent::RowComp::mouseDrag(const MouseEvent& e) {
-    if (dragging_ || rec_.cloudOnly || e.getDistanceFromDragStart() < 6) return;
+    if (dragging_ || !canDragSample(rec_) || e.getDistanceFromDragStart() < 6) return;
     const File f(rec_.filePath);
     if (!f.existsAsFile()) return;
     dragging_ = true;
@@ -694,7 +698,7 @@ void SampleDragHandle::paint(Graphics& g) {
     const auto pal = palette();
     const auto r = getLocalBounds().toFloat().reduced(0.5f);
     vaultz::SampleRecord rec;
-    const bool hasSel = proc_.selectedSampleRecord(rec) && !rec.cloudOnly;
+    const bool hasSel = proc_.selectedSampleRecord(rec) && canDragSample(rec);
 
     g.setColour(dragging_ ? pal.accLo : pal.well);
     g.fillRoundedRectangle(r, 7.0f);
@@ -725,7 +729,7 @@ void SampleDragHandle::paint(Graphics& g) {
 void SampleDragHandle::mouseDrag(const MouseEvent& e) {
     if (dragging_ || e.getDistanceFromDragStart() < 5) return;
     vaultz::SampleRecord rec;
-    if (!proc_.selectedSampleRecord(rec) || rec.cloudOnly) return;
+    if (!proc_.selectedSampleRecord(rec) || !canDragSample(rec)) return;
     const File f(rec.filePath);
     if (!f.existsAsFile()) return;
     dragging_ = true;
