@@ -106,7 +106,7 @@ inline void runLive(juce::AudioProcessor& proc, juce::AudioProcessorEditor& ed, 
         const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         const double cpu = uiThreadCpuSeconds() - cpu0;
         const int f = counter.frames;
-        std::printf("live %-10s %4dx%-4d on a %.0f Hz display: %.1f fps drawn, UI thread %.1f %% CPU, %.2f ms per frame\n", label,
+        std::printf("live %-10s %4dx%-4d on a %.0f Hz display: %.1f fps drawn, UI thread %.3f %% CPU, %.2f ms per frame\n", label,
                     ed.getWidth(), ed.getHeight(), hz, f / secs, 100.0 * cpu / secs, f > 0 ? 1000.0 * cpu / f : 0.0);
     };
     measure("default");
