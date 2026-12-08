@@ -95,7 +95,7 @@ inline void paintVaultzChassis(juce::Graphics& g, juce::Rectangle<int> bounds, i
     const auto r = bounds.toFloat();
 
     // Main brushed anodized surface
-    g.setGradientFill(juce::ColourGradient(pal.panel2, 0.0f, r.getY(), pal.voidBg, 0.0f, r.getBottom(), false));
+    g.setColour(pal.panel);
     g.fillRect(r);
 
     // Subtle top-center ambient accent glow in main area (matches .main-area::before)
@@ -108,17 +108,13 @@ inline void paintVaultzChassis(juce::Graphics& g, juce::Rectangle<int> bounds, i
 
     // Left sidebar
     const auto sb = r.withWidth(static_cast<float>(sideW));
-    g.setGradientFill(juce::ColourGradient(pal.panel, 0.0f, 0.0f, pal.side, 0.0f, sb.getBottom(), false));
+    g.setColour(pal.side);
     g.fillRect(sb);
 
     // Subtle sidebar header divider & main column hairline separator
     g.setColour(pal.edge);
     g.fillRect(juce::Rectangle<float>(16.0f, 68.0f, static_cast<float>(sideW) - 32.0f, 1.0f));
     g.fillRect(juce::Rectangle<float>(static_cast<float>(sideW), 0.0f, 1.0f, r.getHeight()));
-
-    // Top inner specular highlight
-    g.setColour(juce::Colours::white.withAlpha(0.055f));
-    g.fillRect(r.withHeight(1.0f));
 }
 
 inline void paintVaultzIcon(juce::Graphics& g, juce::Rectangle<float> tileBounds) {
@@ -209,18 +205,11 @@ inline void paintGlassCard(juce::Graphics& g, juce::Rectangle<float> r, bool acc
     g.setColour(juce::Colours::black.withAlpha(0.38f));
     g.fillRoundedRectangle(r.translated(0.0f, 3.0f), kRad);
 
-    juce::ColourGradient fill(juce::Colours::white.withAlpha(0.062f), r.getX(), r.getY(),
-                              pal.voidBg.withAlpha(0.86f), r.getX(), r.getBottom(), false);
-    fill.addColour(0.36, juce::Colours::white.withAlpha(0.015f));
-    g.setGradientFill(fill);
+    g.setColour(pal.panelHi);
     g.fillRoundedRectangle(r, kRad);
 
-    g.setColour(juce::Colours::white.withAlpha(0.105f));
+    g.setColour(juce::Colours::white.withAlpha(0.08f));
     g.drawRoundedRectangle(r.reduced(0.5f), kRad, 1.0f);
-
-    // Top specular glass rim
-    g.setColour(juce::Colours::white.withAlpha(0.14f));
-    g.fillRect(r.getX() + 10.0f, r.getY() + 0.5f, juce::jmax(0.0f, r.getWidth() - 20.0f), 1.0f);
 
     if (accentTick) {
         g.setColour(pal.acc.withAlpha(0.88f));
@@ -232,7 +221,7 @@ inline void paintOpticalWell(juce::Graphics& g, juce::Rectangle<float> r, bool b
     const auto pal = palette();
     constexpr float kRad = 7.0f;
 
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff040406), 0.0f, r.getY(), pal.wellGlass, 0.0f, r.getBottom(), false));
+    g.setColour(pal.wellGlass);
     g.fillRoundedRectangle(r, kRad);
 
     if (bottomGlow) {
@@ -242,11 +231,6 @@ inline void paintOpticalWell(juce::Graphics& g, juce::Rectangle<float> r, bool b
         g.fillRoundedRectangle(r, kRad);
     }
 
-    // Inner recessed shadow at top
-    g.setGradientFill(juce::ColourGradient(juce::Colours::black.withAlpha(0.58f), 0.0f, r.getY(),
-                                           juce::Colours::transparentBlack, 0.0f, r.getY() + 18.0f, false));
-    g.fillRoundedRectangle(r.withHeight(juce::jmin(20.0f, r.getHeight())), kRad);
-
     g.setColour(pal.edgeHi);
     g.drawRoundedRectangle(r.reduced(0.5f), kRad, 1.0f);
 }
@@ -255,8 +239,7 @@ inline void paintStatusPill(juce::Graphics& g, juce::Rectangle<float> r, juce::C
     const auto pal = palette();
     constexpr float kRad = 7.0f;
 
-    g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.068f), 0.0f, r.getY(),
-                                           juce::Colour(0x9e0a0a0e), 0.0f, r.getBottom(), false));
+    g.setColour(pal.well);
     g.fillRoundedRectangle(r, kRad);
     g.setColour(juce::Colours::white.withAlpha(0.11f));
     g.drawRoundedRectangle(r.reduced(0.5f), kRad, 1.0f);
@@ -406,8 +389,6 @@ public:
             if (on) {
                 g.setColour(pal.acc);
                 g.fillRoundedRectangle(r, kSegR);
-                g.setColour(juce::Colours::white.withAlpha(0.32f));
-                g.fillRect(r.getX() + 3.0f, r.getY() + 0.5f, juce::jmax(0.0f, r.getWidth() - 6.0f), 1.0f);
             } else if (hi) {
                 g.setColour(juce::Colours::white.withAlpha(0.05f));
                 g.fillRoundedRectangle(r, kSegR);
@@ -415,29 +396,18 @@ public:
         } else {
             constexpr float kBtnR = 7.0f;
             if (on && !subtle) {
-                auto topC = down ? pal.acc : pal.accHi;
-                auto botC = down ? pal.accLo : pal.acc;
-                g.setGradientFill(juce::ColourGradient(topC, 0.0f, r.getY(), botC, 0.0f, r.getBottom(), false));
+                g.setColour(down ? pal.acc.darker(0.15f) : hi ? pal.acc.brighter(0.12f) : pal.acc);
                 g.fillRoundedRectangle(r, kBtnR);
-                g.setColour(juce::Colours::white.withAlpha(0.38f));
-                g.drawRoundedRectangle(r, kBtnR, 1.0f);
-                g.fillRect(r.getX() + 6.0f, r.getY() + 0.5f, juce::jmax(0.0f, r.getWidth() - 12.0f), 1.0f);
             } else if (on && subtle) {
                 g.setColour(pal.acc.withAlpha(0.16f));
                 g.fillRoundedRectangle(r, kBtnR);
                 g.setColour(pal.edgeAccent);
                 g.drawRoundedRectangle(r, kBtnR, 1.0f);
             } else {
-                const float topA = down ? 0.03f : (hi ? 0.11f : 0.075f);
-                juce::ColourGradient grad(juce::Colours::white.withAlpha(topA), 0.0f, r.getY(),
-                                          juce::Colour(0x2e000000), 0.0f, r.getBottom(), false);
-                grad.addColour(0.48, juce::Colours::white.withAlpha(0.02f));
-                g.setGradientFill(grad);
+                g.setColour(pal.well.interpolatedWith(pal.panelHi, down ? 0.15f : hi ? 0.75f : 0.5f));
                 g.fillRoundedRectangle(r, kBtnR);
                 g.setColour(hi ? juce::Colours::white.withAlpha(0.22f) : juce::Colours::white.withAlpha(0.105f));
                 g.drawRoundedRectangle(r, kBtnR, 1.0f);
-                g.setColour(juce::Colours::white.withAlpha(0.14f));
-                g.fillRect(r.getX() + 6.0f, r.getY() + 0.5f, juce::jmax(0.0f, r.getWidth() - 12.0f), 1.0f);
             }
         }
 
@@ -534,8 +504,7 @@ public:
     void fillTextEditorBackground(juce::Graphics& g, int width, int height, juce::TextEditor& te) override {
         const auto pal = palette();
         auto r = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)).reduced(0.5f);
-        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.055f), 0.0f, 0.0f,
-                                               juce::Colour(0xa6050508), 0.0f, static_cast<float>(height), false));
+        g.setColour(pal.well);
         g.fillRoundedRectangle(r, 7.0f);
         g.setColour(te.hasKeyboardFocus(true) ? pal.acc : juce::Colours::white.withAlpha(0.11f));
         g.drawRoundedRectangle(r, 7.0f, 1.0f);
