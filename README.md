@@ -5,7 +5,7 @@
 
 # Chained Up Audio Plugins
 
-> **macOS release.** The Hub includes all twelve plug-ins in AU and VST3 formats for Apple Silicon and Intel. The Hub app requires Apple Silicon. The download is unsigned and has not been notarized. [Download Chained Up Audio Hub v2.0.1](https://github.com/musicbydame/chained-up-audio-plugins/releases/latest).
+> **macOS release.** The Hub includes all twelve plug-ins in AU and VST3 formats for Apple Silicon and Intel. The Hub app requires Apple Silicon. The download is unsigned and has not been notarized. [Download Chained Up Audio Hub v2.0.3](https://github.com/musicbydame/chained-up-audio-plugins/releases/latest).
 
 Twelve plug-ins by Chained Up Audio, made for bass-heavy electronic music: seven for mixing, three for writing (PRYZM, SEIZMIC and SEIZMIC FX), one vocal warper, and one sample library organizer.
 VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three hardware finishes (Chrome, Frost and Lime: pick one with the swatches at the top of any plug-in's sidebar and every plug-in follows), a preset browser, and the same resizing: drag to any size and the whole window scales, keeping its proportions.
@@ -42,7 +42,9 @@ VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three h
 ### Chained Up Audio Hub
 A desktop app (`hub/`) that installs, updates and licenses the plug-ins, and sets the finish they all share.
 
-![Chained Up Audio Hub](docs/images/hub.png)
+![Chained Up Audio Hub Studio V5 mockup](docs/images/hub.png)
+
+*Studio V5 Hub design mockup.*
 
 ---
 
@@ -153,7 +155,7 @@ This builds all twelve plug-ins (including **SEIZMIC** and **SEIZMIC FX** for Ab
 **Checks**
 - Each plug-in has core tests: `build/release/<name>_tests` (or `ctest --test-dir build/release`).
 - Each has a snapshot tool that renders its UI to a PNG: `build/release/<Name>Snapshot_artefacts/Release/<Name>Snapshot out.png`.
-- `swift tools/au-screenshot.swift <type> <subtype> <out.png> [seconds] [preset]` loads an installed AU, plays a test loop through it and screenshots its real editor window; the README screenshots come from it.
+- `swift tools/au-screenshot.swift <type> <subtype> <out.png> [seconds] [preset]` loads an installed AU, plays a test loop through it and screenshots its real editor window; the plug-in images above are Studio V5 snapshots.
 - `--fps 4` on a snapshot tool measures the frame rate the editor draws at on your fastest display.
 - All twelve pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 (VST3 and AU) and `auval`.
 - `build/release/pryzm-cli` prints the progressions PRYZM writes for a WAV; `build/release/seizmic-cli` prints ASCII piano rolls, groove audits, and WAV previews for SEIZMIC.
