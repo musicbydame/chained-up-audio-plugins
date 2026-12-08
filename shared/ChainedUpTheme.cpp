@@ -43,7 +43,7 @@ Colour* const kTokens[] = { &Cua::bg, &Cua::side, &Cua::well, &Cua::raised, &Cua
                             &Cua::knobLo, &Cua::knobCap, &Cua::knobRim, &Cua::ok, &Cua::warn };
 constexpr int kNumTokens = (int) (sizeof(kTokens) / sizeof(kTokens[0]));
 Colour previous[kNumTokens];
-Colour plateTop, plateBottom, voidCol;
+Colour plateBottom, voidCol;
 
 Cua::Finish current = Cua::Finish::Chrome;
 int gen = 0;
@@ -53,7 +53,6 @@ void apply(Cua::Finish f) {
     const Colour panel(s.panel), panelHi(s.panelHi), panel2(s.panel2), wellC(s.well), bone(s.bone), acc(s.acc), acc2(s.acc2);
     for (int i = 0; i < kNumTokens; ++i) previous[i] = *kTokens[i];
     voidCol = Colour(s.voidC);
-    plateTop = panelHi;
     plateBottom = panel;
     Cua::bg = panel2;
     Cua::side = panel.interpolatedWith(voidCol, 0.55f);
@@ -227,7 +226,7 @@ bool isMonoFace(const Font& f) {
 
 void paintChassis(Graphics& g, Rectangle<int> bounds, int sideW) {
     const auto r = bounds.toFloat();
-    g.setGradientFill(ColourGradient(plateTop, 0, r.getY(), plateBottom, 0, r.getBottom(), false));
+    g.setColour(plateBottom);
     g.fillRect(r);
     // brushed sheen: a faint accent glow from the top-right corner
     g.setGradientFill(ColourGradient(purple.withAlpha(0.07f), r.getRight(), r.getY(), Colours::transparentBlack, r.getRight() - r.getWidth() * 0.6f,
@@ -236,8 +235,6 @@ void paintChassis(Graphics& g, Rectangle<int> bounds, int sideW) {
 
     // top bar strip above the main column
     const auto top = Rectangle<float>((float) sideW, r.getY(), r.getWidth() - (float) sideW, 52.0f);
-    g.setGradientFill(ColourGradient(ink.withAlpha(0.035f), 0, top.getY(), Colours::transparentBlack, 0, top.getBottom(), false));
-    g.fillRect(top);
     g.setColour(line);
     g.fillRect(top.withTop(top.getBottom() - 1.0f));
 
@@ -251,9 +248,6 @@ void paintChassis(Graphics& g, Rectangle<int> bounds, int sideW) {
         g.setGradientFill(sky);
         g.fillRect(sb);
     }
-    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.06f), sb.getX(), sb.getY(), Colours::black.withAlpha(0.3f),
-                                     sb.getX() + sb.getWidth() * 0.2f, sb.getBottom(), false));
-    g.fillRect(sb);
     // accent glow from the top-left of the sidebar (radial-gradient(120% 55% at 15% 0%, --acc-glow))
     g.setGradientFill(ColourGradient(purple.withAlpha(0.22f), sb.getX() + sb.getWidth() * 0.15f, sb.getY(), Colours::transparentBlack,
                                      sb.getX() + sb.getWidth() * 0.15f, sb.getY() + jmin(sb.getHeight() * 0.32f, sb.getWidth() * 1.1f), true));
@@ -371,19 +365,10 @@ void paintMakerMark(Graphics& g, Rectangle<float> gap) {
 
 void paintCard(Graphics& g, Rectangle<float> r, bool tick) {
     constexpr float rad = 9.0f;
-    // Liquid Glass translucent card body with directional specular top sheen
-    ColourGradient glass(Colours::white.withAlpha(0.085f), r.getX(), r.getY(),
-                         voidCol.withAlpha(0.72f), r.getX(), r.getBottom(), false);
-    glass.addColour(0.32, bg.interpolatedWith(raised, 0.35f).withAlpha(0.82f));
-    g.setGradientFill(glass);
+    g.setColour(raised);
     g.fillRoundedRectangle(r, rad);
-
-    // Subtle specular top rim highlight + crisp glass edge
-    g.setColour(Colours::white.withAlpha(0.14f));
+    g.setColour(Colours::white.withAlpha(0.08f));
     g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
-    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.24f), r.getX() + 12.0f, r.getY() + 1.0f,
-                                     Colours::transparentWhite, r.getRight() - 12.0f, r.getY() + 1.0f, false));
-    g.fillRect(Rectangle<float>(r.getX() + rad, r.getY() + 0.5f, jmax(0.0f, r.getWidth() - rad * 2.0f), 1.0f));
     if (tick) {
         g.setColour(purple);
         g.fillRoundedRectangle(Rectangle<float>(r.getX() + 12.0f, r.getY(), 26.0f, 2.0f), 1.0f);
@@ -394,15 +379,13 @@ void paintWell(Graphics& g, Rectangle<float> r) {
     constexpr float rad = 7.0f;
     g.setColour(well);
     g.fillRoundedRectangle(r, rad);
-    g.setGradientFill(ColourGradient(Colours::black.withAlpha(0.52f), 0, r.getY(), Colours::transparentBlack, 0, r.getY() + 18.0f, false));
-    g.fillRoundedRectangle(r.withHeight(jmin(18.0f, r.getHeight())), rad);
     g.setColour(Colours::white.withAlpha(0.13f));
     g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
 }
 
 void paintChip(Graphics& g, Rectangle<float> r, Colour dot, const String& text) {
     constexpr float rad = 6.0f;
-    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.07f), 0, r.getY(), well.withAlpha(0.88f), 0, r.getBottom(), false));
+    g.setColour(well);
     g.fillRoundedRectangle(r, rad);
     g.setColour(Colours::white.withAlpha(0.12f));
     g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
@@ -418,7 +401,7 @@ void paintChip(Graphics& g, Rectangle<float> r, Colour dot, const String& text) 
 
 void paintDisplayWell(Graphics& g, Rectangle<float> r) {
     constexpr float rad = 10.0f;
-    g.setGradientFill(ColourGradient(Colour(0xff030305), 0, r.getY(), well.interpolatedWith(voidCol, 0.3f).brighter(0.08f), 0, r.getBottom(), false));
+    g.setColour(well);
     g.fillRoundedRectangle(r, rad);
     {   // radial-gradient(75% 48% at 50% 100%, --acc-glow)
         Graphics::ScopedSaveState ss(g);
@@ -431,13 +414,8 @@ void paintDisplayWell(Graphics& g, Rectangle<float> r) {
                                          r.getCentreX() + r.getWidth() * 0.75f, r.getBottom(), true));
         g.fillRect(Rectangle<float>(r.getX(), r.getBottom() - r.getHeight() / sy, r.getWidth(), r.getHeight() / sy));
     }
-    // inset 0 18px 42px black: the well falls away under its top edge
-    g.setGradientFill(ColourGradient(Colours::black.withAlpha(0.6f), 0, r.getY(), Colours::transparentBlack, 0, r.getY() + 42.0f, false));
-    g.fillRoundedRectangle(r.withHeight(jmin(42.0f, r.getHeight())), rad);
-    g.setColour(Colours::white.withAlpha(0.15f));
+    g.setColour(Colours::white.withAlpha(0.12f));
     g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
-    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.16f), r.getCentreX(), r.getY(), Colours::transparentWhite, r.getX() + rad, r.getY(), false));
-    g.fillRect(Rectangle<float>(r.getX() + rad, r.getY() + 0.5f, r.getWidth() - rad * 2.0f, 1.0f));
 }
 
 Rectangle<float> paintLegend(Graphics& g, float x, float y, std::initializer_list<std::pair<Colour, String>> items) {
@@ -445,12 +423,10 @@ Rectangle<float> paintLegend(Graphics& g, float x, float y, std::initializer_lis
     float w = 24.0f - 14.0f;
     for (auto& it : items) w += 10.0f + 6.0f + GlyphArrangement::getStringWidth(f, it.second) + 14.0f;
     const auto pill = Rectangle<float>(x, y, w, 24.0f);
-    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.07f), 0, pill.getY(), Colour(0xff08080d).withAlpha(0.72f), 0, pill.getBottom(), false));
+    g.setColour(well.withAlpha(0.85f));
     g.fillRoundedRectangle(pill, 7.0f);
     g.setColour(Colours::white.withAlpha(0.11f));
     g.drawRoundedRectangle(pill.reduced(0.5f), 7.0f, 1.0f);
-    g.setColour(Colours::white.withAlpha(0.18f));
-    g.fillRect(Rectangle<float>(pill.getX() + 7.0f, pill.getY() + 0.5f, pill.getWidth() - 14.0f, 1.0f));
     g.setFont(f);
     float cx = pill.getX() + 12.0f;
     for (auto& it : items) {
@@ -528,7 +504,7 @@ public:
         Graphics::ScopedSaveState ss(g);
         g.addTransform(AffineTransform::translation(-(1.0f - e) * (float) sideW, 0.0f));
         const auto pnl = panel();
-        g.setGradientFill(ColourGradient(Cua::side.brighter(0.04f), 0, 0, Cua::side, 0, pnl.getBottom(), false));
+        g.setColour(Cua::side);
         g.fillRect(pnl);
         g.setColour(Cua::lineHi);
         g.fillRect(pnl.withLeft(pnl.getRight() - 1.0f));
@@ -1040,10 +1016,9 @@ void ChainedUpLookAndFeel::drawLabel(Graphics& g, Label& l) {
     if (auto* s = dynamic_cast<Slider*>(l.getParentComponent()); s != nullptr) {
         const float a = s->isEnabled() ? 1.0f : 0.42f;
         if (s->isRotary()) {
-            // Liquid Glass value pill under a knob
+            // flat value pill under a knob
             const auto r = l.getLocalBounds().toFloat().reduced(0.5f);
-            g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.06f * a), 0, r.getY(),
-                                             Cua::well.withAlpha(0.92f * a), 0, r.getBottom(), false));
+            g.setColour(Cua::well.withAlpha(0.92f * a));
             g.fillRoundedRectangle(r, 5.5f);
             const bool accent = s->isColourSpecified(Slider::rotarySliderFillColourId);
             g.setColour(accent ? s->findColour(Slider::rotarySliderFillColourId).withAlpha(0.55f * a)
@@ -1112,14 +1087,10 @@ void ChainedUpLookAndFeel::drawButtonBackground(Graphics& g, Button& b, const Co
             }
         }
     } else if (on) {
-        const auto topC = down ? accent.darker(0.10f) : accent.interpolatedWith(Colours::white, hi ? 0.30f : 0.22f);
-        g.setGradientFill(ColourGradient(topC, 0, r.getY(), down ? accent.darker(0.20f) : accent, 0, r.getBottom(), false));
+        g.setColour(down ? accent.darker(0.15f) : hi ? accent.brighter(0.12f) : accent);
         g.fillRoundedRectangle(r, rad);
-        g.setColour(Colours::white.withAlpha(0.38f));
-        g.drawRoundedRectangle(r, rad, 1.0f);
     } else {
-        g.setGradientFill(ColourGradient(Colours::white.withAlpha(down ? 0.03f : hi ? 0.11f : 0.075f), 0, r.getY(),
-                                         Cua::well.withAlpha(0.75f), 0, r.getBottom(), false));
+        g.setColour(Cua::well.interpolatedWith(Cua::raised, down ? 0.15f : hi ? 0.75f : 0.5f));
         g.fillRoundedRectangle(r, rad);
         g.setColour(hi ? Colours::white.withAlpha(0.24f) : Colours::white.withAlpha(0.12f));
         g.drawRoundedRectangle(r, rad, 1.0f);

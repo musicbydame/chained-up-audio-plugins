@@ -929,8 +929,7 @@ void TranzitScope::paintSpectrum(Graphics& g) {
 
     // ---- well, spectrogram behind everything (a faint texture in the atmosphere look)
     const bool atmos = cua::spec::atmosphere();
-    if (atmos) g.setColour(Cua::well);
-    else g.setGradientFill(ColourGradient(Cua::well.interpolatedWith(Cua::raised, 0.3f), 0, p.getY(), Cua::well, 0, p.getBottom(), false));
+    g.setColour(Cua::well);
     g.fillRect(p);
     g.saveState();
     g.reduceClipRegion(p.toNearestInt());
