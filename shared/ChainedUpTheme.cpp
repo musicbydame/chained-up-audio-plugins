@@ -1089,160 +1089,41 @@ void ChainedUpLookAndFeel::drawLinearSlider(Graphics& g, int x, int y, int w, in
 }
 
 // ------------------------------------------------------------------------------------ buttons
-// Option C Liquid Glass Orb Buttons: recessed machined titanium/gunmetal bezel holding a sculpted
-// 3D liquid-glass orb (liquid mercury + UV rim in Chrome, frosted sapphire cryo-orb in Frost,
-// matte obsidian + glowing acid-lime curved rim in Lime).
+
 void ChainedUpLookAndFeel::drawButtonBackground(Graphics& g, Button& b, const Colour&, bool hi, bool down) {
     auto r = b.getLocalBounds().toFloat().reduced(0.5f);
-    const bool tab = b.getProperties().contains("tab");
     const bool on = b.getToggleState();
     const auto accent = b.findColour(TextButton::buttonOnColourId);
-    const auto finish = Cua::finish();
-    const float rad = tab ? jmin(7.0f, jmin(r.getWidth(), r.getHeight()) * 0.28f)
-                          : jmin(r.getWidth(), r.getHeight()) * 0.5f;
+    constexpr float rad = 6.0f;
     if (!b.isEnabled()) g.beginTransparencyLayer(0.4f);
-
-    // 1. Machined outer bezel ring (recessed hardware housing)
-    Colour bezelHi, bezelLo;
-    if (finish == Cua::Finish::Frost) {
-        bezelHi = Colour(0xffd0e8fc).withAlpha(on ? 0.92f : hi ? 0.72f : 0.50f);
-        bezelLo = Colour(0xff1e354d).withAlpha(0.92f);
-    } else if (finish == Cua::Finish::Lime) {
-        bezelHi = Colour(0xff525c46).withAlpha(on ? 0.92f : hi ? 0.78f : 0.58f);
-        bezelLo = Colour(0xff0b0e09).withAlpha(0.95f);
-    } else {
-        bezelHi = Colour(0xff6b6d7d).withAlpha(on ? 0.90f : hi ? 0.72f : 0.52f);
-        bezelLo = Colour(0xff121318).withAlpha(0.95f);
-    }
-    g.setGradientFill(ColourGradient(bezelHi, r.getX(), r.getY(), bezelLo, r.getX(), r.getBottom(), false));
-    g.fillRoundedRectangle(r, rad);
-
-    // Recessed inner dark channel
-    const auto wellR = r.reduced(1.4f);
-    const float wellRad = jmax(1.0f, rad - 1.4f);
-    g.setColour(Colours::black.withAlpha(0.86f));
-    g.fillRoundedRectangle(wellR, wellRad);
-
-    // 2. Sculpted 3D Liquid Glass Orb interior
-    const auto orb = r.reduced(2.1f);
-    const float orbRad = jmax(1.0f, rad - 2.1f);
-    const auto oc = orb.getCentre();
-    const float press = down ? 0.16f : 0.0f;
-    {
-        Graphics::ScopedSaveState ss(g);
-        Path orbClip;
-        orbClip.addRoundedRectangle(orb, orbRad);
-        g.reduceClipRegion(orbClip);
-
-        if (on) {
-            // Active luminous liquid-glass orb
-            if (finish == Cua::Finish::Frost) {
-                // Translucent frosted cryo-glass glowing intensely from the sapphire-cyan core
-                const auto core = accent.interpolatedWith(Colours::white, down ? 0.40f : 0.62f);
-                const auto mid  = accent.interpolatedWith(Colours::white, hi ? 0.18f : 0.08f);
-                const auto edge = accent.darker(0.42f);
-                ColourGradient cryo(core, oc.x, oc.y, edge, orb.getRight(), orb.getBottom(), true);
-                cryo.addColour(0.55, mid);
-                g.setGradientFill(cryo);
-                g.fillRect(orb);
-            } else if (finish == Cua::Finish::Lime) {
-                // Electric glowing acid-lime orb with rich depth
-                const auto core = accent.interpolatedWith(Colours::white, down ? 0.25f : 0.45f);
-                const auto edge = accent.darker(0.28f);
-                ColourGradient limeOrb(core, oc.x, orb.getY() + orb.getHeight() * 0.35f,
-                                       edge, orb.getRight(), orb.getBottom(), true);
-                limeOrb.addColour(0.60, accent);
-                g.setGradientFill(limeOrb);
-                g.fillRect(orb);
-            } else {
-                // Chrome: liquid mercury + radiant UV violet orb
-                const auto core = accent.interpolatedWith(Colours::white, down ? 0.30f : hi ? 0.56f : 0.46f);
-                const auto edge = accent.darker(0.36f);
-                ColourGradient uvOrb(core, oc.x, orb.getY() + orb.getHeight() * 0.32f,
-                                     edge, orb.getRight(), orb.getBottom(), true);
-                uvOrb.addColour(0.58, accent);
-                g.setGradientFill(uvOrb);
-                g.fillRect(orb);
-            }
-
-            // Glass dome specular reflection on upper half
-            const auto spec = Rectangle<float>(orb.getWidth() * 0.86f, orb.getHeight() * 0.52f)
-                                  .withCentre({ oc.x, orb.getY() + orb.getHeight() * 0.26f });
-            g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.52f - press), oc.x, spec.getY(),
-                                             Colours::transparentWhite, oc.x, spec.getBottom(), false));
-            g.fillEllipse(spec);
-
-            // Radiant inner rim caustic
-            g.setColour(Colours::white.withAlpha(0.45f));
-            g.drawRoundedRectangle(orb.reduced(0.5f), jmax(1.0f, orbRad - 0.5f), 1.15f);
-        } else {
-            // Inactive sculpted dark liquid-glass orb
-            if (finish == Cua::Finish::Frost) {
-                // Dark frosted cryogenic sapphire glass
-                ColourGradient cryoOff(Colour(0xff1e3d5c).brighter(hi ? 0.22f : 0.0f), oc.x, oc.y - orb.getHeight() * 0.1f,
-                                       Colour(0xff06101c), orb.getRight(), orb.getBottom(), true);
-                cryoOff.addColour(0.55, Colour(0xff10263d));
-                g.setGradientFill(cryoOff);
-                g.fillRect(orb);
-
-                // Soft internal sapphire glow
-                ColourGradient glow(Colour(0xffa4daff).withAlpha(hi ? 0.30f : 0.16f), oc.x, oc.y,
-                                    Colours::transparentBlack, orb.getRight(), orb.getBottom(), true);
-                g.setGradientFill(glow);
-                g.fillRect(orb);
-            } else if (finish == Cua::Finish::Lime) {
-                // Matte anodized obsidian sphere with smooth satin sheen
-                ColourGradient obs(Colour(0xff252b20).brighter(hi ? 0.18f : 0.0f),
-                                   orb.getX() + orb.getWidth() * 0.30f, orb.getY() + orb.getHeight() * 0.22f,
-                                   Colour(0xff060805), orb.getRight(), orb.getBottom(), true);
-                obs.addColour(0.55, Colour(0xff11150e));
-                g.setGradientFill(obs);
-                g.fillRect(orb);
-            } else {
-                // Chrome: dark liquid-mercury mirror glass orb
-                ColourGradient merc(Colour(0xff3e404e).brighter(hi ? 0.20f : 0.0f),
-                                    orb.getX() + orb.getWidth() * 0.32f, orb.getY() + orb.getHeight() * 0.18f,
-                                    Colour(0xff09090d), orb.getRight(), orb.getBottom(), true);
-                merc.addColour(0.50, Colour(0xff1b1c24));
-                g.setGradientFill(merc);
-                g.fillRect(orb);
-            }
-
-            // Curved liquid-glass specular dome highlight across upper half
-            const auto dome = Rectangle<float>(orb.getWidth() * 0.88f, orb.getHeight() * 0.56f)
-                                  .withCentre({ oc.x, orb.getY() + orb.getHeight() * 0.24f });
-            const float specAlpha = (finish == Cua::Finish::Lime ? 0.16f : 0.30f) + (hi ? 0.08f : 0.0f) - press;
-            g.setGradientFill(ColourGradient(Colours::white.withAlpha(jmax(0.04f, specAlpha)), oc.x, dome.getY(),
-                                             Colours::transparentWhite, oc.x, dome.getBottom(), false));
-            g.fillEllipse(dome);
-
-            // Signature Option C curved accent crescent rim light along lower-right edge
-            ColourGradient crescent(Colours::transparentBlack, orb.getX(), orb.getY(),
-                                    accent.withAlpha(hi ? 0.62f : 0.28f), orb.getRight(), orb.getBottom(), false);
-            crescent.addColour(0.55, Colours::transparentBlack);
-            g.setGradientFill(crescent);
-            g.drawRoundedRectangle(orb.reduced(0.6f), jmax(1.0f, orbRad - 0.6f), hi ? 1.7f : 1.25f);
-        }
-    }
-
-    // Subtle crisp outer bezel highlight
-    g.setColour(on ? accent.brighter(0.35f).withAlpha(0.70f)
-                   : hi ? Colours::white.withAlpha(0.28f) : Colours::white.withAlpha(0.12f));
-    g.drawRoundedRectangle(r, rad, 0.9f);
-
-    // Preserve EQ band-tab status indicator (dot or filter shape) on inactive band tabs
-    if (tab && !on && b.getProperties().contains("bandOn")) {
+    if (b.getProperties().contains("tab")) {
         const bool bandOn = b.getProperties()["bandOn"];
-        const auto c = bandOn ? accent : Cua::faint.withAlpha(0.55f);
-        if (b.getProperties().contains("eqType"))
-            cua::eq::drawShape(g, (int) b.getProperties()["eqType"],
-                               Rectangle<float>(0, 0, 14, 7).withCentre({ r.getCentreX(), r.getBottom() - 7.0f }), c, 1.3f);
-        else {
-            g.setColour(c);
-            g.fillEllipse(Rectangle<float>(0, 0, 5, 5).withCentre({ r.getCentreX(), r.getBottom() - 6.0f }));
+        g.setColour(on ? accent : Cua::well);
+        g.fillRoundedRectangle(r, 5.0f);
+        g.setColour(on ? accent.brighter(0.25f) : hi ? Colours::white.withAlpha(0.22f) : Colours::white.withAlpha(0.11f));
+        g.drawRoundedRectangle(r, 5.0f, 1.0f);
+        if (!on && b.getProperties().contains("bandOn")) {
+            const auto c = bandOn ? accent : Cua::faint.withAlpha(0.5f);
+            if (b.getProperties().contains("eqType"))
+                cua::eq::drawShape(g, (int) b.getProperties()["eqType"], Rectangle<float>(0, 0, 14, 7).withCentre({ r.getCentreX(), r.getBottom() - 7.0f }), c, 1.3f);
+            else {
+                g.setColour(c);
+                g.fillEllipse(Rectangle<float>(0, 0, 5, 5).withCentre({ r.getCentreX(), r.getBottom() - 6.0f }));
+            }
         }
+    } else if (on) {
+        const auto topC = down ? accent.darker(0.10f) : accent.interpolatedWith(Colours::white, hi ? 0.30f : 0.22f);
+        g.setGradientFill(ColourGradient(topC, 0, r.getY(), down ? accent.darker(0.20f) : accent, 0, r.getBottom(), false));
+        g.fillRoundedRectangle(r, rad);
+        g.setColour(Colours::white.withAlpha(0.38f));
+        g.drawRoundedRectangle(r, rad, 1.0f);
+    } else {
+        g.setGradientFill(ColourGradient(Colours::white.withAlpha(down ? 0.03f : hi ? 0.11f : 0.075f), 0, r.getY(),
+                                         Cua::well.withAlpha(0.75f), 0, r.getBottom(), false));
+        g.fillRoundedRectangle(r, rad);
+        g.setColour(hi ? Colours::white.withAlpha(0.24f) : Colours::white.withAlpha(0.12f));
+        g.drawRoundedRectangle(r, rad, 1.0f);
     }
-
     if (!b.isEnabled()) g.endTransparencyLayer();
 }
 
@@ -1253,8 +1134,7 @@ void ChainedUpLookAndFeel::drawButtonText(Graphics& g, TextButton& b, bool hi, b
     g.setFont(tab ? Cua::mono(12.0f) : Cua::mono(10.5f).withExtraKerningFactor(caps ? 0.12f : 0.02f));
     g.setColour(on ? Cua::onAccent : !b.isEnabled() ? Cua::faint : (hi || tab) ? Cua::ink : Cua::dim);
     const auto text = caps ? b.getButtonText().toUpperCase() : b.getButtonText();
-    const int padX = b.getWidth() < 34 ? 2 : 6;
-    g.drawFittedText(text, b.getLocalBounds().reduced(padX, 0).withTrimmedBottom(tab && !on && b.getProperties().contains("bandOn") ? 6 : 0), Justification::centred, 1, 0.8f);
+    g.drawFittedText(text, b.getLocalBounds().reduced(4, 0).withTrimmedBottom(tab && !on && b.getProperties().contains("bandOn") ? 6 : 0), Justification::centred, 1, 0.8f);
 }
 
 // ------------------------------------------------------------------------------------ combo
