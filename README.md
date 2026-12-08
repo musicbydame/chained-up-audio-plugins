@@ -5,7 +5,7 @@
 
 # Chained Up Audio Plugins
 
-> **macOS prerelease.** The Hub includes all twelve plug-ins in AU and VST3 formats for Apple Silicon and Intel. The Hub app requires Apple Silicon. The download is unsigned and has not been notarized. [Download the Hub prerelease](https://github.com/musicbydame/chained-up-audio/releases/tag/v2.0.0-pre.2).
+> **macOS release.** The Hub includes all twelve plug-ins in AU and VST3 formats for Apple Silicon and Intel. The Hub app requires Apple Silicon. The download is unsigned and has not been notarized. [Download Chained Up Audio Hub v2.0.0](https://github.com/musicbydame/chained-up-audio-plugins/releases/latest).
 
 Twelve plug-ins by Chained Up Audio, made for bass-heavy electronic music: seven for mixing, three for writing (PRYZM, SEIZMIC and SEIZMIC FX), one vocal warper, and one sample library organizer.
 VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three hardware finishes (Chrome, Frost and Lime: pick one with the swatches at the top of any plug-in's sidebar and every plug-in follows), a preset browser, and the same resizing: drag to any size and the whole window scales, keeping its proportions.
