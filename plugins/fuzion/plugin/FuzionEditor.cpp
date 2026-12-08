@@ -130,11 +130,14 @@ void AlignCard::refresh(double now) {
     shownPhase += (target - shownPhase) * (dt < 0.0f ? 1.0f : 1.0f - std::exp(-dt / 0.12f));
     // only redraw when the meter or message visibly changes
     const bool msg = message.isNotEmpty() && Time::getMillisecondCounterHiRes() - messageAt < 3200.0;
-    if (std::abs(shownPhase - drawnPhase) > 0.002f || on != drawnOn || msg || msgWasShown) {
+    if (on != drawnOn || msg || msgWasShown) {
         drawnPhase = shownPhase;
         drawnOn = on;
         msgWasShown = msg;
         repaint();
+    } else if (std::abs(shownPhase - drawnPhase) > 0.002f) {
+        drawnPhase = shownPhase;
+        repaint(98, 40, getWidth() - 110, getHeight() - 48); // just the meter (paint's r), not the knob
     }
 }
 
@@ -433,7 +436,7 @@ void FzScope::paintSpectrum(Graphics& g, Rectangle<float> lane) {
     }
 
     // well and the output's spectrogram behind everything
-    g.setGradientFill(ColourGradient(Cua::well.interpolatedWith(Cua::raised, 0.3f), 0, p.getY(), Cua::well, 0, p.getBottom(), false));
+    g.setColour(Cua::well);
     g.fillRect(p);
     g.saveState();
     g.reduceClipRegion(p.toNearestInt());
