@@ -111,7 +111,7 @@ private:
     bool dropHover = false;
     int lastSerial = -1;
     double lastPlayBeat = -2.0;
-    juce::VBlankAttachment vblank { this, [this] { tick(); } };
+    cua::VBlank60 vblank { this, [this] { tick(); } };
 };
 
 class ChronozPanel : public juce::Component,

@@ -152,7 +152,7 @@ private:
     float lastPlayhead_ = -1.0f;
     bool lastPlaying_ = false;
     bool dropHover_ = false;
-    juce::VBlankAttachment vblank_ { this, [this] { tick(); } };
+    cua::VBlank60 vblank_ { this, [this] { tick(); } };
 };
 
 class SampleDragHandle : public juce::Component, public juce::SettableTooltipClient {

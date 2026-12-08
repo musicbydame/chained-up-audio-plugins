@@ -109,7 +109,7 @@ private:
     bool lastBoost = false;
     int lastUndoCount = 0, quietTicks = 0;
     double lastTickMs = 0.0;
-    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
+    cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };
 
 class StarburztEditor : public juce::AudioProcessorEditor {

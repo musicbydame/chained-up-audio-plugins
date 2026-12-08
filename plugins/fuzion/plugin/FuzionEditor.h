@@ -89,7 +89,7 @@ private:
     double lastRefresh = 0.0;
     juce::String message;
     double messageAt = 0.0;
-    juce::VBlankAttachment vblank { this, [this](double t) { refresh(t); } };
+    cua::VBlank60 vblank { this, [this](double t) { refresh(t); } };
 };
 
 // The display: the sub (pink) and the top (purple) as waveforms, newest on the right, with the
@@ -123,7 +123,7 @@ private:
     float tSub[kSpecPts] {}, tTop[kSpecPts] {}, tOut[kSpecPts] {}, sSub[kSpecPts] {}, sTop[kSpecPts] {}, sOut[kSpecPts] {};
     long long specPos = -1;
     bool specReady = false;
-    juce::VBlankAttachment vblank { this, [this](double t) { tick(t); } };
+    cua::VBlank60 vblank { this, [this](double t) { tick(t); } };
 };
 
 // The whole UI at its design size; the editor scales it uniformly.

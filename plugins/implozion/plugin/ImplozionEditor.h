@@ -105,7 +105,7 @@ private:
     float lastProgress = -2.0f, lastHitProgress = -2.0f, lastInput = -200.0f;
     int lastRisers = -1;
     bool hover = false;
-    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
+    cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };
 
 class ImplozionPanel : public juce::Component,

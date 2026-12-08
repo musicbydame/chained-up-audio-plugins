@@ -101,6 +101,26 @@ void refreshTree(juce::Component& root);
 } // namespace Cua
 
 namespace cua {
+// Drop-in for juce::VBlankAttachment capped at 60 fps: on 120 Hz+ displays every animated view
+// otherwise redraws on every refresh, doubling UI CPU for no visible gain.
+class VBlank60 {
+public:
+    VBlank60(juce::Component* c, std::function<void(double)> cb)
+        : fn(std::move(cb)), vblank(c, [this](double t) {
+              if (t + 0.001 < next) return; // 1 ms slack absorbs vblank timestamp jitter
+              next = t - next > period ? t + period : next + period; // resync after a stall
+              fn(t);
+          }) {}
+    VBlank60(juce::Component* c, std::function<void()> cb)
+        : VBlank60(c, [f = std::move(cb)](double) { f(); }) {}
+
+private:
+    static constexpr double period = 1.0 / 60.0;
+    std::function<void(double)> fn;
+    double next = 0.0;
+    juce::VBlankAttachment vblank;
+};
+
 // The finish menu. A small button sits at the top-right of the sidebar's brand block (the current
 // finish's swatch over a menu glyph); clicking it slides a side menu over the sidebar listing
 // Chrome, Frost and Lime. Picking one re-skins every Chained Up plug-in at once. It also follows

@@ -103,7 +103,7 @@ private:
     // live readouts (smoothed in tick)
     float cutShown = 0.0f, liveGainShown = 0.0f, cutDrawn = 1.0f, liveDrawn = 1e9f;
     double lastTickMs = 0.0;
-    juce::VBlankAttachment vblank { this, [this](double) { tick(); } };
+    cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };
 
 class UmbraAudioProcessorEditor : public juce::AudioProcessorEditor {
