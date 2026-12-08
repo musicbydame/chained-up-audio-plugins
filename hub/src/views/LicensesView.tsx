@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { CheckCircle2, Copy, Mail, ShieldAlert } from "lucide-react";
-import type { SuiteState } from "../lib/types";
+import { CheckCircle2, Copy, FolderOpen, Mail, ShieldAlert } from "lucide-react";
+import type { FinderTarget, SuiteState } from "../lib/types";
+import { DetailRow, formatDate } from "../components/DetailRow";
 
 interface Props {
   suite: SuiteState;
@@ -8,6 +9,7 @@ interface Props {
   onActivateKey: (email: string, key: string) => Promise<void>;
   onRequestCode: (email: string) => Promise<void>;
   onDeactivate: () => Promise<void>;
+  onReveal: (target: FinderTarget) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -17,6 +19,7 @@ export function LicensesView({
   onActivateKey,
   onRequestCode,
   onDeactivate,
+  onReveal,
   onNotify,
 }: Props) {
   const [emailInput, setEmailInput] = useState("");
@@ -31,12 +34,12 @@ export function LicensesView({
     });
   }, [suite.plugins]);
 
-  const handleCopyMachineId = async () => {
+  const copy = async (value: string, label: string) => {
     try {
-      await navigator.clipboard.writeText(suite.machineIdShort);
-      onNotify("Copied Machine ID");
+      await navigator.clipboard.writeText(value);
+      onNotify(`Copied ${label}`);
     } catch {
-      onNotify(suite.machineIdShort);
+      onNotify(value);
     }
   };
 
@@ -85,7 +88,21 @@ export function LicensesView({
         )}
       </header>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+      <div className="kpi-grid" style={{ marginBottom: 0 }}>
+        {[
+          ["Owned", lic.ownedCount],
+          ["Trial", lic.trialCount],
+          ["Trial Ended", lic.expiredCount],
+          ["Locked", lic.lockedCount],
+        ].map(([label, n]) => (
+          <div className="kpi-card" key={label}>
+            <div className="kpi-label">{label}</div>
+            <div className="kpi-value">{n}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, alignItems: "start" }}>
         <section className="card">
           <div className="card-header">
             <h2 className="card-title">This Mac</h2>
@@ -105,26 +122,64 @@ export function LicensesView({
           </div>
 
           <div className="row-list">
-            <div className="row-item">
-              <span style={{ color: "var(--dim)" }}>Email</span>
-              <span>{lic.ownerEmail ?? "—"}</span>
-            </div>
-            <div className="row-item">
-              <span style={{ color: "var(--dim)" }}>Machine ID</span>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <span className="mono" style={{ fontSize: 12.5 }}>
-                  {suite.machineIdShort}
-                </span>
+            <DetailRow label="Email">{lic.ownerEmail ?? "—"}</DetailRow>
+            <DetailRow label="License ID" mono>
+              {lic.licenseId ?? "—"}
+              {lic.licenseId && (
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  onClick={handleCopyMachineId}
-                  aria-label="Copy Machine ID"
+                  onClick={() => copy(lic.licenseId!, "License ID")}
+                  aria-label="Copy License ID"
                 >
                   <Copy size={13} />
                 </button>
-              </div>
-            </div>
+              )}
+            </DetailRow>
+            <DetailRow label="Issued">{formatDate(lic.issuedAt)}</DetailRow>
+            <DetailRow label="Signature">
+              {!lic.licensePresent ? "—" : lic.signatureValid ? (
+                <span className="tag tag-ok">Valid</span>
+              ) : (
+                <span className="tag tag-danger">Invalid</span>
+              )}
+            </DetailRow>
+            <DetailRow label="Bound to this Mac">
+              {!lic.licensePresent ? "—" : lic.machineMatch ? (
+                <span className="tag tag-ok">Yes</span>
+              ) : (
+                <span className="tag tag-danger">No</span>
+              )}
+            </DetailRow>
+            <DetailRow label="Machine ID" mono>
+              {suite.machineIdShort}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => copy(suite.machineId, "Machine ID")}
+                aria-label="Copy Machine ID"
+              >
+                <Copy size={13} />
+              </button>
+            </DetailRow>
+            <DetailRow label="License File" mono>
+              {lic.licensePath}
+              {lic.licensePresent && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => onReveal({ kind: "path", path: lic.licensePath })}
+                  aria-label="Show license file in Finder"
+                >
+                  <FolderOpen size={13} />
+                </button>
+              )}
+            </DetailRow>
+            {lic.error && (
+              <DetailRow label="Error">
+                <span style={{ color: "var(--danger)" }}>{lic.error}</span>
+              </DetailRow>
+            )}
           </div>
         </section>
 
@@ -174,7 +229,16 @@ export function LicensesView({
                   style={{ width: 26, height: 26, borderRadius: 6 }}
                 />
                 <span style={{ fontWeight: 500 }}>{p.catalog.productName}</span>
+                <span className="mono" style={{ fontSize: 12, color: "var(--faint)" }}>
+                  v{p.catalog.version}
+                </span>
               </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                {p.entitlement.expiresAt && (
+                  <span style={{ fontSize: 12.5, color: "var(--dim)" }}>
+                    {p.entitlement.tier === "expired" ? "Ended" : "Ends"} {formatDate(p.entitlement.expiresAt)}
+                  </span>
+                )}
               {p.entitlement.tier === "owned" ? (
                 <span className="tag tag-ok">Owned</span>
               ) : p.entitlement.tier === "trial" ? (
@@ -184,6 +248,7 @@ export function LicensesView({
               ) : (
                 <span className="tag">Locked</span>
               )}
+              </div>
             </div>
           ))}
         </div>

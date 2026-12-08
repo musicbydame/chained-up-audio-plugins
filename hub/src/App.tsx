@@ -291,6 +291,7 @@ export function App() {
               onActivateKey={handleActivateKey}
               onRequestCode={handleRequestCode}
               onDeactivate={handleDeactivate}
+              onReveal={handleReveal}
               onNotify={notify}
             />
           ) : (
