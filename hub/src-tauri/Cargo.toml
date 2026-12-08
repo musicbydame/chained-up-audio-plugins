@@ -30,6 +30,9 @@ dirs = "5"
 walkdir = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
 [features]
 default = ["local-dev"]
 local-dev = []

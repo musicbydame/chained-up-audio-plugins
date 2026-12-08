@@ -173,8 +173,10 @@ fn dev_generate_serial(scope: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn set_finish(finish: Finish) -> Result<(), String> {
-    theme::write_finish(finish)
+fn set_finish(app: tauri::AppHandle, finish: Finish) -> Result<(), String> {
+    theme::write_finish(finish)?;
+    theme::apply_app_icon(&app, finish);
+    Ok(())
 }
 
 #[tauri::command]
@@ -240,6 +242,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            theme::apply_app_icon(app.handle(), theme::read_finish());
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
                 for url in event.urls() {

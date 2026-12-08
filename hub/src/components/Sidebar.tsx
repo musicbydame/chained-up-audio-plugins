@@ -1,8 +1,9 @@
 import { KeyRound, Layers, Sliders } from "lucide-react";
-import type { NavScreen } from "../lib/types";
+import type { Finish, NavScreen } from "../lib/types";
 
 interface Props {
   active: NavScreen;
+  finish: Finish;
   onSelect: (screen: NavScreen) => void;
 }
 
@@ -17,7 +18,7 @@ const NAV_ITEMS: {
   { id: "suite", label: "Settings", kbd: "⌘3", icon: Sliders },
 ];
 
-export function Sidebar({ active, onSelect }: Props) {
+export function Sidebar({ active, finish, onSelect }: Props) {
   return (
     <aside className="sidebar">
       <div className="sidebar-top" data-tauri-drag-region>
@@ -29,7 +30,7 @@ export function Sidebar({ active, onSelect }: Props) {
           onKeyDown={(e) => e.key === "Enter" && onSelect("plugins")}
         >
           <img
-            src="/assets/icons/hub.png"
+            src={`/assets/finish/mark-${finish}.png`}
             alt=""
             className="brand-logo"
           />
