@@ -146,10 +146,10 @@ def main():
         # the email they typed into the Hub; a hand-written request uses the address it came from
         email = requested_email(plain_body(msg["payload"])) or reply_to
 
-        code = mint_code(email)
-        if args.dry_run:
+        if args.dry_run:  # before minting: minting appends to the issued-licence ledger
             print(f"[dry run] would draft a code for {email} to {reply_to}")
             continue
+        code = mint_code(email)
 
         reply = EmailMessage()
         reply["To"] = reply_to
