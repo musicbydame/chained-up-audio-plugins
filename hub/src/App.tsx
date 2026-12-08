@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { KeyRound, RefreshCw } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrent } from "@tauri-apps/plugin-deep-link";
 import type {
   FinderTarget,
   Finish,
@@ -77,6 +78,15 @@ export function App() {
     }).then((fn) => {
       unlisten = fn;
     });
+    // a link that cold-launched the Hub arrives before this listener exists, so read it here
+    getCurrent()
+      .then((urls) => {
+        const url = urls?.map((u) => new URL(u)).find((u) => u.protocol === "chainedup:" && u.host === "activate");
+        if (!url) return;
+        setLicenseModalPlugin(url.searchParams.get("plugin")?.trim().toLowerCase() || null);
+        setLicenseModalOpen(true);
+      })
+      .catch(() => {});
     return () => {
       unlisten?.();
     };
