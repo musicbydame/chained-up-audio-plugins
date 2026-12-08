@@ -320,7 +320,7 @@ void StarburztPanel::paint(Graphics& g) {
     Cua::paintChassis(g, getLocalBounds(), kSideW);
     Cua::paintBrand(g, "STARBURZT", "adaptive transient processor", 20.0f, kSideW);
     Cua::paintMakerMark(g, Rectangle<float>(16.0f, (float) getHeight() - 46.0f, (float) kSideW - 32.0f, 30.0f));
-    Cua::paintHeading(g, "transients", Rectangle<float>(22, 92, 140, 28), Justification::centredLeft, 24.0f);
+    Cua::paintHeading(g, "transients", Rectangle<float>(22, 92, (float) mode.getX() - 28, 28), Justification::centredLeft, 24.0f); // ends before CUT/BOOST
 
     // peak change meter
     {

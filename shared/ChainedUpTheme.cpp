@@ -198,7 +198,7 @@ static const Typeface::Ptr& apfel(bool mittel) {
 constexpr float kApfelScale = 1.06f;
 
 Font display(float h) {
-    if (auto& t = bolden()) return Font(FontOptions(t).withHeight(h)).withExtraKerningFactor(0.01f);
+    if (auto& t = bolden()) return Font(FontOptions(t).withHeight(h)).withExtraKerningFactor(0.05f);
     return Font(FontOptions(kDisplay, h, Font::bold)).withExtraKerningFactor(0.02f);
 }
 // Readouts and captions: Apfel with every digit one width (see tools/make-brand-fonts.py), so
@@ -450,9 +450,13 @@ void paintHeading(Graphics& g, const String& text, Rectangle<float> r, Justifica
         g.fillRoundedRectangle(bar, 1.0f);
         r.removeFromLeft(9.5f);
     }
+    const auto t = text.toUpperCase();
+    auto f = display(size);
+    const float w = GlyphArrangement::getStringWidth(f, t);
+    if (w > r.getWidth()) f = display(size * jmax(0.7f, r.getWidth() / w)); // shrink a long title to its box, not into the next control
     g.setColour(ink);
-    g.setFont(display(size));
-    g.drawText(text.toUpperCase(), r, j);
+    g.setFont(f);
+    g.drawText(t, r, j);
 }
 
 } // namespace Cua
