@@ -372,7 +372,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     assets/icons/v6/seizmic-96.png assets/icons/v6/starburzt-96.png assets/icons/v6/tranzit-96.png
     assets/icons/v6/vaultz-96.png)
   set_target_properties(cua_v6_data PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  set(CHAINEDUP_V6_SOURCES shared/ChainedUpV6.cpp)
+  set(CHAINEDUP_V6_SOURCES shared/ChainedUpV6.cpp shared/ChainedUpPresets.cpp)
 
   # ---------------------------------------------------------------- UMBRA plug-in
   juce_add_plugin(Umbra

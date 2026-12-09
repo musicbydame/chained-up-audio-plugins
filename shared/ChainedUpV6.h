@@ -269,6 +269,8 @@ private:
 class Header : public juce::Component {
 public:
     Header(juce::String name, juce::Image logo, cua::PresetManager&, APVTS&, juce::UndoManager&);
+    // a plug-in without presets or undo: logo, name and its own controls only
+    Header(juce::String name, juce::Image logo);
     bool logoGlow = true; // the Borealis mark glows; a plug-in's own icon tile does not
     std::vector<juce::Component*> right; // left to right, ending 16 px from the edge, 10 px apart
     std::vector<float> rightWidths;      // same order; 0 = the component's current width
@@ -281,11 +283,11 @@ private:
     juce::String name;
     juce::Image logo, glowImage;
     float glowScale = 0;
-    PresetBox preset;
-    ABSlots ab;
+    std::unique_ptr<PresetBox> preset;
+    std::unique_ptr<ABSlots> ab;
     Seg abSeg;
     Button saveBtn, undoBtn, redoBtn;
-    juce::UndoManager& undo;
+    juce::UndoManager* undo = nullptr;
 };
 
 // .ftr: left buttons (6 px apart), CHAINED UP AUDIO, right items (14 px apart) with 1 x 16 separators.
