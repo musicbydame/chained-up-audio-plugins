@@ -2,9 +2,9 @@
 
 Desktop plugin manager, selective installer, and offline Ed25519 license hub for the **Chained Up Audio** suite on macOS — built with **Tauri 2** (Rust + React/TypeScript).
 
-## Current Suite Version (`v2.0.5`)
+## Current Suite Version (`v2.0.6`)
 
-All plugins in the suite are tracked at **`v2.0.5`** across both `hub/catalog.json` and the per-plugin `CHAINEDUP_VERSION_*` variables in `../CMakeLists.txt`:
+All plugins in the suite are tracked at **`v2.0.6`** across both `hub/catalog.json` and the per-plugin `CHAINEDUP_VERSION_*` variables in `../CMakeLists.txt`:
 
 | Product | Bundle ID | AU Type / SubType | Role | License Product ID |
 |---|---|---|---|---|
@@ -29,7 +29,7 @@ All plugins in the suite are tracked at **`v2.0.5`** across both `hub/catalog.js
   - Supports serial key redemption (`CUA-ALL-...`, `CUA-MIX-...`, `CUA-WRITE-...`, `CUA-<PLUGIN>-...`), 14-day trials, and `chainedup://activate?plugin=<id>` deep links.
   - Includes a **Local Dev License Simulator** (feature-flagged via Cargo `local-dev`) to test partial-suite ownership, trials, expired states, and tamper detection offline. The dev signing key is stored outside the repo at `~/.config/chained-up-hub-dev/dev.key`.
 - **Suite & Presets View (`⌘3`)**:
-  - Live **Hardware Finish** switcher (**Chrome**, **Frost**, **Lime**) synced via `~/Library/Application Support/Chained Up Audio/finish.txt` — every open Chained Up plugin in Ableton/Logic updates within 1 second.
+  - Live **Hardware Finish** switcher (**Chrome**, **Frost** (default), **Lime**), the only place the finish is set, synced via `~/Library/Application Support/Chained Up Audio/finish.txt` — every open Chained Up plugin in Ableton/Logic updates within 1 second.
   - Per-plugin user preset counts, Finder shortcuts, and one-click `.zip` preset backups.
 - **Diagnostics View (`⌘4`)**:
   - Runs `/usr/bin/auval -v <auType> <auSubType> Chup` with live pass/fail reports and full log output.
