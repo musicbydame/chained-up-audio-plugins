@@ -48,13 +48,13 @@ struct StudioSpec {
 const StudioSpec kStudio[3] = {
     { 0xff07070a, 0xff121218, 0xff09090d, 0xff0b0b10, 0xff060609, 0xff1a1a22, 0xff121218, 0xff21212c, 0xff1e1e28, 0xff14141c,
       0xffe4e5eb, 0xffc8cad4, 0xffb2b5c2, 0x8cffffff, 0xff08080c, 0x13ffffff, 0x25ffffff,
-      0xfff0eff0, 0xffa5a5b5, 0xff78788a, 0xffa88cf2, 0xffe2d7ff, 0xff4c2ba6, 0x9ecebaff, 0x5cebb8d8, 0x5c221256, 0xffeb72b0, 0xffe3c482, 0xff030305 },
+      0xfff0eff0, 0xffbfc0cc, 0xff9d9daf, 0xffa88cf2, 0xffe2d7ff, 0xff4c2ba6, 0x9ecebaff, 0x5cebb8d8, 0x5c221256, 0xffeb72b0, 0xffe3c482, 0xff030305 },
     { 0xff05080d, 0xff0e1520, 0xff070b12, 0xff090f18, 0xff05080e, 0xff15202e, 0xff0e1621, 0xff1c2a3c, 0xff182536, 0xff101926,
       0xffe5eff8, 0xffc4d7ea, 0xffabc4dc, 0x99e2f2ff, 0xff05080d, 0x15c4e2ff, 0x28c4e2ff,
-      0xffedf4fb, 0xff98b1ca, 0xff6c86a0, 0xff84ccfc, 0xffdef2ff, 0xff1a5ba8, 0xa6a4deff, 0x57a89ef8, 0x660c2c5c, 0xfff086bc, 0xffebd090, 0xff020408 },
+      0xffedf4fb, 0xffb6cbe0, 0xff92abc3, 0xff84ccfc, 0xffdef2ff, 0xff1a5ba8, 0xa6a4deff, 0x57a89ef8, 0x660c2c5c, 0xfff086bc, 0xffebd090, 0xff020408 },
     { 0xff060806, 0xff10140e, 0xff080a07, 0xff0b0e09, 0xff050704, 0xff181e14, 0xff11150e, 0xff20281b, 0xff1c2417, 0xff131910,
       0xffe7ece0, 0xffcbd3c0, 0xffb4beaa, 0x8febf8d6, 0xff060805, 0x14daf4b6, 0x25daf4b6,
-      0xffeff3e8, 0xff9da88e, 0xff747e67, 0xffaef230, 0xffe4ffa8, 0xff3e6e0c, 0x94c4fa60, 0x5758d6a2, 0x611c3a0a, 0xffed6aa4, 0xff92a4f8, 0xff030403 },
+      0xffeff3e8, 0xffbdc8af, 0xff9ba78e, 0xffaef230, 0xffe4ffa8, 0xff3e6e0c, 0x94c4fa60, 0x5758d6a2, 0x611c3a0a, 0xffed6aa4, 0xff92a4f8, 0xff030403 },
 };
 
 Colour* const kTokens[] = { &Cua::bg, &Cua::side, &Cua::well, &Cua::raised, &Cua::line, &Cua::lineHi, &Cua::grid, &Cua::gridMaj,
@@ -159,7 +159,7 @@ bool parse(const std::string& s, Cua::Finish& out) {
     return false;
 }
 
-// shortcut: Sunset is only reachable from CUA_FINISH (snapshot mock-ups); add it to parse() and the picker to ship it.
+// shortcut: Sunset is only reachable from CUA_FINISH (snapshot mock-ups); add it to parse() and the Hub to ship it.
 bool parseEnv(const std::string& s, Cua::Finish& out) {
     if (s.rfind("sunset", 0) == 0) { out = Cua::Finish::Sunset; return true; }
     return parse(s, out);
@@ -174,7 +174,7 @@ bool readSaved(Cua::Finish& out) {
 // Runs at load time, before any editor exists: the snapshot tools can force a finish with CUA_FINISH.
 struct Init {
     Init() {
-        auto f = Cua::Finish::Chrome;
+        auto f = Cua::Finish::Frost;
         if (const char* e = std::getenv("CUA_FINISH"); e == nullptr || !parseEnv(e, f)) readSaved(f);
         apply(f);
         apply(f); // twice, so "previous" matches too
@@ -195,19 +195,14 @@ namespace Cua {
 Finish finish() { return current; }
 int generation() { return gen; }
 
-void setFinish(Finish f, bool persist) {
+void setFinish(Finish f) {
     if (f == current) return;
+    listeners().call([](FinishListener& l) { l.finishChanging(); });
     apply(f);
-    if (persist) {
-        const File file { String(settingsPath()) };
-        file.getParentDirectory().createDirectory();
-        file.replaceWithText(finishName(f).toLowerCase());
-    }
     listeners().call([](FinishListener& l) { l.finishChanged(); });
 }
 
 String finishName(Finish f) { return f == Finish::Sunset ? "Sunset" : f == Finish::Frost ? "Frost" : f == Finish::Lime ? "Lime" : "Chrome"; }
-Colour finishSwatch(Finish f) { return Colour(kSpecs[(int) f].acc); }
 
 void addListener(FinishListener* l) { listeners().add(l); }
 void removeListener(FinishListener* l) { listeners().remove(l); }
@@ -542,23 +537,6 @@ void ellipticalLight(Graphics& g, float cx, float cy, float rx, float ry, float 
     g.fillEllipse(-rx, -rx, rx * 2.0f, rx * 2.0f);
 }
 
-// 180 px tile of film grain as faint light/dark specks (CSS: overlay of grey noise at low alpha).
-const Image& grainTile() {
-    static const Image tile = [] {
-        Image img(Image::ARGB, 180, 180, true);
-        Image::BitmapData px(img, Image::BitmapData::writeOnly);
-        uint32 seed = 1337;
-        auto rnd = [&seed] { seed = (uint32) (((uint64) seed * 16807u) % 2147483647u); return (float) (seed - 1) / 2147483646.0f; };
-        for (int y = 0; y < 180; ++y)
-            for (int x = 0; x < 180; ++x) {
-                const float n = ((rnd() + rnd() + rnd()) / 3.0f - 0.5f) * 1.45f * 2.0f; // -1..1
-                px.setPixelColour(x, y, (n > 0 ? Colours::white : Colours::black).withAlpha(jmin(1.0f, std::abs(n)) * 0.11f));
-            }
-        return img;
-    }();
-    return tile;
-}
-
 struct Atmo { uint32 base; uint8 deep[3], mid[3], bright[3], fringe[3], cool[3]; };
 const Atmo kAtmo[3] = {
     { 0xff060609, { 32, 16, 84 }, { 108, 72, 224 }, { 190, 164, 252 }, { 238, 172, 212 }, { 74, 108, 226 } },
@@ -570,7 +548,7 @@ Colour rgba(const uint8* c, float a) { return Colour(c[0], c[1], c[2], a); }
 
 bool rimInTitleBar = false; // the host's title bar carries the top rim (setChassisInTitleBar)
 
-// Base, four studio light ribbons and grain over `r`, lit for a W x H chassis at the origin. The
+// Base, four studio light ribbons over `r`, lit for a W x H chassis at the origin. The
 // lights are analytic, so painting above y = 0 continues the chassis seamlessly.
 void paintAtmosphere(Graphics& g, Rectangle<float> r, float W, float H) {
     const auto& s = kAtmo[current == Finish::Sunset ? 0 : (int) current];
@@ -584,8 +562,6 @@ void paintAtmosphere(Graphics& g, Rectangle<float> r, float W, float H) {
                     { { 0.0f, rgba(s.cool, 0.15f) }, { 0.48f, rgba(s.deep, 0.18f) }, { 1.0f, rgba(s.deep, 0.0f) } });
     ellipticalLight(g, W * 0.54f, H * 0.96f, W * 0.56f, H * 0.22f, -0.06f,
                     { { 0.0f, rgba(s.mid, 0.16f) }, { 0.48f, rgba(s.deep, 0.15f) }, { 1.0f, rgba(s.deep, 0.0f) } });
-    g.setTiledImageFill(grainTile(), 0, 0, 0.5f);
-    g.fillRect(r);
 }
 
 // anodised top-rim catchlight, 1 px at y
@@ -668,7 +644,7 @@ void paintChassis(Graphics& g, Rectangle<int> bounds, int deckY) {
 }
 
 void paintBrand(Graphics& g, const String& name) {
-    const auto tile = Rectangle<float>(16.0f, 12.0f, 24.0f, 24.0f);
+    const auto tile = brandTileBounds();
     g.setColour(Colours::black.withAlpha(0.65f));
     g.fillRoundedRectangle(tile.translated(0.0f, 1.0f).expanded(0.5f), 4.0f);
     g.setColour(well);
@@ -686,10 +662,10 @@ void paintBrand(Graphics& g, const String& name) {
     g.setColour(edge);
     g.drawRoundedRectangle(tile.reduced(0.5f), 4.0f, 1.0f);
 
-    static const Font& word = *new Font(display(21.0f).withPointHeight(21.0f).withExtraKerningFactor(0.06f)); // leaked, see css()
+    static const Font& word = *new Font(display(26.0f).withPointHeight(26.0f).withExtraKerningFactor(0.04f)); // leaked, see css()
     g.setColour(ink);
     g.setFont(word);
-    g.drawText(name.toUpperCase(), Rectangle<float>(52.0f, 14.0f, 400.0f, 23.0f), Justification::centredLeft, false);
+    g.drawText(name.toUpperCase(), Rectangle<float>(62.0f, 0.0f, 400.0f, kHeaderH), Justification::centredLeft, false);
 }
 
 void paintFooterBrand(Graphics& g, Rectangle<int> bounds) {
@@ -699,15 +675,14 @@ void paintFooterBrand(Graphics& g, Rectangle<int> bounds) {
     const float tw = GlyphArrangement::getStringWidth(f, words), w = tw + 8.0f + 11.0f;
     const float cy = (float) bounds.getBottom() - (float) kFooterH * 0.5f + 0.5f;
     const float x = (float) bounds.getCentreX() - w * 0.5f;
-    const auto c = dim.withMultipliedAlpha(0.46f);
-    g.setColour(c);
+    g.setColour(faint);
     g.setFont(f);
     g.drawText(words, Rectangle<float>(x, cy - 7.0f, tw + 4.0f, 14.0f), Justification::centredLeft, false);
     g.fillPath(star, star.getTransformToScaleToFit(Rectangle<float>(x + tw + 8.0f, cy - 5.5f, 11.0f, 11.0f), true));
 }
 
 float paintModuleTitle(Graphics& g, const String& text, float x, float y, float h) {
-    const auto f = css(9.5f, 600, 0.13f);
+    const auto f = css(11.0f, 600, 0.08f);
     const auto t = text.toUpperCase();
     const float w = GlyphArrangement::getStringWidth(f, t);
     g.setColour(dim);
@@ -718,7 +693,7 @@ float paintModuleTitle(Graphics& g, const String& text, float x, float y, float 
 
 void paintTelemetry(Graphics& g, const String& text, Rectangle<float> r, Justification j, bool live) {
     g.setColour(live ? ok : faint);
-    g.setFont(css(9.5f, 500));
+    g.setFont(css(10.5f, 500));
     g.drawText(text, r, j, false);
 }
 
@@ -842,104 +817,18 @@ void paintIcon(Graphics& g, Icon icon, Rectangle<float> box, Colour c) {
 
 } // namespace Cua
 
-// ==================================================================================== finish picker
-
-namespace cua {
-
-namespace {
-const char* const kFinishCodes[3] = { "CHR", "FRS", "LIM" };
-const uint32 kFinishLed[3] = { 0xffa88cf2, 0xff84ccfc, 0xffaef230 };
-} // namespace
-
-FinishPicker::FinishPicker() {
-    Cua::addListener(this);
-    setTitle("Finish");
-    lastSeen = File(String(settingsPath())).getLastModificationTime();
-    startTimer(1000);
-}
-
-FinishPicker::~FinishPicker() {
-    stopTimer();
-    Cua::removeListener(this);
-}
-
-// .finish-opt: 7 px side padding around 9 px tracked text, 2 px rail padding and gaps
-Rectangle<float> FinishPicker::option(int i) const {
-    const auto f = Cua::css(9.0f, 500, 0.06f);
-    float x = 3.0f;
-    for (int k = 0; k < i; ++k) x += GlyphArrangement::getStringWidth(f, kFinishCodes[k]) + 14.0f + 2.0f;
-    return { x, 3.0f, GlyphArrangement::getStringWidth(f, kFinishCodes[i]) + 14.0f, (float) getHeight() - 6.0f };
-}
-
-void FinishPicker::paint(Graphics& g) {
-    Cua::studio::paintInset(g, getLocalBounds().toFloat());
-    g.setFont(Cua::css(9.0f, 500, 0.06f));
-    for (int i = 0; i < 3; ++i) {
-        const auto o = option(i);
-        const bool on = (int) Cua::finish() == i;
-        if (on) {
-            g.setColour(Colours::black.withAlpha(0.72f));
-            g.fillRoundedRectangle(o.translated(0.0f, 1.0f), 2.0f);
-            g.setGradientFill(ColourGradient(Cua::keyOnTop, 0, o.getY(), Cua::keyOnBot, 0, o.getBottom(), false));
-            g.fillRoundedRectangle(o, 2.0f);
-            g.setColour(Colours::white.withAlpha(0.08f));
-            g.fillRect(o.reduced(2.0f, 0.0f).withHeight(1.0f));
-        }
-        // label 9 px with a 2 px gap over a 12 x 2 LED, the pair centred
-        const auto text = o.withHeight(9.0f).withY(o.getCentreY() - 6.5f);
-        g.setColour(on ? Cua::ink : hover == i ? Cua::dim : Cua::faint);
-        g.drawText(kFinishCodes[i], text.expanded(4.0f, 2.0f), Justification::centred, false);
-        const auto led = Rectangle<float>(12.0f, 2.0f).withCentre({ o.getCentreX(), text.getBottom() + 3.0f });
-        const auto col = Colour(kFinishLed[i]);
-        if (on) {
-            g.setColour(col.withAlpha(0.35f));
-            g.fillRoundedRectangle(led.expanded(2.0f, 1.5f), 2.0f);
-        }
-        g.setColour(col.withAlpha(on ? 1.0f : 0.45f));
-        g.fillRoundedRectangle(led, 1.0f);
+cua::HubFinishWatcher::HubFinishWatcher() {
+    Cua::Finish forced;
+    const auto* env = std::getenv("CUA_FINISH");
+    if (env == nullptr || !parseEnv(env, forced)) {
+        startTimer(250);
     }
 }
 
-String FinishPicker::getTooltip() {
-    return "Finish: " + Cua::finishName(Cua::finish()) + ". Applies to every Chained Up plug-in.";
+void cua::HubFinishWatcher::timerCallback() {
+    Cua::Finish finish;
+    if (readSaved(finish)) Cua::setFinish(finish);
 }
-
-void FinishPicker::mouseMove(const MouseEvent& e) {
-    int h = -1;
-    for (int i = 0; i < 3; ++i) if (option(i).contains(e.position)) h = i;
-    if (h != hover) {
-        hover = h;
-        setMouseCursor(h >= 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
-        repaint();
-    }
-}
-
-void FinishPicker::mouseExit(const MouseEvent&) {
-    hover = -1;
-    repaint();
-}
-
-void FinishPicker::mouseUp(const MouseEvent& e) {
-    for (int i = 0; i < 3; ++i)
-        if (option(i).contains(e.position)) Cua::setFinish((Cua::Finish) i, true);
-}
-
-void FinishPicker::timerCallback() {
-    // another Chained Up plug-in may have switched the finish
-    const auto t = File(String(settingsPath())).getLastModificationTime();
-    if (t == lastSeen) return;
-    lastSeen = t;
-    if (Cua::Finish f; readSaved(f)) Cua::setFinish(f, false);
-}
-
-void FinishPicker::finishChanged() {
-    lastSeen = File(String(settingsPath())).getLastModificationTime();
-    if (auto* ed = findParentComponentOfClass<AudioProcessorEditor>()) Cua::refreshTree(*ed);
-    else if (auto* top = getTopLevelComponent()) Cua::refreshTree(*top);
-    else repaint();
-}
-
-} // namespace cua
 
 // ==================================================================================== look and feel
 
@@ -1031,7 +920,7 @@ Label* ChainedUpLookAndFeel::createSliderTextBox(Slider& s) {
     auto* l = LookAndFeel_V4::createSliderTextBox(s);
     const bool fader = s.getSliderStyle() == Slider::LinearBar;
     l->setJustificationType(fader ? Justification::centredRight : Justification::centred);
-    l->setFont(Cua::css(isHero(s) ? 11.5f : 10.5f, 500));
+    l->setFont(Cua::css(isHero(s) ? 13.0f : 12.0f, 500));
     l->setBorderSize({});
     l->setColour(Label::textColourId, Cua::ink);
     l->setColour(Label::backgroundColourId, Colours::transparentBlack);
@@ -1067,9 +956,9 @@ struct KnobGeom {
 Point<float> polar(Point<float> c, float a, float rad) { return { c.x + std::sin(a) * rad, c.y - std::cos(a) * rad }; }
 
 Image knobBody(const KnobGeom& kg, float start, float end, float scale) {
-    // keyed by pixel size, angles and finish; a handful of entries per editor
-    static std::map<std::tuple<int, int, int, int>, Image> cache;
-    const auto key = std::make_tuple(roundToInt(kg.size * scale * 4.0f), roundToInt(start * 1000.0f), roundToInt(end * 1000.0f), Cua::generation());
+    // Logical size sets tick geometry; matching physical diameters alone can mix two different dials.
+    static std::map<std::tuple<float, float, int, int, int>, Image> cache;
+    const auto key = std::make_tuple(kg.size, scale, roundToInt(start * 1000.0f), roundToInt(end * 1000.0f), Cua::generation());
     if (auto it = cache.find(key); it != cache.end()) return it->second;
     if (cache.size() > 64) cache.clear();
 
@@ -1165,7 +1054,7 @@ void ChainedUpLookAndFeel::drawLabel(Graphics& g, Label& l) {
         if (!l.isBeingEdited()) {
             const bool hero = isHero(*s) && s->isRotary();
             auto r = l.getLocalBounds().toFloat();
-            const auto f = Cua::css(hero ? 11.5f : 10.5f, 500);
+            const auto f = Cua::css(hero ? 13.0f : 12.0f, 500);
             if (hero) { // .knob-wrap.hero .knob-val: a 2 x 8 px padded well around the value
                 const float w = jmin(r.getWidth(), GlyphArrangement::getStringWidth(f, l.getText()) + 18.0f);
                 g.setOpacity(a);

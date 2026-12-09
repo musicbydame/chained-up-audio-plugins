@@ -31,9 +31,8 @@ struct Knob : juce::Component {
         addAndMakeVisible(label);
     }
     void setCaption(const juce::String& name, bool hero = false) {
-        // .knob-label: 9.5 px Medium, tracked, ink-3 (hero: ink-2, wider tracking)
         label.setText(name.toUpperCase(), juce::dontSendNotification);
-        label.setFont(Cua::css(9.5f, 500, hero ? 0.13f : 0.08f));
+        label.setFont(Cua::css(11.0f, 500, hero ? 0.08f : 0.05f));
         label.setColour(juce::Label::textColourId, hero ? Cua::dim : Cua::faint);
     }
     void attach(APVTS& state, const juce::String& id) {
@@ -96,9 +95,8 @@ struct Field : juce::Component {
         slider.setSliderStyle(juce::Slider::LinearBar);
         slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 44, 24);
         slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-        // .out-lbl: 9.5 px Bold, 0.1 em, ink-3
         label.setText(name.toUpperCase(), juce::dontSendNotification);
-        label.setFont(Cua::css(9.5f, 600, 0.10f));
+        label.setFont(Cua::css(10.5f, 600, 0.06f));
         label.setColour(juce::Label::textColourId, Cua::faint);
         label.setBorderSize({});
         label.setInterceptsMouseClicks(false, false);

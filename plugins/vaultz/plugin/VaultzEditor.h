@@ -216,7 +216,6 @@ private:
 
     VaultzAudioProcessor& proc_;
     vaultz::ui::VaultzLookAndFeel laf_;
-    cua::FinishPicker finishPicker_;
     cua::ChromeCache chrome_;
 
     // Header

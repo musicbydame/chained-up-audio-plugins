@@ -446,7 +446,7 @@ FuzionPanel::FuzionPanel(FuzionAudioProcessor& p)
     output.slider.setTooltip("Output gain");
 
     for (Component* c : std::initializer_list<Component*> {
-             &presets, &xover, &mode, &finishPicker, &scope,
+             &presets, &xover, &mode, &scope,
              &autoRel, &thresh, &ratio, &attack, &release,
              &link, &follow,
              &autoPhase, &rotate, &bridge, &glue,
@@ -527,9 +527,8 @@ void FuzionPanel::paint(Graphics& g) {
 void FuzionPanel::resized() {
     // header (48 px)
     presets.setBounds(282, 10, presets.preferredWidth(), 28);
-    finishPicker.setBounds(cua::FinishPicker::headerBounds(getWidth()));
     const int modeW = mode.preferredWidth(false);
-    mode.setBounds(finishPicker.getX() - 8 - modeW, 10, modeW, 28);
+    mode.setBounds(getWidth() - Cua::studio::kPad - modeW, 10, modeW, 28);
     xover.setBounds(mode.getX() - 8 - 132, 12, 132, 24);
 
     // visual stage

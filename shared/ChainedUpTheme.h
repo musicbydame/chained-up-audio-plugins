@@ -3,7 +3,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 // Chained Up Audio's 2027 theme: dark onyx plates, hairline edges, metal knobs, and one of three
-// hardware finishes (Chrome, Frost, Lime) that the user picks in any plug-in's sidebar footer.
+// hardware finishes (Chrome, Frost, Lime) that the user picks in the Hub.
 //
 // The finish is shared by every Chained Up plug-in (saved in ~/Library/Application Support/
 // Chained Up Audio/finish.txt) and switches live: the Cua:: colours below are the current
@@ -53,10 +53,8 @@ inline juce::Colour rimCatch, rimWarm, horizonDeep;
 inline constexpr float kR = 2.0f; // corner radius for cards, wells and buttons
 
 Finish finish();
-// Switches the palette. persist: save it as the choice for every Chained Up plug-in.
-void setFinish(Finish, bool persist = true);
+void setFinish(Finish);
 juce::String finishName(Finish);       // "Chrome"
-juce::Colour finishSwatch(Finish);     // accent of that finish (for pickers)
 int generation();                      // bumps on every finish change (for cached images)
 
 // ---- fonts (built once and cached: cheap to call from paint)
@@ -103,13 +101,14 @@ void paintChassis(juce::Graphics&, juce::Rectangle<int> bounds, int deckY);
 void paintTitleStrip(juce::Graphics&, juce::Rectangle<float> strip, float W, float H);
 // On: the title bar carries the top rim, so paintChassis leaves it off (no line at the seam).
 void setChassisInTitleBar(bool);
-// Brand tile (24 px) and Bolden wordmark at the header's left.
+inline juce::Rectangle<float> brandTileBounds() { return { 16.0f, 7.0f, 34.0f, 34.0f }; }
+// Brand tile and Bolden wordmark at the header's left.
 void paintBrand(juce::Graphics&, const juce::String& name);
 // "CHAINED UP AUDIO" + star, centred in the footer.
 void paintFooterBrand(juce::Graphics&, juce::Rectangle<int> bounds);
-// Deck module title (9.5 px, 600, 0.13 em). Returns its right edge.
+// Deck module title (11 px, 600, 0.08 em). Returns its right edge.
 float paintModuleTitle(juce::Graphics&, const juce::String&, float x, float y, float h = 24.0f);
-// Small tabular telemetry text (9.5 px, ink-3 or ok-green when live).
+// Small tabular telemetry text (10.5 px, ink-3 or ok-green when live).
 void paintTelemetry(juce::Graphics&, const juce::String&, juce::Rectangle<float>, juce::Justification, bool live = false);
 // The two-tone 2 px etched seam between deck modules (vertical).
 void paintSeam(juce::Graphics&, juce::Rectangle<float>);
@@ -132,6 +131,7 @@ void paintIcon(juce::Graphics&, Icon, juce::Rectangle<float> box, juce::Colour);
 // Lets components hear about finish changes (all editors in this process).
 struct FinishListener {
     virtual ~FinishListener() = default;
+    virtual void finishChanging() {}
     virtual void finishChanged() = 0;
 };
 void addListener(FinishListener*);
@@ -160,6 +160,9 @@ public:
             ig.addTransform(juce::AffineTransform::translation((float) -area.getX(), (float) -area.getY()).scaled(s));
             draw(ig);
         }
+        // The cache already contains antialiased device pixels. A second filter softens fine type.
+        juce::Graphics::ScopedSaveState state(g);
+        g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
         g.drawImageTransformed(image, juce::AffineTransform::scale(1.0f / s).translated((float) area.getX(), (float) area.getY()));
     }
 
@@ -171,47 +174,51 @@ private:
 };
 
 // Drop-in for juce::VBlankAttachment capped at 60 fps: on 120 Hz+ displays every animated view
-// otherwise redraws on every refresh, doubling UI CPU for no visible gain.
+// otherwise redraws on every refresh, doubling UI CPU for no visible gain. setFps() lowers the
+// cap (adaptive displays drop to 30 when nothing moves fast), and while the host app is not in
+// front the cap halves on its own: nobody is watching closely.
 class VBlank60 {
 public:
     VBlank60(juce::Component* c, std::function<void(double)> cb)
         : fn(std::move(cb)), vblank(c, [this](double t) {
-              if (t + 0.001 < next) return; // 1 ms slack absorbs vblank timestamp jitter
-              next = t - next > period ? t + period : next + period; // resync after a stall
+              // Fire on a shared time grid (slots of 1 / fps on the display clock), not a private
+              // phase: every view at the same rate then updates on the same refresh and the window
+              // sends one update to the compositor, instead of one per view on different refreshes.
+              const double fps = juce::Process::isForegroundProcess() ? wanted : juce::jmin(wanted, 30.0);
+              const auto slot = (juce::int64) std::floor(t * fps + 0.25); // + 0.25: vblank timestamp jitter
+              if (slot == lastSlot) return;
+              lastSlot = slot;
               fn(t);
           }) {}
     VBlank60(juce::Component* c, std::function<void()> cb)
         : VBlank60(c, [f = std::move(cb)](double) { f(); }) {}
 
+    void setFps(double fps) { wanted = juce::jlimit(1.0, 60.0, fps); }
+
 private:
-    static constexpr double period = 1.0 / 60.0;
     std::function<void(double)> fn;
-    double next = 0.0;
+    double wanted = 60.0;
+    juce::int64 lastSlot = -1;
     juce::VBlankAttachment vblank;
 };
 
-// The engraved CHR / FRS / LIM finish selector at the header's right. Picking one re-skins every
-// Chained Up plug-in at once. It also follows changes made in other Chained Up plug-ins (checks
-// the saved choice once a second).
-class FinishPicker : public juce::Component, public juce::TooltipClient, private juce::Timer, private Cua::FinishListener {
-public:
-    FinishPicker();
-    ~FinishPicker() override;
-    void paint(juce::Graphics&) override;
-    void mouseMove(const juce::MouseEvent&) override;
-    void mouseExit(const juce::MouseEvent&) override;
-    void mouseUp(const juce::MouseEvent&) override;
-    juce::String getTooltip() override;
-    static constexpr int kWidth = 110;
-    // Where it sits: flush right in the 48 px header of a panel w wide.
-    static juce::Rectangle<int> headerBounds(int w = Cua::studio::kW) { return { w - Cua::studio::kPad - kWidth, 10, kWidth, 28 }; }
+// Picks 60 or 30 fps for an animated display each frame: 60 while its contents move fast or
+// the user is working in it, held a moment after, else 30. (Motion is eased by elapsed time, so
+// slow movement looks the same at 30.)
+struct AdaptiveRate {
+    double fps(double now, bool fast) {
+        if (fast) until = now + 0.4;
+        return now < until ? 60.0 : 30.0;
+    }
+    double until = 0.0;
+};
 
+// One file reader per loaded plug-in, shared by its open editors.
+class HubFinishWatcher : private juce::Timer {
+public:
+    HubFinishWatcher();
 private:
-    juce::Rectangle<float> option(int i) const;
     void timerCallback() override;
-    void finishChanged() override;
-    int hover = -1;
-    juce::Time lastSeen;
 };
 } // namespace cua
 

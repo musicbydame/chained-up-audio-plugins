@@ -1,6 +1,6 @@
 // vaultz-snapshot: populates a representative multi-author Splice + iCloud Drive demo vault,
 // runs layout audit if CUA_AUDIT=1, and writes a 2x PNG snapshot (or --null for audio regression).
-//   Usage: vaultz-snapshot out.png [--empty] [--null]
+//   Usage: vaultz-snapshot out.png [--empty] [--null] [--width N]
 
 #include "ChainedUpFrameProbe.h"
 #include "ChainedUpLayoutAudit.h"
@@ -21,9 +21,11 @@ int main(int argc, char** argv) {
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "vaultz-snapshot.png"));
     bool empty = false;
     double fps = 0.0;
+    int width = 0;
     for (int i = 2; i < argc; ++i) {
         if (juce::String(argv[i]) == "--empty") empty = true;
         else if (juce::String(argv[i]) == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
+        else if (juce::String(argv[i]) == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
     }
 
     VaultzAudioProcessor proc;
@@ -36,6 +38,7 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorIfNeeded());
     ed->setSize(VaultzPanel::kWidth, VaultzPanel::kHeight);
+    if (width > 0) ed->setSize(width, width * VaultzPanel::kHeight / VaultzPanel::kWidth);
     juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
     if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "VAULTZ");
 

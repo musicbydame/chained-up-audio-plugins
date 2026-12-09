@@ -465,7 +465,6 @@ ChronozPanel::ChronozPanel(ChronozAudioProcessor& p)
     addAndMakeVisible(loopBtn);
     addAndMakeVisible(clickBtn);
     addAndMakeVisible(playBtn);
-    addAndMakeVisible(finishPicker);
 
     // Visual stage
     view.onEmptyClick = [this] { openFileChooser(); };
@@ -664,7 +663,6 @@ void ChronozPanel::resized() {
     loopBtn.setBounds(845, 10, 55, 28);
     clickBtn.setBounds(907, 10, 58, 28);
     playBtn.setBounds(973, 10, 54, 28);
-    finishPicker.setBounds(cua::FinishPicker::headerBounds(getWidth()));
 
     // Visual stage
     aperture = { 16, 60, 1128, 420 };

@@ -935,7 +935,6 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
     exportBtn_.onClick = [this] { openExportDialog(1); };
     addAndMakeVisible(exportBtn_);
 
-    addAndMakeVisible(finishPicker_);
 
     // ---- Visual stage: 4-column browser ----
     authorList_.onSelect = [this](int row, const vaultz::FacetItem& item) {
@@ -1349,7 +1348,7 @@ void VaultzPanel::paint(Graphics& g) {
     chrome_.paint(g, getLocalBounds(), [this](Graphics& g) {
         Cua::studio::paintChassis(g, getLocalBounds(), kDeckY);
         Cua::studio::paintBrand(g, "VAULTZ");
-        paintVaultzTileIcon(g, Rectangle<float>(16.0f, 12.0f, 24.0f, 24.0f));
+        paintVaultzTileIcon(g, Cua::studio::brandTileBounds());
 
         // Visual stage apertures
         paintVaultzAperture(g, browserAperture_.toFloat());
@@ -1381,7 +1380,6 @@ void VaultzPanel::resized() {
     favFilterBtn_.setBounds(831, 10, 45, 28);
     editTagsBtn_.setBounds(884, 10, 66, 28);
     exportBtn_.setBounds(958, 10, 69, 28);
-    finishPicker_.setBounds(cua::FinishPicker::headerBounds(getWidth()));
 
     // Visual stage
     browserAperture_ = { 16, 60, 1128, 176 };

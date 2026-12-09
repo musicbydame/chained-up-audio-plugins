@@ -14,6 +14,35 @@ bool blendHostTitleBar(juce::Component& editor, int designW, int designH);
 inline bool blendHostTitleBar(juce::Component&, int, int) { return true; }
 #endif
 
+// Fade the previous frame over the live editor so controls remain interactive during a change.
+class FinishFade : public juce::ImageComponent, private juce::Timer {
+public:
+    FinishFade() { setInterceptsMouseClicks(false, false); setAccessible(false); }
+    void capture(juce::Component& ed) {
+        if (!ed.isShowing() || ed.getPeer() == nullptr || ed.getLocalBounds().isEmpty()) return;
+        const float scale = juce::jlimit(1.0f, 2.0f, (float) ed.getPeer()->getPlatformScaleFactor());
+        auto frame = ed.createComponentSnapshot(ed.getLocalBounds(), true, scale);
+        setImage(frame, juce::RectanglePlacement::stretchToFit);
+        setBounds(ed.getLocalBounds());
+        setAlpha(1.0f);
+        ed.addAndMakeVisible(this);
+        toFront(false);
+        started = juce::Time::getMillisecondCounterHiRes();
+        startTimerHz(60);
+    }
+private:
+    void timerCallback() override {
+        const float t = juce::jlimit(0.0f, 1.0f, (float) (juce::Time::getMillisecondCounterHiRes() - started) / 220.0f);
+        setAlpha(1.0f - t * t * (3.0f - 2.0f * t));
+        if (t >= 1.0f) {
+            stopTimer();
+            setVisible(false);
+            setImage({});
+        }
+    }
+    double started = 0;
+};
+
 // Re-blends when the editor lands in a host window, resizes, or the finish changes; deletes itself
 // with the editor. Polls briefly because AU hosts attach the view to its window after creating it.
 struct HostTitleBarSync : juce::ComponentListener, Cua::FinishListener, juce::Timer {
@@ -22,11 +51,14 @@ struct HostTitleBarSync : juce::ComponentListener, Cua::FinishListener, juce::Ti
     void timerCallback() override { if (blendHostTitleBar(ed, designW, designH) || ++tries > 50) stopTimer(); }
     void componentParentHierarchyChanged(juce::Component&) override { blend(); }
     void componentMovedOrResized(juce::Component&, bool, bool wasResized) override { if (wasResized) blend(); }
-    void finishChanged() override { blend(); }
+    void finishChanging() override { fade.capture(ed); }
+    void finishChanged() override { Cua::refreshTree(ed); blend(); }
     void componentBeingDeleted(juce::Component&) override { Cua::removeListener(this); delete this; }
     juce::Component& ed;
     const int designW, designH;
     int tries = 0;
+    FinishFade fade;
+    juce::SharedResourcePointer<HubFinishWatcher> watcher;
 };
 
 // Every Chained Up editor scales freely but keeps its design proportions: drag the corner (or let

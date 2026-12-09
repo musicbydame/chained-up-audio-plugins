@@ -1089,7 +1089,6 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
       output("out", p.apvts, TzIds::output, "Output gain"),
       lookahead("lookahead", p.apvts, TzIds::lookahead, "Starts the cut before the kick lands. Adds this much latency; Live compensates it"),
       leds(p.outLevel) {
-    addAndMakeVisible(finishPicker);
     for (auto* c : std::initializer_list<Component*> { &depth, &threshold, &range, &precision, &attack, &hold, &release, &trigger, &curve, &length, &split, &splitFreq, &scope,
                                                        &bypass, &delta, &listen, &mix, &output, &lookahead, &leds })
         addAndMakeVisible(c);
@@ -1184,7 +1183,6 @@ String TranzitPanel::lengthText() const {
 
 void TranzitPanel::resized() {
     // header (no preset browser: TRANZIT has no presets yet)
-    finishPicker.setBounds(cua::FinishPicker::headerBounds(getWidth()));
     listen.setBounds(933, 10, 94, 28);
     lookahead.setBounds(854, 10, 71, 28);
     const int vw = view->preferredWidth(false);

@@ -4,6 +4,8 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -17,14 +19,27 @@ namespace cua::spec {
 
 // Smooth curve (Catmull-Rom) through every point, so 256-point analyses read as one fine line
 // instead of a chain of straight segments. It still passes exactly through each measured point.
+// Subdivide bends more finely than straight runs. For a cubic the largest second derivative
+// is at an endpoint, and the linear interpolation error falls quadratically with the step count.
 inline void addSmooth(juce::Path& p, const juce::Point<float>* pts, int n, bool startNew = true) {
     if (n <= 0) return;
     if (startNew) p.startNewSubPath(pts[0]);
     else p.lineTo(pts[0]);
-    constexpr float k = 1.0f / 6.0f;
+    p.preallocateSpace(n * 9 + 8);
     for (int i = 0; i < n - 1; ++i) {
         const auto p0 = pts[juce::jmax(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[juce::jmin(n - 1, i + 2)];
-        p.cubicTo(p1 + (p2 - p0) * k, p2 - (p3 - p1) * k, p2);
+        // same Bezier as before (control points p1 + (p2 - p0) / 6, p2 - (p3 - p1) / 6), sampled
+        const auto c1 = p1 + (p2 - p0) * (1.0f / 6.0f), c2 = p2 - (p3 - p1) * (1.0f / 6.0f);
+        const auto a = p1 - c1 * 2.0f + c2, b = c1 - c2 * 2.0f + p2;
+        const float bend = juce::jmax(std::abs(a.x), std::abs(a.y), std::abs(b.x), std::abs(b.y));
+        // Per-axis chord error <= 0.75 * bend / steps². Target 1/8 logical pixel.
+        const int steps = juce::jlimit(1, 16, (int) std::ceil(std::sqrt(6.0f * bend)));
+        jassert(steps == 16 || 0.75f * bend <= 0.125f * steps * steps + 1.0e-5f);
+        for (int s = 1; s < steps; ++s) {
+            const float t = (float) s / (float) steps, u = 1.0f - t;
+            p.lineTo(p1 * (u * u * u) + c1 * (3.0f * u * u * t) + c2 * (3.0f * u * t * t) + p2 * (t * t * t));
+        }
+        p.lineTo(p2);
     }
 }
 
@@ -89,13 +104,9 @@ inline bool atmosphere() {
     return on;
 }
 
-// Mastering-grade precision optical trace: subtle soft sheen + razor-crisp anti-aliased core.
-// Zero arcade multi-pass neon bloom.
+// One antialiased stroke keeps adjacent peaks distinct.
 inline void neon(juce::Graphics& g, const juce::Path& line, juce::Colour c, float width) {
     using juce::PathStrokeType;
-    const float a = c.getFloatAlpha();
-    g.setColour(c.withAlpha(a * 0.14f));
-    g.strokePath(line, PathStrokeType(width * 2.4f, PathStrokeType::curved, PathStrokeType::rounded));
     g.setColour(c);
     g.strokePath(line, PathStrokeType(width, PathStrokeType::curved, PathStrokeType::rounded));
 }
@@ -137,8 +148,47 @@ inline void fadeDown(juce::Graphics& g, const juce::Path& area, float top, float
     g.fillPath(area);
 }
 
+// Per-display images the spectrum helpers reuse every frame (one per display, not shared).
+// Vertical gradients depend only on size, colours and pixel density, so they are rendered once
+// and blitted through each frame's outline instead of being shaded again over the whole area.
+struct ChangeCache {
+    juce::Image glow;   // the change glow, rewritten each frame
+    struct Gradient {
+        juce::Image img;
+        juce::Rectangle<float> area;
+        float scale = 0.0f, y0 = 0.0f, y1 = 0.0f;
+        juce::uint32 key[3] {};
+        int gen = -1;
+    } silver, curtain;
+};
+
+// Fill `outline` with a vertical gradient over `area`, through a cached image (see ChangeCache).
+template <typename MakeGradient>
+inline void fillCachedGradient(juce::Graphics& g, ChangeCache::Gradient& c, const juce::Path& outline, juce::Rectangle<float> area,
+                               float y0, float y1, std::initializer_list<juce::Colour> colours, MakeGradient&& make) {
+    const float sc = juce::jlimit(1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    juce::uint32 key[3] {};
+    int k = 0;
+    for (auto col : colours) if (k < 3) key[k++] = col.getARGB();
+    if (c.img.isNull() || c.area != area || c.scale != sc || c.y0 != y0 || c.y1 != y1 || c.gen != Cua::generation()
+        || !std::equal(key, key + 3, c.key)) {
+        c.img = juce::Image(juce::Image::ARGB, juce::jmax(1, juce::roundToInt(area.getWidth() * sc)),
+                            juce::jmax(1, juce::roundToInt(area.getHeight() * sc)), true);
+        juce::Graphics ig(c.img);
+        ig.addTransform(juce::AffineTransform::translation(-area.getX(), -area.getY()).scaled(sc));
+        ig.setGradientFill(make());
+        ig.fillRect(area);
+        c.area = area; c.scale = sc; c.y0 = y0; c.y1 = y1; c.gen = Cua::generation();
+        std::copy(key, key + 3, c.key);
+    }
+    juce::Graphics::ScopedSaveState ss(g);
+    g.reduceClipRegion(outline);
+    g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
+    g.drawImageTransformed(c.img, juce::AffineTransform::scale(1.0f / sc).translated(area.getX(), area.getY()));
+}
+
 // STARBURZT-style velvet theme-reactive top-down attenuation curtain (lo -> mid -> hi + crisp edge).
-inline void paintThemeCurtain(juce::Graphics& g, juce::Rectangle<float> r, const juce::Point<float>* pts, int n,
+inline void paintThemeCurtain(juce::Graphics& g, ChangeCache& cache, juce::Rectangle<float> r, const juce::Point<float>* pts, int n,
                               float zeroY, float maxDropPx, juce::Colour lo, juce::Colour mid, juce::Colour hi) {
     if (n < 2) return;
     juce::Path area, edge;
@@ -147,70 +197,186 @@ inline void paintThemeCurtain(juce::Graphics& g, juce::Rectangle<float> r, const
     area.lineTo(r.getRight(), zeroY);
     area.closeSubPath();
 
-    juce::ColourGradient grad(lo.withAlpha(0.14f), 0.0f, zeroY, hi.withAlpha(0.88f), 0.0f, zeroY + maxDropPx, false);
-    grad.addColour(0.42, mid.withAlpha(0.44f));
-    grad.addColour(0.82, mid.withAlpha(0.70f));
-    g.setGradientFill(grad);
-    g.fillPath(area);
+    fillCachedGradient(g, cache.curtain, area, r.withTop(zeroY), zeroY, maxDropPx, { lo, mid, hi }, [&] {
+        juce::ColourGradient grad(lo.withAlpha(0.14f), 0.0f, zeroY, hi.withAlpha(0.88f), 0.0f, zeroY + maxDropPx, false);
+        grad.addColour(0.42, mid.withAlpha(0.44f));
+        grad.addColour(0.82, mid.withAlpha(0.70f));
+        return grad;
+    });
 
     addSmooth(edge, pts, n, true);
     trace(g, edge, hi.withAlpha(0.94f), 1.35f);
 }
 
-// Downward live-spectrum suppression shading (exact 1:1 twin of paintThemeCurtain applied onto the
-// original frequency spectrum): calm silver original spectrum + seamless 1px local vertical
-// gradients dipping downward from inputPts to outputPts + one unbroken theme-accent output curve.
-inline void paintDownwardSpectrumSuppression(juce::Graphics& g, juce::Rectangle<float> r,
-                                             const juce::Point<float>* inputPts, const juce::Point<float>* outputPts, int n,
-                                             juce::Colour lo, juce::Colour mid, juce::Colour hi) {
+// Live-spectrum change shading (twin of paintThemeCurtain applied onto the original spectrum):
+// calm silver original spectrum + seamless 1px gradients hanging off outputPts by the size of the
+// change, in its direction (downward notch for a cut, upward flare for a boost), a glow bloom past
+// the notch tip, and one unbroken theme-accent output curve.
+inline void paintSpectrumChange(juce::Graphics& g, ChangeCache& cache, juce::Rectangle<float> r,
+                                const juce::Point<float>* inputPts, const juce::Point<float>* outputPts, int n,
+                                juce::Colour /*lo*/, juce::Colour mid, juce::Colour hi, float emphasis = 1.0f,
+                                const juce::Point<float>* ceilingPts = nullptr, bool clipToCut = false) {
     if (n < 2) return;
 
-    // 1. Calm studio-silver live original spectrum
-    juce::Path inArea, inLine;
-    inArea.startNewSubPath(inputPts[0].x, r.getBottom());
-    addSmooth(inArea, inputPts, n, false);
-    inArea.lineTo(r.getRight(), r.getBottom());
-    inArea.closeSubPath();
-    juce::ColourGradient silverG(Cua::ink.withAlpha(0.12f), 0.0f, r.getY() + r.getHeight() * 0.22f,
-                                 juce::Colours::transparentBlack, 0.0f, r.getBottom(), false);
-    silverG.addColour(0.65, Cua::ink.withAlpha(0.035f));
-    g.setGradientFill(silverG);
-    g.fillPath(inArea);
+    // 1. Calm studio-silver fill under the output only: no input peaks poke above a cut
+    juce::Path outArea;
+    outArea.startNewSubPath(outputPts[0].x, r.getBottom());
+    addSmooth(outArea, outputPts, n, false);
+    outArea.lineTo(r.getRight(), r.getBottom());
+    outArea.closeSubPath();
+    // the gradient only depends on y: rendered once, blitted through the outline every frame
+    fillCachedGradient(g, cache.silver, outArea, r, r.getY(), r.getBottom(), {}, [&] {
+        juce::ColourGradient silverG(Cua::ink.withAlpha(0.12f), 0.0f, r.getY() + r.getHeight() * 0.22f,
+                                     juce::Colours::transparentBlack, 0.0f, r.getBottom(), false);
+        silverG.addColour(0.65, Cua::ink.withAlpha(0.035f));
+        return silverG;
+    });
 
-    addSmooth(inLine, inputPts, n, true);
-    g.setColour(Cua::ink.withAlpha(0.32f));
-    g.strokePath(inLine, juce::PathStrokeType(1.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    // the finish accent pushed toward full colour: the glow should read blue (Frost), not white
+    const auto vivid = mid.withMultipliedSaturation(1.4f).withMultipliedBrightness(1.3f);
 
-    // 2. Seamless 1px local-depth downward gradients clipped between inputPts and outputPts
-    {
-        juce::Graphics::ScopedSaveState ss(g);
-        juce::Path pocket;
-        addSmooth(pocket, inputPts, n, true);
-        for (int i = n - 1; i >= 0; --i) pocket.lineTo(outputPts[i]);
-        pocket.closeSubPath();
-        g.reduceClipRegion(pocket);
-
-        const int xStart = (int) std::floor(r.getX());
-        const int xEnd = (int) std::ceil(r.getRight());
-        int cursor = 0;
-        for (int px = xStart; px < xEnd; ++px) {
-            const float fx = (float) px + 0.5f;
-            while (cursor < n - 2 && inputPts[cursor + 1].x < fx) ++cursor;
-            const float x0 = inputPts[cursor].x, x1 = inputPts[cursor + 1].x;
-            const float t = (x1 > x0 + 1e-4f) ? juce::jlimit(0.0f, 1.0f, (fx - x0) / (x1 - x0)) : 0.0f;
-            const float yTop = inputPts[cursor].y + (inputPts[cursor + 1].y - inputPts[cursor].y) * t;
-            const float yBot = outputPts[cursor].y + (outputPts[cursor + 1].y - outputPts[cursor].y) * t;
-            const float drop = yBot - yTop;
-            if (drop < 0.8f) continue;
-
-            const float strength = juce::jmin(1.0f, drop / 42.0f);
-            juce::ColourGradient colG(lo.withAlpha(0.18f * strength), 0.0f, yTop,
-                                      hi.withAlpha(0.94f * strength), 0.0f, yBot, false);
-            colG.addColour(0.45, mid.withAlpha(0.48f * strength));
-            colG.addColour(0.82, mid.withAlpha(0.74f * strength));
-            g.setGradientFill(colG);
-            g.fillRect((float) px, yTop - 1.0f, 1.0f, drop + 2.0f);
+    // 2. Per-column notch hanging off the output, fading into a bloom past its tip. ceilingPts (same
+    //    x as the spectrum points) is a line an upward flare must fade out below, e.g. a curtain
+    //    hanging from the top, so the two never run into each other.
+    const int xStart = (int) std::floor(r.getX());
+    const int w = juce::jmax(0, (int) std::ceil(r.getRight()) - xStart);
+    thread_local std::vector<float> yOut, chg, tmp, ceil;
+    yOut.resize((size_t) w); chg.resize((size_t) w); tmp.resize((size_t) w); ceil.resize((size_t) w);
+    int cursor = 0;
+    for (int i = 0; i < w; ++i) {
+        const float fx = (float) (xStart + i) + 0.5f;
+        while (cursor < n - 2 && inputPts[cursor + 1].x < fx) ++cursor;
+        const float x0 = inputPts[cursor].x, x1 = inputPts[cursor + 1].x;
+        const float t = (x1 > x0 + 1e-4f) ? juce::jlimit(0.0f, 1.0f, (fx - x0) / (x1 - x0)) : 0.0f;
+        const float yIn = inputPts[cursor].y + (inputPts[cursor + 1].y - inputPts[cursor].y) * t;
+        yOut[(size_t) i] = outputPts[cursor].y + (outputPts[cursor + 1].y - outputPts[cursor].y) * t;
+        chg[(size_t) i] = yOut[(size_t) i] - yIn; // signed: > 0 cut (down), < 0 boost (up)
+        ceil[(size_t) i] = ceilingPts == nullptr ? r.getY() - 1.0e4f
+                                                  : ceilingPts[cursor].y + (ceilingPts[cursor + 1].y - ceilingPts[cursor].y) * t;
+    }
+    // three box passes ~ a gaussian on both the change and where it hangs from: neighbouring
+    // columns agree, so no striping, and the notch tapers off sideways instead of a hard edge
+    for (auto* v : { &chg, &yOut })
+        for (int pass = 0; pass < 3; ++pass) {
+            constexpr int R = 2;
+            for (int i = 0; i < w; ++i) {
+                float sum = 0.0f;
+                for (int k = -R; k <= R; ++k) sum += (*v)[(size_t) juce::jlimit(0, w - 1, i + k)];
+                tmp[(size_t) i] = sum / (2 * R + 1);
+            }
+            std::swap(*v, tmp);
         }
+
+    // pass 1: each column's notch. y0 = output line, tipLen = notch, total = notch + bloom.
+    struct Col { float y0, tipLen, total, strength, dir; };
+    thread_local std::vector<Col> cols;
+    thread_local std::vector<juce::Point<float>> tip;
+    cols.assign((size_t) w, Col { 0, 0, 0, 0, 0 });
+    tip.clear();
+    float bbTop = r.getBottom(), bbBot = r.getY();
+    for (int i = 0; i < w; ++i) {
+        const float change = std::abs(chg[(size_t) i]);
+        if (change < 0.15f) continue;
+        const float dir = chg[(size_t) i] > 0.0f ? 1.0f : -1.0f;
+        // emphasis draws small, surgical changes (a few dB of resonance cut) deeper and brighter;
+        // the output contour itself stays exact
+        const float depth = change * emphasis;
+        // sqrt: a few dB of change already reads clearly; the smoothstep fades tiny changes in
+        // from nothing instead of switching on at a threshold
+        const float u = juce::jlimit(0.0f, 1.0f, change / 4.0f);
+        const float strength = juce::jmin(1.0f, std::sqrt(depth / 30.0f)) * u * u * (3.0f - 2.0f * u);
+        const float y0 = yOut[(size_t) i];
+        float tipLen = depth, total = depth + 6.0f + 26.0f * strength;
+        if (dir < 0.0f) {
+            // an upward flare fades out a few px below the ceiling instead of being cut by it
+            const float room = y0 - (ceil[(size_t) i] + 6.0f);
+            if (room < 2.0f) continue;
+            total = juce::jmin(total, room);
+            tipLen = juce::jmin(tipLen, total * 0.65f);
+        }
+        cols[(size_t) i] = { y0, tipLen, total, strength, dir };
+        bbTop = juce::jmin(bbTop, dir > 0 ? y0 : y0 - total);
+        bbBot = juce::jmax(bbBot, dir > 0 ? y0 + total : y0);
+        tip.push_back({ (float) (xStart + i) + 0.5f, y0 + dir * tipLen });
+    }
+
+    // The soft fill has one independent sample per logical column. Interpolate that bitmap and draw
+    // the tip and contour separately as antialiased vectors at full device resolution.
+    // Each column is one gradient from the output line through the notch tip to nothing.
+    bbTop = juce::jmax(bbTop, r.getY());
+    bbBot = juce::jmin(bbBot, r.getBottom());
+    if (bbBot > bbTop) {
+        const float scale = juce::jmin(1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+        bbTop = std::floor(bbTop * scale) / scale;
+        const int pw = (int) std::ceil((float) w * scale), ph = (int) std::ceil((bbBot - bbTop) * scale) + 1;
+        if (cache.glow.isNull() || cache.glow.getWidth() < pw || cache.glow.getHeight() < ph)
+            cache.glow = juce::Image(juce::Image::ARGB, juce::jmax(pw, cache.glow.isNull() ? 0 : cache.glow.getWidth()),
+                                     juce::jmax(ph, cache.glow.isNull() ? 0 : cache.glow.getHeight()), true);
+        struct Stop { float t, r, gr, b, a; };
+        const auto mc = mid, vc = vivid;
+        {
+            juce::Image::BitmapData bd(cache.glow, 0, 0, pw, ph, juce::Image::BitmapData::readWrite);
+            for (int y = 0; y < ph; ++y) std::memset(bd.getLinePointer(y), 0, (size_t) pw * (size_t) bd.pixelStride);
+            for (int px = 0; px < pw; ++px) {
+                const auto& c = cols[(size_t) juce::jmin(w - 1, (int) ((float) px / scale))];
+                if (c.strength <= 0.0f) continue;
+                const float s = c.strength, tipAt = c.tipLen / c.total;
+                const Stop st[5] = { { 0.0f, mc.getFloatRed(), mc.getFloatGreen(), mc.getFloatBlue(), 0.18f * s },
+                                     { tipAt * 0.5f, vc.getFloatRed(), vc.getFloatGreen(), vc.getFloatBlue(), 0.72f * s },
+                                     { tipAt, vc.getFloatRed(), vc.getFloatGreen(), vc.getFloatBlue(), 0.95f * s },
+                                     { tipAt + (1.0f - tipAt) * 0.35f, vc.getFloatRed(), vc.getFloatGreen(), vc.getFloatBlue(), 0.36f * s },
+                                     { 1.0f, vc.getFloatRed(), vc.getFloatGreen(), vc.getFloatBlue(), 0.0f } };
+                const float yA = c.dir > 0 ? c.y0 : c.y0 - c.total, yB = c.dir > 0 ? c.y0 + c.total : c.y0;
+                const int r0 = juce::jmax(0, (int) std::floor((yA - bbTop) * scale)), r1 = juce::jmin(ph - 1, (int) std::ceil((yB - bbTop) * scale));
+                for (int py = r0; py <= r1; ++py) {
+                    const float ly = bbTop + ((float) py + 0.5f) / scale;
+                    const float t = (c.dir > 0 ? ly - c.y0 : c.y0 - ly) / c.total;
+                    if (t < 0.0f || t > 1.0f) continue;
+                    int k = 0;
+                    while (k < 3 && t > st[k + 1].t) ++k;
+                    const float e = (t - st[k].t) / juce::jmax(1e-6f, st[k + 1].t - st[k].t);
+                    const float a = st[k].a + (st[k + 1].a - st[k].a) * e;
+                    if (a <= 0.002f) continue;
+                    auto* pix = reinterpret_cast<juce::PixelARGB*>(bd.getPixelPointer(px, py));
+                    pix->setARGB((juce::uint8) (a * 255.0f),
+                                 (juce::uint8) (a * 255.0f * (st[k].r + (st[k + 1].r - st[k].r) * e)),
+                                 (juce::uint8) (a * 255.0f * (st[k].gr + (st[k + 1].gr - st[k].gr) * e)),
+                                 (juce::uint8) (a * 255.0f * (st[k].b + (st[k + 1].b - st[k].b) * e))); // premultiplied
+                }
+            }
+        }
+        juce::Graphics::ScopedSaveState ss(g);
+        if (clipToCut) {
+            // Clip the filtered bitmap to both visible edges, including gaps between cuts.
+            juce::Path cut;
+            for (size_t i = 0; i < tip.size(); ++i) {
+                if (i == 0 || tip[i].x - tip[i - 1].x > 1.5f)
+                    cut.startNewSubPath(tip[i].x, r.getY());
+                cut.lineTo(tip[i]);
+                if (i + 1 == tip.size() || tip[i + 1].x - tip[i].x > 1.5f) {
+                    cut.lineTo(tip[i].x, r.getY());
+                    cut.closeSubPath();
+                }
+            }
+            g.reduceClipRegion(outArea);
+            g.reduceClipRegion(cut);
+        }
+        g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
+        g.drawImageTransformed(cache.glow.getClippedImage({ 0, 0, pw, ph }),
+                               juce::AffineTransform::scale(1.0f / scale).translated((float) xStart, bbTop));
+    }
+    // thin silver outline along the notch tip; where nothing changes the tip sits on the output
+    // line, so the outline melts into it instead of ending abruptly
+    if (tip.size() > 1) {
+        juce::Path edge;
+        edge.startNewSubPath(tip.front());
+        for (size_t k = 1; k < tip.size(); ++k) {
+            // a gap in the change: run along the output line instead of jumping across
+            if (tip[k].x - tip[k - 1].x > 1.5f) edge.startNewSubPath(tip[k]);
+            else edge.lineTo(tip[k]);
+        }
+        g.setColour(Cua::ink.withAlpha(0.42f));
+        g.strokePath(edge, juce::PathStrokeType(0.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
 
     // 3. One unbroken continuous theme-accent contour along outputPts
@@ -218,6 +384,60 @@ inline void paintDownwardSpectrumSuppression(juce::Graphics& g, juce::Rectangle<
     addSmooth(outLine, outputPts, n, true);
     trace(g, outLine, hi.withAlpha(0.92f), 1.3f);
 }
+
+// Fill for an EQ / sensitivity band shape against its 0 dB line: full alpha away from the line,
+// fading to nothing at it (yPlus / yMinus: where the fade completes above / below 0 dB).
+inline juce::ColourGradient zeroFade(juce::Colour c, float alpha, float yPlus, float yZero, float yMinus) {
+    juce::ColourGradient grad(c.withAlpha(alpha), 0.0f, yPlus, c.withAlpha(alpha), 0.0f, yMinus, false);
+    grad.addColour(juce::jlimit(0.0, 1.0, (double) ((yZero - yPlus) / juce::jmax(1e-3f, yMinus - yPlus))), c.withAlpha(0.0f));
+    return grad;
+}
+
+// Decides whether an animated display needs to redraw this frame: only when something it draws
+// moved by a visible amount (or a parameter, the mouse or the theme changed). With the transport
+// stopped or a static signal the display settles and costs nothing. Usage per frame:
+//   gate.begin(); gate.track(spec, n, 0.05f); gate.value(param); ... if (gate.end()) repaint();
+class RedrawGate {
+public:
+    void begin() { pos_ = 0; valuePos_ = 0; motion_ = 0.0f; dirty_ = force_; force_ = false; ptrs_.clear(); }
+    void invalidate() { force_ = true; }
+    // values below `floor` count as equal (fully fallen away)
+    void track(const float* v, int n, float eps, float floor = -1.0e9f) {
+        ensure(n);
+        float worst = 0.0f;
+        for (int i = 0; i < n; ++i) worst = juce::jmax(worst, std::abs(juce::jmax(floor, v[i]) - store_[(size_t) (pos_ + i)]));
+        if (worst > eps) dirty_ = true;
+        if (eps > 0.0f) motion_ = juce::jmax(motion_, juce::jmin(1.0e6f, worst / eps));
+        ptrs_.push_back({ v, n, floor });
+        pos_ += n;
+    }
+    void value(double v) {
+        jassert(valuePos_ < values_.size()); // at most 64 single values per frame
+        values_[valuePos_] = (float) v;
+        track(&values_[valuePos_++], 1, 0.0f);
+    }
+    // how far the tracked arrays moved since the last drawn frame, in units of their eps
+    float motion() const { return motion_; }
+    // true: redraw (and remember what is being drawn)
+    bool end() {
+        if (!dirty_) return false;
+        int at = 0;
+        for (const auto& t : ptrs_)
+            for (int i = 0; i < t.n; ++i) store_[(size_t) (at++)] = juce::jmax(t.floor, t.v[i]);
+        return true;
+    }
+
+private:
+    struct Tracked { const float* v; int n; float floor; };
+    void ensure(int n) { if ((int) store_.size() < pos_ + n) { store_.resize((size_t) (pos_ + n), 1.0e30f); dirty_ = true; } }
+    std::vector<float> store_;
+    std::vector<Tracked> ptrs_;
+    std::array<float, 64> values_ {};
+    size_t valuePos_ = 0;
+    int pos_ = 0;
+    float motion_ = 0.0f;
+    bool dirty_ = true, force_ = true;
+};
 
 // Peak hold per point: follows rises at once, holds a moment, then falls at a steady rate.
 // Driven by elapsed time, so it behaves the same at 60, 120 or 180 Hz.

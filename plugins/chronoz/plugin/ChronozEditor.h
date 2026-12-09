@@ -100,7 +100,6 @@ private:
 
     ChronozAudioProcessor& proc;
     ChainedUpLookAndFeel laf;
-    cua::FinishPicker finishPicker;
     cua::ChromeCache chrome;
     cua::PresetBar presets;
 

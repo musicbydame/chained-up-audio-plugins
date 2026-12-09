@@ -172,7 +172,6 @@ private:
     juce::String lengthText() const;
     TranzitAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
-    cua::FinishPicker finishPicker;
     cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
     TzKnob depth, threshold, range, precision, attack, hold, release;

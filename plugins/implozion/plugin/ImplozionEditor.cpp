@@ -416,7 +416,7 @@ ImplozionPanel::ImplozionPanel(ImplozionAudioProcessor& p)
     output.slider.setTooltip("Output gain");
 
     for (Component* c : std::initializer_list<Component*> {
-             &presets, &triggerSeg, &liveListen, &finishPicker, &view,
+             &presets, &triggerSeg, &liveListen, &view,
              &spaceBox, &decay, &tone, &width, &lowCut,
              &lengthBox, &freeTime, &tension, &sweep, &gap,
              &fxBox, &tremShape, &fxAmount, &tremDepth, &tremAccel, &rateLabel, &tremRate,
@@ -535,7 +535,6 @@ void ImplozionPanel::resized() {
     telemetryArea = { 604, 10, 200, 28 };
     triggerSeg.setBounds(812, 10, 115, 28);
     liveListen.setBounds(935, 10, 92, 28);
-    finishPicker.setBounds(cua::FinishPicker::headerBounds(getWidth()));
 
     // visual stage (48..488)
     aperture = { 16, 60, 1128, 416 };

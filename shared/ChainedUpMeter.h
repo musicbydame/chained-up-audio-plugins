@@ -32,19 +32,20 @@ struct OutputLevel {
 };
 
 // The two rows of 12 LEDs at the footer's right edge (-48 to 0 dBFS in 4 dB steps).
-class OutputLeds : public juce::Component, private juce::Timer {
+// Steps at 30 fps on the display's refresh (not a free-running timer), so its repaint lands in
+// the same window update as every other animated view instead of forcing one of its own.
+class OutputLeds : public juce::Component {
 public:
     explicit OutputLeds(OutputLevel& l) : level(l) {
         setInterceptsMouseClicks(false, false);
-        startTimerHz(30);
+        vblank.setFps(30.0);
     }
-    ~OutputLeds() override { stopTimer(); }
     static constexpr int kWidth = 71, kHeight = 11;
 
     void paint(juce::Graphics& g) override { Cua::studio::paintLedMeter(g, 0.0f, 0.0f, lit[0], lit[1]); }
 
 private:
-    void timerCallback() override {
+    void step() {
         bool changed = false;
         for (int c = 0; c < 2; ++c) {
             const float db = juce::Decibels::gainToDecibels(level.take(c), -100.0f);
@@ -59,6 +60,7 @@ private:
     OutputLevel& level;
     float shown[2] { -100.0f, -100.0f };
     int lit[2] {};
+    VBlank60 vblank { this, [this] { step(); } };
 };
 
 } // namespace cua

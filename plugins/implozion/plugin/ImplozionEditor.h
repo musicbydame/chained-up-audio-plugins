@@ -89,7 +89,6 @@ private:
 
     ImplozionAudioProcessor& proc;
     ChainedUpLookAndFeel lnf;
-    cua::FinishPicker finishPicker;
     cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
     cua::PresetBar presets;
