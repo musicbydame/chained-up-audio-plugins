@@ -1,0 +1,2009 @@
+<!doctype html>
+<html lang="en" data-finish="chrome">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chained Up Audio — Studio V5 ($500 Flagship Suite)</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="showcase-bar">
+    <div class="showcase-title">
+      <h1>Chained Up Audio</h1>
+      <span>Studio V5 · CNC Brushed Silver Knobs · Studio Optical Gradients · IBM Plex</span>
+    </div>
+    <div class="showcase-controls">
+      <nav class="plugin-tabs" id="plugin-tabs" aria-label="Plugins">
+        <button type="button" class="plugin-tab" data-p="hub">HUB</button>
+        <button type="button" class="plugin-tab active" data-p="umbra">UMBRA</button>
+        <button type="button" class="plugin-tab" data-p="tranzit">TRANZIT</button>
+        <button type="button" class="plugin-tab" data-p="eclipze">ECLIPZE</button>
+        <button type="button" class="plugin-tab" data-p="quazar">QUAZAR</button>
+        <button type="button" class="plugin-tab" data-p="fuzion">FUZION</button>
+        <button type="button" class="plugin-tab" data-p="implozion">IMPLOZION</button>
+        <button type="button" class="plugin-tab" data-p="pryzm">PRYZM</button>
+        <button type="button" class="plugin-tab" data-p="starburzt">STARBURZT</button>
+        <button type="button" class="plugin-tab" data-p="seizmic">SEIZMIC</button>
+        <button type="button" class="plugin-tab" data-p="chronoz">CHRONOZ</button>
+        <button type="button" class="plugin-tab" data-p="vaultz">VAULTZ</button>
+        <button type="button" class="plugin-tab" data-p="finishes">FINISHES</button>
+      </nav>
+      <div class="finish-selector" role="group" aria-label="Hardware finish">
+        <button type="button" class="finish-opt active" data-f="chrome"><span>CHR</span><i></i></button>
+        <button type="button" class="finish-opt" data-f="frost"><span>FRS</span><i></i></button>
+        <button type="button" class="finish-opt" data-f="lime"><span>LIM</span><i></i></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="plugin-mount"></div>
+  </main>
+
+  <script src="visuals.js"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    const params = new URLSearchParams(location.search);
+    const isStandalone = params.get('standalone') === '1';
+    let currentPlugin = (params.get('plugin') || 'umbra').toLowerCase();
+    let currentFinish = (params.get('finish') || 'chrome').toLowerCase();
+    const fixedT = params.has('t') ? parseFloat(params.get('t')) : null;
+    const maxCanvasScale = isStandalone && fixedT !== null ? 4 : 2;
+    const canvasScale = () => Math.max(1, Math.min(maxCanvasScale, window.devicePixelRatio || 1));
+
+    if (isStandalone) document.body.classList.add('standalone');
+
+    const ICON_CHEVRON = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5L6 7.5L9 4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const ICON_PREV = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M7.5 3L4.5 6L7.5 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const ICON_NEXT = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M4.5 3L7.5 6L4.5 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const ICON_SAVE = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 2.75A.75.75 0 013.75 2h6.94a.75.75 0 01.53.22l2.56 2.56a.75.75 0 01.22.53v7.94a.75.75 0 01-.75.75h-9.5a.75.75 0 01-.75-.75V2.75z" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 2v3.5h5V2M5.5 14V9.75h5V14" stroke="currentColor" stroke-width="1.3"/></svg>`;
+    const ICON_UNDO = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5.5 4.25L2.75 7l2.75 2.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 7h6.25a3.5 3.5 0 110 7H7.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+    const ICON_REDO = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10.5 4.25L13.25 7l-2.75 2.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 7H6.75a3.5 3.5 0 100 7H8.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+    const ICON_GRIP = `<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="4" cy="2.5" r="1"/><circle cx="8" cy="2.5" r="1"/><circle cx="4" cy="6" r="1"/><circle cx="8" cy="6" r="1"/><circle cx="4" cy="9.5" r="1"/><circle cx="8" cy="9.5" r="1"/></svg>`;
+    const ICON_SEARCH = `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>`;
+    const STAR_SVG = `<svg class="footer-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 L13.8 10.2 L23 12 L13.8 13.8 L12 23 L10.2 13.8 L1 12 L10.2 10.2 Z"/></svg>`;
+
+    // =========================================================================
+    // @unseenai-INSPIRED STUDIO OPTICAL LIGHT RIBBON + PHOTOGRAPHIC FILM GRAIN
+    // Renders luminous, curved multi-hue light ribbons emerging out of velvety
+    // obsidian black with subtle refractive dispersion & fine optical grain.
+    // =========================================================================
+    const ATMO_SPECS = {
+      chrome: {
+        base: '#060609',
+        deep: [32, 16, 84],
+        mid: [108, 72, 224],
+        bright: [190, 164, 252],
+        fringe: [238, 172, 212], // pearl-rose refractive edge (unseenai ref1/ref5/ref6)
+        cool: [74, 108, 226]
+      },
+      frost: {
+        base: '#04070c',
+        deep: [10, 38, 86],
+        mid: [36, 126, 226],
+        bright: [152, 220, 255],
+        fringe: [176, 168, 252], // cool periwinkle-platinum refractive edge
+        cool: [98, 224, 242]
+      },
+      lime: {
+        base: '#050705',
+        deep: [22, 52, 10],
+        mid: [94, 168, 22],
+        bright: [188, 248, 74],
+        fringe: [76, 206, 152],  // botanical emerald-mint refractive edge
+        cool: [228, 252, 156]
+      }
+    };
+
+    // Cached 180x180 deterministic Gaussian film-grain tile (zero banding!)
+    let grainTile = null;
+    function getGrainTile() {
+      if (grainTile) return grainTile;
+      const c = document.createElement('canvas');
+      c.width = 180;
+      c.height = 180;
+      const g = c.getContext('2d');
+      const img = g.createImageData(180, 180);
+      const d = img.data;
+      let seed = 1337;
+      function rand() {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      }
+      for (let i = 0; i < d.length; i += 4) {
+        // Approximate Gaussian distribution for authentic 35mm optical grain
+        const n = ((rand() + rand() + rand()) / 3 - 0.5) * 255;
+        const v = Math.max(0, Math.min(255, Math.round(128 + n * 1.45)));
+        d[i] = v;
+        d[i + 1] = v;
+        d[i + 2] = v;
+        d[i + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+      grainTile = c;
+      return c;
+    }
+
+    function drawEllipticalLight(ctx, cx, cy, rx, ry, rot, stops) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rot);
+      ctx.scale(1, ry / rx);
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      for (const [pos, rgba] of stops) grad.addColorStop(pos, rgba);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function paintChassisAtmosphere(canvas, finish) {
+      if (!canvas) return;
+      const s = ATMO_SPECS[finish] || ATMO_SPECS.chrome;
+      const dpr = canvasScale();
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(10, Math.round(rect.width));
+      const H = Math.max(10, Math.round(rect.height));
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      const c = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
+      ctx.fillStyle = s.base;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.globalCompositeOperation = 'screen';
+
+      // 1. Primary sculpted curved studio light beam sweeping wider across top-left into center
+      drawEllipticalLight(ctx, W * 0.24, -H * 0.04, W * 0.52, H * 0.22, -0.14, [
+        [0.0, c(s.bright, 0.24)],
+        [0.28, c(s.mid, 0.24)],
+        [0.62, c(s.deep, 0.22)],
+        [1.0, c(s.deep, 0.0)]
+      ]);
+
+      // 2. Wider luminous center-middle refractive gradient band
+      drawEllipticalLight(ctx, W * 0.48, H * 0.02, W * 0.42, H * 0.14, -0.04, [
+        [0.0, c(s.fringe, 0.18)],
+        [0.44, c(s.mid, 0.14)],
+        [1.0, c(s.deep, 0.0)]
+      ]);
+
+      // 3. Secondary subtle cool counter-light on upper-right edge
+      drawEllipticalLight(ctx, W * 0.88, -H * 0.02, W * 0.30, H * 0.15, 0.14, [
+        [0.0, c(s.cool, 0.15)],
+        [0.48, c(s.deep, 0.18)],
+        [1.0, c(s.deep, 0.0)]
+      ]);
+
+      // 4. Wider center-lower ambient light bounce behind the console seam
+      drawEllipticalLight(ctx, W * 0.54, H * 0.96, W * 0.56, H * 0.22, -0.06, [
+        [0.0, c(s.mid, 0.16)],
+        [0.48, c(s.deep, 0.15)],
+        [1.0, c(s.deep, 0.0)]
+      ]);
+
+      // 5. Fine photographic film grain overlay (eliminates 8-bit banding cleanly)
+      ctx.globalCompositeOperation = 'overlay';
+      ctx.globalAlpha = 0.055;
+      const pat = ctx.createPattern(getGrainTile(), 'repeat');
+      ctx.fillStyle = pat;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.restore();
+    }
+
+    function paintFinishRibbonCard(canvas, finish) {
+      if (!canvas) return;
+      const s = ATMO_SPECS[finish] || ATMO_SPECS.chrome;
+      const dpr = canvasScale();
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(10, Math.round(rect.width));
+      const H = Math.max(10, Math.round(rect.height));
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      const c = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
+      ctx.fillStyle = '#030305';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.globalCompositeOperation = 'screen';
+
+      // Sculpted diagonal @unseenai light ribbon with wider luminous middle band
+      drawEllipticalLight(ctx, W * 0.44, H * 0.54, W * 0.72, H * 0.56, -0.44, [
+        [0.0, c(s.mid, 0.74)],
+        [0.46, c(s.deep, 0.62)],
+        [0.82, c(s.deep, 0.18)],
+        [1.0, c(s.deep, 0.0)]
+      ]);
+
+      // Wider luminous bright crest cutting diagonally across the ribbon
+      drawEllipticalLight(ctx, W * 0.50, H * 0.50, W * 0.64, H * 0.28, -0.44, [
+        [0.0, c(s.bright, 0.78)],
+        [0.42, c(s.mid, 0.48)],
+        [1.0, c(s.mid, 0.0)]
+      ]);
+
+      // Warm/cool refractive optical edge dispersion
+      drawEllipticalLight(ctx, W * 0.30, H * 0.72, W * 0.48, H * 0.32, -0.38, [
+        [0.0, c(s.fringe, 0.62)],
+        [0.48, c(s.fringe, 0.22)],
+        [1.0, c(s.fringe, 0.0)]
+      ]);
+
+      // Cool upper-right dispersion tail
+      drawEllipticalLight(ctx, W * 0.76, H * 0.22, W * 0.44, H * 0.32, -0.46, [
+        [0.0, c(s.cool, 0.52)],
+        [0.54, c(s.deep, 0.28)],
+        [1.0, c(s.deep, 0.0)]
+      ]);
+
+      // Wider bright pearl core along the middle beam crest
+      drawEllipticalLight(ctx, W * 0.48, H * 0.52, W * 0.42, H * 0.11, -0.44, [
+        [0.0, 'rgba(255,255,255,0.44)'],
+        [0.58, c(s.bright, 0.18)],
+        [1.0, 'rgba(255,255,255,0)']
+      ]);
+
+      // Authentic photographic 35mm grain (unseenai signature texture!)
+      ctx.globalCompositeOperation = 'overlay';
+      ctx.globalAlpha = 0.14;
+      const pat = ctx.createPattern(getGrainTile(), 'repeat');
+      ctx.fillStyle = pat;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // RETAINED PRECISION MACHINED BLACK ROTARY KNOB GENERATOR
+    // =========================================================================
+    let knobSeq = 0;
+    function knobHtml({ label, val, pct = 0.5, size = 48, hero = false, accent = null, dimmed = false, id = '' }) {
+      const r = size * 0.39;
+      const cx = size / 2;
+      const cy = size / 2;
+      const startDeg = 135;
+      const sweep = 270;
+      const endDeg = startDeg + sweep * Math.max(0, Math.min(1, pct));
+
+      function polar(deg, rad) {
+        const a = (deg * Math.PI) / 180;
+        return [cx + Math.cos(a) * rad, cy + Math.sin(a) * rad];
+      }
+
+      function arcPath(a0, a1, rad) {
+        const [x0, y0] = polar(a0, rad);
+        const [x1, y1] = polar(a1, rad);
+        const large = a1 - a0 > 180 ? 1 : 0;
+        return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${rad.toFixed(2)} ${rad.toFixed(2)} 0 ${large} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+      }
+
+      let ticks = '';
+      const tickCount = hero ? 15 : 11;
+      for (let i = 0; i < tickCount; i++) {
+        const a = startDeg + (sweep * i) / (tickCount - 1);
+        const [tx0, ty0] = polar(a, r + (hero ? 5.6 : 4.0));
+        const [tx1, ty1] = polar(a, r + (hero ? 8.4 : 6.0));
+        const lit = a <= endDeg + 1;
+        ticks += `<line x1="${tx0.toFixed(1)}" y1="${ty0.toFixed(1)}" x2="${tx1.toFixed(1)}" y2="${ty1.toFixed(1)}"
+          stroke="${lit ? (accent || 'var(--acc)') : 'rgba(255,255,255,0.14)'}"
+          stroke-opacity="${lit ? (dimmed ? 0.25 : 0.78) : 0.55}"
+          stroke-width="${hero ? 1.25 : 1}" stroke-linecap="round"/>`;
+      }
+
+      const [nx0, ny0] = polar(endDeg, r * 0.28);
+      const [nx1, ny1] = polar(endDeg, r * 0.72);
+      const strokeCol = accent || 'var(--acc)';
+      const uid = 'kb' + (++knobSeq);
+
+      return `
+        <div class="knob-wrap ${hero ? 'hero' : ''} ${dimmed ? 'is-dimmed' : ''}" ${id ? `id="${id}"` : ''}>
+          ${label ? `<div class="knob-label">${label}</div>` : ''}
+          <svg class="knob-svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+            <defs>
+              <linearGradient id="${uid}-cap" x1="0" y1="0" x2="0.2" y2="1">
+                <stop offset="0%" stop-color="rgba(255,255,255,0.19)"/>
+                <stop offset="32%" stop-color="var(--panel-hi)"/>
+                <stop offset="100%" stop-color="var(--well)"/>
+              </linearGradient>
+              <linearGradient id="${uid}-rim" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="rgba(255,255,255,0.42)"/>
+                <stop offset="48%" stop-color="rgba(255,255,255,0.08)"/>
+                <stop offset="100%" stop-color="rgba(0,0,0,0.78)"/>
+              </linearGradient>
+              <linearGradient id="${uid}-glass" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="rgba(255,255,255,0.24)"/>
+                <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
+              </linearGradient>
+            </defs>
+            ${ticks}
+            <path d="${arcPath(startDeg, startDeg + sweep, r + 1)}" fill="none" stroke="rgba(255,255,255,0.085)" stroke-width="${hero ? 3.2 : 2.3}" stroke-linecap="round"/>
+            ${pct > 0.01 ? `<path d="${arcPath(startDeg, endDeg, r + 1)}" fill="none" stroke="${strokeCol}" stroke-opacity="0.24" stroke-width="${hero ? 6.8 : 4.6}" stroke-linecap="round"/>` : ''}
+            ${pct > 0.01 ? `<path d="${arcPath(startDeg, endDeg, r + 1)}" fill="none" stroke="${strokeCol}" stroke-width="${hero ? 3.2 : 2.3}" stroke-linecap="round"/>` : ''}
+            <circle cx="${cx}" cy="${cy}" r="${(r * 0.80).toFixed(2)}" fill="url(#${uid}-cap)" stroke="url(#${uid}-rim)" stroke-width="1.2"/>
+            <ellipse cx="${cx}" cy="${(cy - r * 0.30).toFixed(2)}" rx="${(r * 0.50).toFixed(2)}" ry="${(r * 0.28).toFixed(2)}" fill="url(#${uid}-glass)"/>
+            <line x1="${nx0.toFixed(2)}" y1="${ny0.toFixed(2)}" x2="${nx1.toFixed(2)}" y2="${ny1.toFixed(2)}"
+              stroke="var(--bone)" stroke-width="${hero ? 2.3 : 1.75}" stroke-linecap="round"/>
+          </svg>
+          <div class="knob-val">${val}</div>
+        </div>
+      `;
+    }
+
+    function selectHtml(text, { sm = false, width = null } = {}) {
+      return `<button type="button" class="hw-select ${sm ? 'sm' : ''}" ${width ? `style="min-width:${width}px;"` : ''}><span>${text}</span>${ICON_CHEVRON}</button>`;
+    }
+
+    function faderHtml(val, pct, width = 64) {
+      return `
+        <div class="hw-fader">
+          <div class="hw-fader-track" style="width:${width}px;">
+            <div class="hw-fader-fill" style="width:${pct}%;"></div>
+            <div class="hw-fader-cap" style="left:${pct}%;"></div>
+          </div>
+          <span class="hw-fader-val">${val}</span>
+        </div>
+      `;
+    }
+
+    function ledMeterHtml(litL = 9, litR = 8) {
+      const makeRow = (lit) => {
+        let cells = '';
+        for (let i = 0; i < 12; i++) {
+          const cls = i < lit ? (i >= 10 ? 'ok' : i >= 8 ? 'hi' : 'lit') : '';
+          cells += `<span class="led-cell ${cls}"></span>`;
+        }
+        return `<div class="led-row">${cells}</div>`;
+      };
+      return `<div class="led-meter" aria-label="Stereo output level">${makeRow(litL)}${makeRow(litR)}</div>`;
+    }
+
+    function finishSelectorHtml() {
+      return `
+        <div class="finish-selector" role="group" aria-label="Hardware finish">
+          <button type="button" class="finish-opt ${currentFinish === 'chrome' ? 'active' : ''}" data-f="chrome" title="Chrome finish"><span>CHR</span><i></i></button>
+          <button type="button" class="finish-opt ${currentFinish === 'frost' ? 'active' : ''}" data-f="frost" title="Frost finish"><span>FRS</span><i></i></button>
+          <button type="button" class="finish-opt ${currentFinish === 'lime' ? 'active' : ''}" data-f="lime" title="Lime finish"><span>LIM</span><i></i></button>
+        </div>
+      `;
+    }
+
+    function iconSrc(file, finish = currentFinish) {
+      if (finish === 'frost') return `./icons/frost/${file}`;
+      if (finish === 'lime') return `./icons/lime/${file}`;
+      return `../../../assets/icons/${file}`;
+    }
+
+    function headerHtml({ name, icon, preset, centerHtml = null, rightHtml = '' }) {
+      const center = centerHtml || `
+        <div class="preset-slot">
+          <button type="button" class="preset-step" aria-label="Previous preset">${ICON_PREV}</button>
+          <div class="preset-readout">
+            <span class="preset-name">${preset}</span>
+          </div>
+          <button type="button" class="preset-step" aria-label="Next preset">${ICON_NEXT}</button>
+        </div>
+        <button type="button" class="ghost-icon" aria-label="Save preset" title="Save preset">${ICON_SAVE}</button>
+        <button type="button" class="ghost-icon" aria-label="Undo" title="Undo">${ICON_UNDO}</button>
+        <button type="button" class="ghost-icon" aria-label="Redo" title="Redo" disabled>${ICON_REDO}</button>
+      `;
+      return `
+        <header class="plugin-header">
+          <div class="header-left">
+            <div class="brand-mark"><img src="${iconSrc(icon)}" alt=""></div>
+            <span class="brand-wordmark">${name}</span>
+          </div>
+          <div class="header-center">${center}</div>
+          <div class="header-right">
+            ${rightHtml}
+            ${finishSelectorHtml()}
+          </div>
+        </header>
+      `;
+    }
+
+    function footerHtml({ leftBtns, faders }) {
+      const faderItems = faders.map(f => `
+        <div class="out-group">
+          <span class="out-lbl">${f.label}</span>
+          ${faderHtml(f.val, f.pct, f.w || 64)}
+        </div>
+      `).join('');
+      return `
+        <footer class="plugin-footer">
+          <div class="footer-left">${leftBtns}</div>
+          <div class="footer-brand">
+            <span>CHAINED UP AUDIO</span>
+            ${STAR_SVG}
+          </div>
+          <div class="footer-right">
+            ${faderItems}
+            ${ledMeterHtml(9, 8)}
+          </div>
+        </footer>
+      `;
+    }
+
+    function chassisShell(inner) {
+      return `
+        <div class="plugin-chassis">
+          <canvas class="atmo-canvas" id="atmo-canvas"></canvas>
+          <div class="chassis-top-edge"></div>
+          ${inner}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // FLAGSHIP PLUGIN TEMPLATES
+    // =========================================================================
+    const TEMPLATES = {
+      hub() {
+        const plugins = [
+          { name: 'UMBRA', cat: 'MULTIBAND RESONANCE SUPPRESSOR', icon: 'umbra.png', fmts: ['VST3', 'AU'] },
+          { name: 'TRANZIT', cat: 'SPECTRAL SIDECHAINING', icon: 'tranzit.png', fmts: ['VST3', 'AU'] },
+          { name: 'FUZION', cat: 'SUB & MID GLUE', icon: 'fuzion.png', fmts: ['VST3', 'AU'] },
+          { name: 'ECLIPZE', cat: 'REFERENCE A/B CHECKER', icon: 'eclipze.png', fmts: ['VST3', 'AU'] },
+          { name: 'QUAZAR', cat: 'PITCH-TRACKED SUB ENHANCER', icon: 'quazar.png', fmts: ['VST3', 'AU'] },
+          { name: 'IMPLOZION', cat: 'REVERSE REVERB RISER', icon: 'implozion.png', fmts: ['VST3', 'AU'] },
+          { name: 'PRYZM', cat: 'CHORD PROGRESSION WRITER', icon: 'pryzm.png', fmts: ['VST3', 'AU'] },
+          { name: 'STARBURZT', cat: 'MULTIBAND TRANSIENT SHAPER', icon: 'starburzt.png', fmts: ['VST3', 'AU'] },
+          { name: 'SEIZMIC', cat: 'HOUSE BASSLINE GENERATOR', icon: 'seizmic.png', fmts: ['VST3', 'AU'] },
+          { name: 'SEIZMIC FX', cat: 'LIVE MIDI BASSLINE FX', icon: 'seizmic.png', fmts: ['VST3', 'AUMI'] },
+          { name: 'CHRONOZ', cat: 'AUTO VOCAL WARPER', icon: 'chronoz.png', fmts: ['VST3', 'AU'] },
+          { name: 'VAULTZ', cat: 'SAMPLE LIBRARY ORGANIZER', icon: 'vaultz.png', fmts: ['VST3', 'AU'] }
+        ];
+
+        return chassisShell(`
+          <header class="plugin-header hub-header">
+            <div class="header-left">
+              <div class="mac-lights" aria-hidden="true">
+                <span class="mac-dot" style="background:#ff5f57;"></span>
+                <span class="mac-dot" style="background:#febc2e;"></span>
+                <span class="mac-dot" style="background:#28c840;"></span>
+              </div>
+              <div class="brand-mark"><img src="${iconSrc('hub.png')}" alt=""></div>
+              <span class="brand-wordmark">CHAINED UP AUDIO HUB</span>
+            </div>
+
+            <div class="header-center">
+              <div class="seg-rocker">
+                <button type="button" class="seg-btn is-on">PLUGINS</button>
+                <button type="button" class="seg-btn">LICENSES</button>
+                <button type="button" class="seg-btn">SETTINGS</button>
+              </div>
+            </div>
+
+            <div class="header-right">
+              <button type="button" class="hw-key">RESCAN</button>
+              <button type="button" class="hw-key is-primary">ACTIVATE KEY</button>
+            </div>
+          </header>
+
+          <div class="hub-subbar">
+            <div class="seg-rocker sm is-quiet">
+              <button type="button" class="seg-btn is-on">ALL (12)</button>
+              <button type="button" class="seg-btn">MIXING (7)</button>
+              <button type="button" class="seg-btn">WRITING (3)</button>
+              <button type="button" class="seg-btn">TOOLS (2)</button>
+            </div>
+            <div class="search-slot hub-search">
+              ${ICON_SEARCH}
+              <span>SEARCH</span>
+            </div>
+          </div>
+
+          <section class="hub-grid-stage">
+            ${plugins.map(pl => `
+              <div class="hub-card">
+                <span class="hub-card-ver">V2.0.1</span>
+                <div class="hub-card-body">
+                  <div class="hub-card-icon"><img src="${iconSrc(pl.icon)}" alt=""></div>
+                  <div class="hub-card-name">${pl.name}</div>
+                  <div class="hub-card-cat">${pl.cat}</div>
+                </div>
+                <div class="hub-card-foot">
+                  <div class="hub-fmt-group">
+                    ${pl.fmts.map(f => `<span class="hub-fmt">${f}</span>`).join('')}
+                  </div>
+                  <div class="hub-status-wrap">
+                    <span class="hub-installed">INSTALLED</span>
+                    <button type="button" class="hub-more" aria-label="Plugin options">···</button>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </section>
+
+          <footer class="plugin-footer hub-footer">
+            <div class="footer-left">
+              <span class="mono-telemetry is-live">LICENSED</span>
+            </div>
+            <div class="footer-brand">
+              <span>CHAINED UP AUDIO</span>
+              ${STAR_SVG}
+            </div>
+            <div class="footer-right">
+              <button type="button" class="hw-key sm">CHECK UPDATES</button>
+            </div>
+          </footer>
+        `);
+      },
+
+      umbra() {
+        return chassisShell(`
+          ${headerHtml({
+            name: 'UMBRA',
+            desc: 'Resonance Suppressor & Dynamic EQ',
+            icon: 'umbra.png',
+            presetIdx: '04',
+            preset: 'Vocal De-Harsh',
+            rightHtml: `
+              <span class="mono-telemetry">42.7 ms</span>
+              ${selectHtml('Standard', { width: 92 })}
+              <button type="button" class="hw-key" aria-pressed="false">Sidechain</button>
+            `
+          })}
+
+          <section class="visual-stage">
+            <div class="display-aperture">
+              <div class="aperture-hud">
+                <div class="hud-legend">
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--acc-hi);"></i>OUTPUT</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:rgba(240,240,240,0.45);"></i>INPUT</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--acc);"></i>SHAPING</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--ink-1);"></i>EQ</span>
+                </div>
+              </div>
+              <canvas class="display-canvas" id="main-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="control-deck" style="height:234px;">
+            <div class="deck-module" style="width:444px;flex-shrink:0;">
+              <div class="module-head">
+                <div class="module-title-group">
+                  <span class="module-title">Resonance</span>
+                  <button type="button" class="hw-key sm is-primary" aria-pressed="true">On</button>
+                </div>
+                <div class="bar-meter">
+                  <span class="bar-meter-lbl">MAX CUT</span>
+                  <div class="bar-meter-rail"><div class="bar-meter-fill" style="width:58%;"></div></div>
+                  <span class="bar-meter-val" id="umbra-max-cut">-7.7 dB</span>
+                </div>
+              </div>
+
+              <div style="display:flex;align-items:stretch;gap:16px;flex:1;">
+                <div class="macro-bay" style="width:154px;">
+                  ${knobHtml({ label: 'DEPTH', val: '8.0 dB', pct: 0.67, size: 84, hero: true, id: 'umbra-depth-knob' })}
+                  <div style="display:flex;gap:4px;width:100%;">
+                    ${selectHtml('Soft', { sm: true, width: 60 })}
+                    ${selectHtml('L/R', { sm: true, width: 54 })}
+                  </div>
+                </div>
+
+                <div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:12px;">
+                  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+                    ${knobHtml({ label: 'SHARP', val: '5.00', pct: 0.50, size: 46 })}
+                    ${knobHtml({ label: 'SELECT', val: '6.00', pct: 0.60, size: 46 })}
+                    ${knobHtml({ label: 'LINK', val: '100%', pct: 1.00, size: 46 })}
+                  </div>
+                  <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;padding:0 24px;">
+                    ${knobHtml({ label: 'ATTACK', val: '5.0 ms', pct: 0.25, size: 46 })}
+                    ${knobHtml({ label: 'RELEASE', val: '100 ms', pct: 0.45, size: 46 })}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="flex:1;">
+              <div class="module-head">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <div class="band-row" role="group" aria-label="EQ bands">
+                    <button type="button" class="band-key is-on"><span class="band-key-led" style="background:var(--acc);"></span>1</button>
+                    <button type="button" class="band-key"><span class="band-key-led" style="background:#60a5fa;"></span>2</button>
+                    <button type="button" class="band-key">3</button>
+                    <button type="button" class="band-key"><span class="band-key-led" style="background:#4ade80;"></span>4</button>
+                    <button type="button" class="band-key">5</button>
+                    <button type="button" class="band-key">6</button>
+                    <button type="button" class="band-key"><span class="band-key-led" style="background:#eb72b0;"></span>7</button>
+                    <button type="button" class="band-key">8</button>
+                  </div>
+                  <button type="button" class="hw-key sm is-lit" aria-pressed="true">On</button>
+                  ${selectHtml('Low Cut', { sm: true, width: 88 })}
+                  ${selectHtml('24 dB/oct', { sm: true, width: 88 })}
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <button type="button" class="hw-key sm" aria-pressed="false">Auto Rel</button>
+                  <button type="button" class="hw-key sm is-lit" aria-pressed="true">Dynamic</button>
+                </div>
+              </div>
+
+              <div style="display:grid;grid-template-columns:repeat(3,1fr) 56px 2px repeat(4,1fr);align-items:center;gap:8px;flex:1;">
+                ${knobHtml({ label: 'FREQ', val: '58 Hz', pct: 0.22, size: 50 })}
+                ${knobHtml({ label: 'GAIN', val: '0.0 dB', pct: 0.50, size: 50, dimmed: true })}
+                ${knobHtml({ label: 'Q', val: '0.71', pct: 0.34, size: 50 })}
+                <div class="live-gain-col">
+                  <span class="knob-label">LIVE</span>
+                  <div class="live-gain-rail"><span class="live-gain-zero"></span><span class="live-gain-bar"></span></div>
+                  <span class="knob-val">-4.2 dB</span>
+                </div>
+                <div class="deck-seam" style="height:64px;margin:0;"></div>
+                ${knobHtml({ label: 'THRESH', val: '-30.0 dB', pct: 0.45, size: 48, dimmed: true })}
+                ${knobHtml({ label: 'RANGE', val: '-6.0 dB', pct: 0.32, size: 48, dimmed: true })}
+                ${knobHtml({ label: 'ATTACK', val: '10.0 ms', pct: 0.28, size: 48, dimmed: true })}
+                ${knobHtml({ label: 'RELEASE', val: '120 ms', pct: 0.46, size: 48, dimmed: true })}
+              </div>
+            </div>
+          </section>
+
+          ${footerHtml({
+            leftBtns: `
+              <button type="button" class="hw-key sm" aria-pressed="false">Bypass</button>
+              <button type="button" class="hw-key sm" aria-pressed="false">Delta</button>
+            `,
+            faders: [
+              { label: 'Mix', val: '100%', pct: 100 },
+              { label: 'Out', val: '0.0 dB', pct: 50 }
+            ]
+          })}
+        `);
+      },
+
+      tranzit() {
+        return chassisShell(`
+          ${headerHtml({
+            name: 'TRANZIT',
+            desc: 'Kick / Bass Spectral Ducker',
+            icon: 'tranzit.png',
+            presetIdx: '02',
+            preset: 'Tight Club Pump',
+            rightHtml: `
+              <span class="mono-telemetry is-live">LOCKED</span>
+              <div class="seg-rocker">
+                <button type="button" class="seg-btn is-on">Curve</button>
+                <button type="button" class="seg-btn">Spectrum</button>
+              </div>
+              ${selectHtml('10 ms', { width: 68 })}
+              <button type="button" class="hw-key" aria-pressed="false">Listen Kick</button>
+            `
+          })}
+
+          <section class="visual-stage">
+            <div class="display-aperture">
+              <div class="aperture-hud">
+                <div class="hud-legend">
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--ref);"></i>KICK</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--alt);opacity:0.7;"></i>PRE-DUCK</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--acc);"></i>DUCKED</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--ink-1);"></i>CURVE</span>
+                </div>
+              </div>
+              <canvas class="display-canvas" id="main-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="control-deck" style="height:210px;">
+            <div class="deck-module" style="width:436px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Ducking Amount</span>
+                <span class="mono-telemetry">1/4 · 484 ms</span>
+              </div>
+              <div style="display:flex;align-items:stretch;gap:16px;flex:1;">
+                <div class="macro-bay" style="width:138px;">
+                  ${knobHtml({ label: 'DEPTH', val: '12.0 dB', pct: 0.78, size: 86, hero: true })}
+                </div>
+                <div style="flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-items:center;">
+                  ${knobHtml({ label: 'THRESH', val: '-18 dB', pct: 0.48, size: 50 })}
+                  ${knobHtml({ label: 'RANGE', val: '18 dB', pct: 0.62, size: 50 })}
+                  ${knobHtml({ label: 'PREC', val: '50%', pct: 0.50, size: 50 })}
+                </div>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:368px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Trigger &amp; Band Split</span>
+                <button type="button" class="hw-key sm is-lit" aria-pressed="true">Duck Below</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;align-content:center;flex:1;">
+                <div class="param-row"><span class="param-key">Trigger</span>${selectHtml('Audio', { sm: true, width: 96 })}</div>
+                <div class="param-row"><span class="param-key">Curve</span>${selectHtml('Tight', { sm: true, width: 96 })}</div>
+                <div class="param-row"><span class="param-key">Length</span>${selectHtml('1/4', { sm: true, width: 96 })}</div>
+                <div class="param-row"><span class="param-key">Split</span>${faderHtml('320 Hz', 68, 56)}</div>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="flex:1;">
+              <div class="module-head">
+                <span class="module-title">ENVELOPE</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'ATTACK', val: '1.0 ms', pct: 0.14, size: 50, dimmed: true })}
+                ${knobHtml({ label: 'HOLD', val: '15 ms', pct: 0.28, size: 50, dimmed: true })}
+                ${knobHtml({ label: 'RELEASE', val: '90 ms', pct: 0.44, size: 50, dimmed: true })}
+              </div>
+            </div>
+          </section>
+
+          ${footerHtml({
+            leftBtns: `
+              <button type="button" class="hw-key sm" aria-pressed="false">Bypass</button>
+              <button type="button" class="hw-key sm" aria-pressed="false">Delta</button>
+            `,
+            faders: [
+              { label: 'Mix', val: '100%', pct: 100 },
+              { label: 'Out', val: '0.0 dB', pct: 50 }
+            ]
+          })}
+        `);
+      },
+
+      fuzion() {
+        return chassisShell(`
+          ${headerHtml({
+            name: 'FUZION',
+            desc: 'Sub & Top Bass Glue',
+            icon: 'fuzion.png',
+            presetIdx: '01',
+            preset: 'One Unit',
+            rightHtml: `
+              <div class="out-group">
+                <span class="out-lbl">XO</span>
+                ${faderHtml('110 Hz', 48, 56)}
+              </div>
+              <div class="seg-rocker">
+                <button type="button" class="seg-btn is-on">Bus</button>
+                <button type="button" class="seg-btn">Layers</button>
+              </div>
+            `
+          })}
+
+          <section class="visual-stage">
+            <div class="display-aperture">
+              <div class="aperture-hud">
+                <div class="hud-legend">
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--alt);"></i>Sub (phase locked)</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--acc-hi);"></i>Top bass</span>
+                </div>
+              </div>
+              <div class="hud-instrument" style="top:40px;right:24px;width:152px;">
+                <span class="hud-kicker">COHESION</span>
+                <div class="hud-metric" style="margin-top:4px;">89%</div>
+                <div class="bar-meter-rail" style="width:100%;margin-top:8px;"><div class="bar-meter-fill" style="width:89%;"></div></div>
+              </div>
+              <canvas class="display-canvas" id="main-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="control-deck" style="height:194px;">
+            <div class="deck-module" style="width:320px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Compress</span>
+                <button type="button" class="hw-key sm is-lit" aria-pressed="true">Auto Rel</button>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'THRESH', val: '-20 dB', pct: 0.52, size: 48 })}
+                ${knobHtml({ label: 'RATIO', val: '3.0:1', pct: 0.44, size: 48 })}
+                ${knobHtml({ label: 'ATTACK', val: '10 ms', pct: 0.25, size: 48 })}
+                ${knobHtml({ label: 'RELEASE', val: '120 ms', pct: 0.45, size: 48 })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:164px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Link &amp; Follow</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'LINK', val: '100%', pct: 1.00, size: 48 })}
+                ${knobHtml({ label: 'FOLLOW', val: '50%', pct: 0.50, size: 48 })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:248px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Align &amp; Bind</span>
+                <button type="button" class="hw-key sm" aria-pressed="false">Auto Phase</button>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'ROTATE', val: '0°', pct: 0.50, size: 48, dimmed: true })}
+                ${knobHtml({ label: 'BRIDGE', val: '25%', pct: 0.25, size: 48 })}
+                ${knobHtml({ label: 'GLUE', val: '35%', pct: 0.35, size: 48 })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="flex:1;">
+              <div class="module-head">
+                <span class="module-title">Stereo</span>
+                <button type="button" class="hw-key sm is-lit" aria-pressed="true">Mono Sub</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:16px;flex:1;">
+                ${knobHtml({ label: 'TAPER', val: '1.0 oct', pct: 0.45, size: 48 })}
+                <div style="flex:1;display:flex;flex-direction:column;gap:8px;">
+                  <span class="param-key">Monitor</span>
+                  <div class="seg-rocker sm is-quiet" style="width:100%;">
+                    <button type="button" class="seg-btn is-on" style="flex:1;">Both</button>
+                    <button type="button" class="seg-btn" style="flex:1;">Sub</button>
+                    <button type="button" class="seg-btn" style="flex:1;">Top</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          ${footerHtml({
+            leftBtns: `
+              <button type="button" class="hw-key sm" aria-pressed="false">Bypass</button>
+              <button type="button" class="hw-key sm is-lit" aria-pressed="true">Auto Gain</button>
+            `,
+            faders: [
+              { label: 'Mix', val: '100%', pct: 100 },
+              { label: 'Out', val: '0.0 dB', pct: 50 }
+            ]
+          })}
+        `);
+      },
+
+      quazar() {
+        return chassisShell(`
+          ${headerHtml({
+            name: 'QUAZAR',
+            desc: 'Pitch-Tracking Bass Enhancer',
+            icon: 'quazar.png',
+            presetIdx: '07',
+            preset: 'Deep Sub Lock',
+            rightHtml: `
+              <button type="button" class="hw-key is-lit" aria-pressed="true">Listen &amp; Fit</button>
+              <div class="seg-rocker">
+                <button type="button" class="seg-btn is-on">Audio</button>
+                <button type="button" class="seg-btn">MIDI</button>
+              </div>
+            `
+          })}
+
+          <section class="visual-stage">
+            <div class="display-aperture">
+              <div class="aperture-hud">
+                <div class="hud-legend">
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--alt);"></i>Input bass</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--acc-hi);"></i>Phase-locked sub + harmonics</span>
+                </div>
+              </div>
+              <div class="hud-instrument" style="top:44px;right:44px;min-width:160px;">
+                <div class="hud-kicker">Tracked Pitch</div>
+                <div style="display:flex;align-items:baseline;gap:12px;margin-top:4px;">
+                  <span class="hud-metric">A1</span>
+                  <span class="hud-sub">55.0 Hz  +0 ct</span>
+                </div>
+                <div class="mono-telemetry is-live" style="padding:0;margin-top:8px;">PHASE LOCKED</div>
+              </div>
+              <canvas class="display-canvas" id="main-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="control-deck" style="height:202px;">
+            <div class="deck-module" style="width:316px;flex-shrink:0;">
+              <div class="module-head">
+                <div class="module-title-group">
+                  <span class="module-title">Sub &amp; Root</span>
+                  <button type="button" class="hw-key sm is-primary" aria-pressed="true">Sub</button>
+                </div>
+                <div class="seg-rocker sm is-quiet">
+                  <button type="button" class="seg-btn">0</button>
+                  <button type="button" class="seg-btn is-on">-1</button>
+                  <button type="button" class="seg-btn">-2</button>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'LEVEL', val: '0.0 dB', pct: 0.65, size: 48 })}
+                ${knobHtml({ label: 'SHAPE', val: '24%', pct: 0.24, size: 48 })}
+                ${knobHtml({ label: 'ROOT', val: '+6.0 dB', pct: 0.62, size: 48 })}
+                ${knobHtml({ label: 'WIDTH', val: '50%', pct: 0.50, size: 48 })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:156px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Harmonics</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'LEVEL', val: '-6.0 dB', pct: 0.42, size: 48 })}
+                ${knobHtml({ label: 'TONE', val: '40%', pct: 0.40, size: 48 })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:356px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Saturation &amp; Tone</span>
+                <div class="seg-rocker sm is-quiet">
+                  <button type="button" class="seg-btn is-on">Warm</button>
+                  <button type="button" class="seg-btn">Tube</button>
+                  <button type="button" class="seg-btn">Fuzz</button>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'DRIVE', val: '18%', pct: 0.18, size: 46 })}
+                ${knobHtml({ label: 'COMP', val: '25%', pct: 0.25, size: 46 })}
+                ${knobHtml({ label: 'LOW', val: '+1.2', pct: 0.56, size: 46 })}
+                ${knobHtml({ label: 'MID', val: '0.0', pct: 0.50, size: 46 })}
+                ${knobHtml({ label: 'HIGH', val: '-0.8', pct: 0.45, size: 46 })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="flex:1;">
+              <div class="module-head">
+                <span class="module-title">Tracking</span>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;justify-content:center;flex:1;">
+                <div class="param-row"><span class="param-key">Range</span>${selectHtml('35–500 Hz', { sm: true, width: 100 })}</div>
+                <div class="param-row"><span class="param-key">Sens</span>${faderHtml('55%', 55, 48)}</div>
+                <div class="param-row"><span class="param-key">Glide</span>${faderHtml('10 ms', 28, 48)}</div>
+              </div>
+            </div>
+          </section>
+
+          ${footerHtml({
+            leftBtns: `
+              <button type="button" class="hw-key sm" aria-pressed="false">Bypass</button>
+              <button type="button" class="hw-key sm is-lit" aria-pressed="true">Auto Gain</button>
+            `,
+            faders: [
+              { label: 'Mix', val: '100%', pct: 100 },
+              { label: 'Out', val: '0.0 dB', pct: 50 }
+            ]
+          })}
+        `);
+      },
+
+      starburzt() {
+        return chassisShell(`
+          ${headerHtml({
+            name: 'STARBURZT',
+            desc: 'Adaptive Transient Processor',
+            icon: 'starburzt.png',
+            presetIdx: '03',
+            preset: 'Tame Hi-Hat Bite',
+            rightHtml: `
+              <span class="mono-telemetry">21.3 ms</span>
+              ${selectHtml('Medium Window', { width: 120 })}
+              <button type="button" class="hw-key" aria-pressed="false">Hi-Res</button>
+            `
+          })}
+
+          <section class="visual-stage">
+            <div class="display-aperture">
+              <div class="aperture-hud">
+                <div class="hud-legend">
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--acc-hi);"></i>OUTPUT</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:rgba(240,240,240,0.45);"></i>INPUT</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--acc);"></i>SHAPING</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--ink-1);"></i>SENSITIVITY</span>
+                </div>
+              </div>
+              <canvas class="display-canvas" id="main-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="control-deck" style="height:224px;">
+            <div class="deck-module" style="width:476px;flex-shrink:0;">
+              <div class="module-head">
+                <div class="module-title-group">
+                  <span class="module-title">Transients</span>
+                  <div class="seg-rocker sm" id="sb-mode-rocker">
+                    <button type="button" class="seg-btn is-on" data-sb-mode="cut">Cut</button>
+                    <button type="button" class="seg-btn" data-sb-mode="boost">Boost</button>
+                  </div>
+                </div>
+                <div class="bar-meter">
+                  <span class="bar-meter-lbl">PEAK CUT</span>
+                  <div class="bar-meter-rail"><div class="bar-meter-fill" style="width:74%;"></div></div>
+                  <span class="bar-meter-val">-10.2 dB</span>
+                </div>
+              </div>
+              <div style="display:flex;align-items:stretch;gap:16px;flex:1;">
+                <div class="macro-bay" style="width:138px;">
+                  ${knobHtml({ label: 'DEPTH', val: '10.0 dB', pct: 0.72, size: 86, hero: true })}
+                </div>
+                <div style="flex:1;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-items:center;">
+                  ${knobHtml({ label: 'SENS', val: '6.00', pct: 0.60, size: 48 })}
+                  ${knobHtml({ label: 'SHARP', val: '3.50', pct: 0.38, size: 48 })}
+                  ${knobHtml({ label: 'DECAY', val: '2.50', pct: 0.30, size: 48 })}
+                  ${knobHtml({ label: 'LF / HF', val: '5.00', pct: 0.50, size: 48 })}
+                </div>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="flex:1;">
+              <div class="module-head">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <div class="band-row" role="group" aria-label="Sensitivity bands">
+                    <button type="button" class="band-key"><span class="band-key-led" style="background:var(--acc);"></span>L</button>
+                    <button type="button" class="band-key"><span class="band-key-led" style="background:#60a5fa;"></span>1</button>
+                    <button type="button" class="band-key is-on"><span class="band-key-led" style="background:#2dd4bf;"></span>2</button>
+                    <button type="button" class="band-key"><span class="band-key-led" style="background:#4ade80;"></span>3</button>
+                    <button type="button" class="band-key"><span class="band-key-led" style="background:var(--ref);"></span>H</button>
+                  </div>
+                  <button type="button" class="hw-key sm is-lit" style="--band-c:#2dd4bf;" aria-pressed="true">On</button>
+                  ${selectHtml('Bell', { sm: true, width: 72 })}
+                  <button type="button" class="hw-key sm" aria-pressed="false">Listen</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="param-key">Stereo</span>
+                  ${selectHtml('L/R', { sm: true, width: 64 })}
+                </div>
+              </div>
+
+              <div style="display:grid;grid-template-columns:repeat(3,1fr) 2px repeat(3,1fr);align-items:center;gap:12px;flex:1;">
+                ${knobHtml({ label: 'FREQ', val: '1.20 kHz', pct: 0.56, size: 50, accent: '#2dd4bf' })}
+                ${knobHtml({ label: 'WEIGHT', val: '+2.0 dB', pct: 0.62, size: 50, accent: '#2dd4bf' })}
+                ${knobHtml({ label: 'WIDTH', val: '1.00', pct: 0.46, size: 50, accent: '#2dd4bf' })}
+                <div class="deck-seam" style="height:64px;margin:0;"></div>
+                ${knobHtml({ label: 'LINK', val: '100%', pct: 1.00, size: 48 })}
+                ${knobHtml({ label: 'LEFT', val: '100%', pct: 1.00, size: 48 })}
+                ${knobHtml({ label: 'RIGHT', val: '100%', pct: 1.00, size: 48 })}
+              </div>
+            </div>
+          </section>
+
+          ${footerHtml({
+            leftBtns: `
+              <button type="button" class="hw-key sm" aria-pressed="false">Bypass</button>
+              <button type="button" class="hw-key sm" aria-pressed="false">Delta</button>
+            `,
+            faders: [
+              { label: 'Mix', val: '100%', pct: 100 },
+              { label: 'Trim', val: '0.0 dB', pct: 50 }
+            ]
+          })}
+        `);
+      },
+
+      eclipze() {
+        return chassisShell(`
+          ${headerHtml({
+            name: 'ECLIPZE',
+            desc: 'Reference A/B Checker',
+            icon: 'eclipze.png',
+            centerHtml: `
+              <div class="band-row" role="group" aria-label="Reference slots">
+                <button type="button" class="band-key is-on"><span class="band-key-led" style="background:var(--acc);"></span>1</button>
+                <button type="button" class="band-key">2</button>
+                <button type="button" class="band-key">3</button>
+                <button type="button" class="band-key">4</button>
+              </div>
+              <button type="button" class="hw-key">Load Track</button>
+              <button type="button" class="hw-key" style="opacity:0.55;">Clear</button>
+            `,
+            rightHtml: `
+              <span class="mono-telemetry is-live">Club Master.wav</span>
+              ${selectHtml('Match 10 s', { width: 96 })}
+            `
+          })}
+
+          <section class="visual-stage">
+            <div class="display-aperture">
+              <canvas class="display-canvas" id="main-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="control-deck" style="height:196px;">
+            <div class="deck-module" style="width:320px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">MONITOR</span>
+              </div>
+              <div class="ab-pair" style="margin:auto 0;">
+                <button type="button" class="ab-pad is-on">
+                  <span class="ab-title">MIX</span>
+                </button>
+                <button type="button" class="ab-pad">
+                  <span class="ab-title">REF</span>
+                  <span class="ab-sub">CLUB MASTER.WAV</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="flex:1;">
+              <div class="module-head">
+                <span class="module-title">LEVEL MATCH &amp; LOUDNESS</span>
+                <button type="button" class="hw-key sm is-lit" aria-pressed="true">Auto Match</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:24px;flex:1;">
+                <div style="min-width:128px;">
+                  <div class="hud-kicker">DELTA GAIN</div>
+                  <div class="hud-metric" style="color:var(--ref);margin-top:4px;">+3.7 dB</div>
+                </div>
+                <div style="flex:1;display:flex;flex-direction:column;gap:12px;">
+                  <div style="display:flex;align-items:center;gap:12px;">
+                    <span class="param-key" style="width:32px;">MIX</span>
+                    <div class="bar-meter-rail" style="flex:1;height:6px;"><div class="bar-meter-fill" style="width:66%;"></div></div>
+                    <span class="bar-meter-val" style="min-width:68px;">-10.9 LUFS</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:12px;">
+                    <span class="param-key" style="width:32px;">REF</span>
+                    <div class="bar-meter-rail" style="flex:1;height:6px;"><div class="bar-meter-fill" style="width:82%;background:var(--ref);"></div></div>
+                    <span class="bar-meter-val" style="min-width:68px;color:var(--ref);">-7.2 LUFS</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:200px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">DE-MASTER</span>
+                <button type="button" class="hw-key sm" aria-pressed="false">ON</button>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:center;flex:1;">
+                ${knobHtml({ label: 'AMOUNT', val: '60%', pct: 0.60, size: 64 })}
+              </div>
+            </div>
+          </section>
+
+          ${footerHtml({
+            leftBtns: `
+              <button type="button" class="hw-key sm" aria-pressed="false">Bypass</button>
+              <button type="button" class="hw-key sm" aria-pressed="false">Mono</button>
+            `,
+            faders: [
+              { label: 'Ref Trim', val: '0.0 dB', pct: 50, w: 72 }
+            ]
+          })}
+        `);
+      },
+
+      implozion() {
+        return chassisShell(`
+          ${headerHtml({
+            name: 'IMPLOZION',
+            desc: 'Reverse Reverb Riser',
+            icon: 'implozion.png',
+            presetIdx: '03',
+            preset: 'Hall Swell',
+            rightHtml: `
+              <span class="mono-telemetry is-live">7 LOCKED</span>
+              <div class="seg-rocker">
+                <button type="button" class="seg-btn is-on">Audio</button>
+                <button type="button" class="seg-btn">MIDI</button>
+              </div>
+              <button type="button" class="hw-key is-primary" aria-pressed="true">Live Listen</button>
+            `
+          })}
+
+          <section class="visual-stage">
+            <div class="display-aperture">
+              <div class="aperture-hud">
+                <div class="hud-legend">
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--acc);"></i>RISER</span>
+                  <span class="hud-legend-item"><i class="hud-swatch" style="background:var(--ref);"></i>HIT</span>
+                </div>
+              </div>
+              <canvas class="display-canvas" id="main-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="control-deck" style="height:212px;">
+            <div class="deck-module" style="width:276px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Space</span>
+                ${selectHtml('Hall', { sm: true, width: 88 })}
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'DECAY', val: '3.00 s', pct: 0.62, size: 46 })}
+                ${knobHtml({ label: 'TONE', val: '0%', pct: 0.50, size: 46 })}
+                ${knobHtml({ label: 'WIDTH', val: '80%', pct: 0.80, size: 46 })}
+                ${knobHtml({ label: 'LO CUT', val: '150 Hz', pct: 0.34, size: 46 })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:276px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Riser</span>
+                ${selectHtml('1/2 Bar', { sm: true, width: 84 })}
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'TIME', val: '1.00 s', pct: 0.50, size: 46 })}
+                ${knobHtml({ label: 'TENS', val: '28%', pct: 0.28, size: 46 })}
+                ${knobHtml({ label: 'SWEEP', val: '40%', pct: 0.40, size: 46 })}
+                ${knobHtml({ label: 'GAP', val: '0 ms', pct: 0.00, size: 46 })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:304px;flex-shrink:0;">
+              <div class="module-head">
+                <div class="module-title-group">
+                  <span class="module-title">FX &amp; Tremolo</span>
+                  ${selectHtml('Shimmer', { sm: true, width: 82 })}
+                </div>
+                <div class="seg-rocker sm is-quiet">
+                  <button type="button" class="seg-btn is-on">Smooth</button>
+                  <button type="button" class="seg-btn">Gate</button>
+                  <button type="button" class="seg-btn">Ramp</button>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr) 70px;gap:6px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'FX AMT', val: '50%', pct: 0.50, size: 46 })}
+                ${knobHtml({ label: 'DEPTH', val: '35%', pct: 0.35, size: 46 })}
+                ${knobHtml({ label: 'ACCEL', val: '20%', pct: 0.20, size: 46 })}
+                <div style="display:flex;flex-direction:column;align-items:center;gap:6px;">
+                  <span class="knob-label">RATE</span>
+                  ${selectHtml('1/16', { sm: true, width: 64 })}
+                </div>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="flex:1;">
+              <div class="module-head">
+                <span class="module-title">Sample</span>
+                <button type="button" class="hw-key sm is-lit" aria-pressed="true">With Hit</button>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;justify-content:center;flex:1;">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                  <button type="button" class="hw-key sm">Load</button>
+                  <button type="button" class="hw-key sm">Save .WAV</button>
+                </div>
+                <div class="drag-pad">${ICON_GRIP}<span>Drag riser to DAW</span></div>
+              </div>
+            </div>
+          </section>
+
+          ${footerHtml({
+            leftBtns: `
+              <button type="button" class="hw-key sm" aria-pressed="false">Bypass</button>
+              <button type="button" class="hw-key sm is-lit" aria-pressed="true">Hits</button>
+            `,
+            faders: [
+              { label: 'Riser', val: '0.0 dB', pct: 55 },
+              { label: 'Out', val: '0.0 dB', pct: 50 }
+            ]
+          })}
+        `);
+      },
+
+      pryzm() {
+        const cards = [
+          { id: 'A', ch: 'Am Dm G Am Dm G Am Dm', on: true },
+          { id: 'B', ch: 'Dm C Am Dm Gm Em C Am' },
+          { id: 'C', ch: 'Am Dm F Dm' },
+          { id: 'D', ch: 'C F Em C F Dm G F' },
+          { id: 'E', ch: 'Em Am Dm Gm C F Em Am' },
+          { id: 'F', ch: 'F Csus C F Csus Am Em C' },
+          { id: 'G', ch: 'C F' },
+          { id: 'H', ch: 'Gsus Am B♭ Dm' }
+        ].map((c, idx) => `
+          <div class="pryzm-card ${c.on ? 'is-on' : ''}">
+            <div class="pryzm-card-head">
+              <span class="pryzm-badge">${c.id}</span>
+              <span style="display:inline-flex;opacity:0.45;">${ICON_GRIP}</span>
+            </div>
+            <div class="pryzm-mini-roll">
+              <div style="position:absolute;left:6%;top:22%;width:24%;height:2px;background:var(--ink-1);opacity:0.75;"></div>
+              <div style="position:absolute;left:34%;top:38%;width:28%;height:2px;background:var(--acc);opacity:0.9;"></div>
+              <div style="position:absolute;left:12%;top:58%;width:72%;height:2px;background:var(--acc);opacity:0.45;"></div>
+              <div style="position:absolute;left:22%;top:76%;width:60%;height:2px;background:${idx === 1 ? 'var(--alt)' : 'var(--acc)'};opacity:0.55;"></div>
+            </div>
+            <div class="pryzm-chords">${c.ch}</div>
+          </div>
+        `).join('');
+
+        return chassisShell(`
+          ${headerHtml({
+            name: 'PRYZM',
+            desc: 'Chord Progression Writer',
+            icon: 'pryzm.png',
+            presetIdx: '01',
+            preset: 'Auto: Deep Stabs',
+            rightHtml: `
+              <span class="mono-telemetry">A minor · 440 Hz</span>
+              <button type="button" class="hw-key is-primary">New Ideas</button>
+            `
+          })}
+
+          <section class="visual-stage">
+            <div class="pryzm-grid">${cards}</div>
+            <div class="display-aperture">
+              <canvas class="display-canvas" id="main-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="control-deck" style="height:176px;">
+            <div class="deck-module" style="width:292px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">KEY &amp; SOURCE</span>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;justify-content:center;flex:1;">
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+                  ${selectHtml('A (Auto)', { sm: true })}
+                  ${selectHtml('Minor', { sm: true })}
+                  ${selectHtml('4 bars', { sm: true })}
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                  <button type="button" class="hw-key sm">Load Audio / MIDI</button>
+                  <button type="button" class="hw-key sm">Capture Track</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:328px;flex-shrink:0;">
+              <div class="module-head">
+                <div class="module-title-group">
+                  <span class="module-title">Harmony Shape</span>
+                  ${selectHtml('Deep', { sm: true, width: 82 })}
+                </div>
+                <button type="button" class="hw-key sm is-lit" aria-pressed="true">Auto Fit</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'DENSITY', val: '65 rich', pct: 0.65, size: 48 })}
+                ${knobHtml({ label: 'COLOUR', val: '35 subtle', pct: 0.35, size: 48 })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="flex:1;">
+              <div class="module-head">
+                <span class="module-title">Audition &amp; MIDI Export</span>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="hw-key sm">Play</button>
+                  <button type="button" class="hw-key sm is-lit" aria-pressed="true">Preview</button>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;justify-content:center;flex:1;">
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+                  ${selectHtml('Stabs', { sm: true })}
+                  ${selectHtml('Pluck', { sm: true })}
+                  <button type="button" class="hw-key sm">Save .MID</button>
+                </div>
+                <div class="drag-pad" style="height:30px;">${ICON_GRIP}<span>Drag progression A to MIDI track</span></div>
+              </div>
+            </div>
+          </section>
+
+          ${footerHtml({
+            leftBtns: `
+              <button type="button" class="hw-key sm" aria-pressed="false">Bypass</button>
+            `,
+            faders: [
+              { label: 'Chords', val: '-8.0 dB', pct: 52 },
+              { label: 'Out', val: '0.0 dB', pct: 50 }
+            ]
+          })}
+        `);
+      },
+
+      seizmic() {
+        return chassisShell(`
+          ${headerHtml({
+            name: 'SEIZMIC',
+            desc: 'House Bassline Generator',
+            icon: 'seizmic.png',
+            presetIdx: '05',
+            preset: 'Tech Groove',
+            rightHtml: `
+              <button type="button" class="hw-key">Import MIDI</button>
+              <button type="button" class="hw-key">Favorite</button>
+              <button type="button" class="hw-key">Library</button>
+            `
+          })}
+
+          <section class="visual-stage">
+            <div class="scale-rail">
+              <div class="scale-group">
+                <div class="scale-item"><span class="param-key">Key</span>${selectHtml('F', { sm: true, width: 52 })}</div>
+                <div class="scale-item"><span class="param-key">Scale</span>${selectHtml('Minor', { sm: true, width: 96 })}</div>
+                <div class="scale-item"><span class="param-key">Octave</span>${selectHtml('C2', { sm: true, width: 64 })}</div>
+                <div class="scale-item"><span class="param-key">Range</span>${selectHtml('2 Oct', { sm: true, width: 72 })}</div>
+              </div>
+              <div class="scale-group">
+                <span class="param-key">Loop</span>
+                <div class="seg-rocker sm">
+                  <button type="button" class="seg-btn">1 Bar</button>
+                  <button type="button" class="seg-btn is-on">2 Bars</button>
+                  <button type="button" class="seg-btn">4 Bars</button>
+                </div>
+              </div>
+            </div>
+            <div class="display-aperture">
+              <canvas class="display-canvas" id="main-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="control-deck" style="height:186px;">
+            <div class="deck-module" style="width:276px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Style &amp; Seed</span>
+                ${selectHtml('Tech House', { sm: true, width: 108 })}
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;justify-content:center;flex:1;">
+                <button type="button" class="hw-key is-primary" style="height:36px;font-size:13px;letter-spacing:0.14em;">ROLL BASSLINE</button>
+                <div class="param-row">
+                  <span class="param-key">Seed</span>
+                  <div class="preset-slot" style="min-width:154px;height:24px;">
+                    <button type="button" class="preset-step" aria-label="Previous seed">${ICON_PREV}</button>
+                    <span class="preset-readout" style="font-family:var(--font-mono);font-size:11px;color:var(--ink-1);">482913</span>
+                    <button type="button" class="preset-step" aria-label="Next seed">${ICON_NEXT}</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:392px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">GROOVE</span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'DENSITY', val: '50%', pct: 0.50, size: 48 })}
+                ${knobHtml({ label: 'LENGTH', val: '35%', pct: 0.35, size: 48 })}
+                ${knobHtml({ label: 'SLIDE', val: '25%', pct: 0.25, size: 48 })}
+                ${knobHtml({ label: 'SWING', val: '0%', pct: 0.00, size: 48 })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="flex:1;">
+              <div class="module-head">
+                <span class="module-title">Preview &amp; Export</span>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="hw-key sm is-lit" aria-pressed="true">Play</button>
+                  <button type="button" class="hw-key sm is-lit" aria-pressed="true">Drums</button>
+                  <button type="button" class="hw-key sm" aria-pressed="false">Mute</button>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;justify-content:center;flex:1;">
+                <div style="display:grid;grid-template-columns:1.2fr 0.9fr 0.7fr;gap:6px;">
+                  ${selectHtml('Tech Pluck', { sm: true })}
+                  <button type="button" class="hw-key sm">Save .MID</button>
+                  ${selectHtml('C2', { sm: true })}
+                </div>
+                <div class="drag-pad" style="height:32px;">${ICON_GRIP}<span>Drag 960 TPQ MIDI clip to DAW</span></div>
+              </div>
+            </div>
+          </section>
+
+          ${footerHtml({
+            leftBtns: `
+              <button type="button" class="hw-key sm" aria-pressed="false">Bypass</button>
+            `,
+            faders: [
+              { label: 'Bass', val: '80%', pct: 80 },
+              { label: 'Drums', val: '60%', pct: 60 }
+            ]
+          })}
+        `);
+      },
+
+      chronoz() {
+        return chassisShell(`
+          ${headerHtml({
+            name: 'CHRONOZ',
+            desc: 'Auto Vocal Warper',
+            icon: 'chronoz.png',
+            presetIdx: '01',
+            preset: 'Auto Vocal Lock',
+            rightHtml: `
+              <button type="button" class="hw-key is-lit" aria-pressed="true">Loop</button>
+              <button type="button" class="hw-key is-lit" aria-pressed="true">Click</button>
+              <button type="button" class="hw-key is-primary">Play</button>
+            `
+          })}
+
+          <section class="visual-stage">
+            <div class="display-aperture">
+              <div class="aperture-hud">
+                <div class="hud-legend">
+                  <span class="hud-legend-item" style="color:var(--ink-1);font-family:var(--font-mono);">chronoz-demo-vocal-118bpm.wav · 121.0 → 128.0 BPM · 5 bars</span>
+                </div>
+                <span class="mono-telemetry is-live" style="background:rgba(4,4,7,0.84);padding:4px 8px;border-radius:4px;border:1px solid var(--line-seam);">LOCKED · 0.0 ms</span>
+              </div>
+              <canvas class="display-canvas" id="main-canvas"></canvas>
+            </div>
+          </section>
+
+          <section class="control-deck" style="height:208px;">
+            <div class="deck-module" style="width:210px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Tempo</span>
+                <button type="button" class="hw-key sm is-lit" aria-pressed="true">DAW Sync</button>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:10px;justify-content:center;flex:1;">
+                <div class="param-row">
+                  <span class="param-key">Target</span>
+                  ${faderHtml('128.0', 62, 64)}
+                </div>
+                <div class="seg-rocker sm" style="width:100%;">
+                  <button type="button" class="seg-btn" style="flex:1;">½×</button>
+                  <button type="button" class="seg-btn is-on" style="flex:1;">1×</button>
+                  <button type="button" class="seg-btn" style="flex:1;">2×</button>
+                </div>
+                <div class="param-row">
+                  <span class="param-key">Grid</span>
+                  ${selectHtml('1/16 Note', { sm: true, width: 96 })}
+                </div>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:308px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Warp Engine</span>
+                ${selectHtml('Vocal Pro', { sm: true, width: 100 })}
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'TIGHTEN', val: '100%', pct: 1.00, size: 46 })}
+                ${knobHtml({ label: 'TRANS', val: '85%', pct: 0.85, size: 46 })}
+                ${knobHtml({ label: 'SWING', val: '0%', pct: 0.00, size: 46 })}
+                ${knobHtml({ label: 'PHASE', val: '0 ms', pct: 0.50, size: 46 })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:176px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Phase Nudge</span>
+                <button type="button" class="hw-key sm">Reset</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-content:center;flex:1;">
+                <button type="button" class="hw-key sm" style="font-family:var(--font-mono);">-1/16</button>
+                <button type="button" class="hw-key sm" style="font-family:var(--font-mono);">+1/16</button>
+                <button type="button" class="hw-key sm" style="font-family:var(--font-mono);">-1 Beat</button>
+                <button type="button" class="hw-key sm" style="font-family:var(--font-mono);">+1 Beat</button>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:156px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Pitch</span>
+                <div style="display:flex;gap:4px;">
+                  <button type="button" class="hw-key sm is-lit" aria-pressed="true">Lock</button>
+                  <button type="button" class="hw-key sm" aria-pressed="false">On</button>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:center;flex:1;">
+                ${knobHtml({ label: 'PITCH', val: '0.0 st', pct: 0.50, size: 46, dimmed: true })}
+                ${knobHtml({ label: 'FORM', val: '0.0 st', pct: 0.50, size: 46, dimmed: true })}
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="flex:1;">
+              <div class="module-head">
+                <span class="module-title">Export</span>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;justify-content:center;flex:1;">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                  <button type="button" class="hw-key sm">Load</button>
+                  <button type="button" class="hw-key sm">Save</button>
+                </div>
+                <div class="drag-pad" style="white-space:nowrap;">${ICON_GRIP}<span>Drag WAV</span></div>
+              </div>
+            </div>
+          </section>
+
+          ${footerHtml({
+            leftBtns: `
+              <button type="button" class="hw-key sm" aria-pressed="false">Bypass</button>
+            `,
+            faders: [
+              { label: 'Click', val: '-8.0 dB', pct: 52 },
+              { label: 'Out', val: '0.0 dB', pct: 50 }
+            ]
+          })}
+        `);
+      },
+
+      vaultz() {
+        const samples = [
+          { fav: '★', name: 'DAME_126_Fmin_Sub_Groove_04.wav', pack: 'Dame / Club Low-End Vol. 2', folder: 'Loops', type: '808 & Sub', bpm: '126', key: 'Fm', len: '3.8 s', on: true },
+          { fav: '★', name: 'KSHMR_126_Kick_Punch_09.wav', pack: 'KSHMR / Sounds Vol. 4', folder: 'One-Shots', type: 'Kicks', bpm: '—', key: 'F', len: '0.4 s' },
+          { fav: '☆', name: 'OLIVER_126_Top_Hat_Shuffle.wav', pack: 'Oliver / Power Tools III', folder: 'Loops', type: 'Tops', bpm: '126', key: '—', len: '7.6 s' },
+          { fav: '★', name: 'SPLICE_124_Vocal_Chop_Am.wav', pack: 'Splice / Late Night House', folder: 'Loops', type: 'Vocals', bpm: '124', key: 'Am', len: '3.9 s' },
+          { fav: '☆', name: 'DAME_128_Fmin_Rolling_Bass.wav', pack: 'Dame / Club Low-End Vol. 2', folder: 'Loops', type: 'Bass', bpm: '128', key: 'Fm', len: '3.7 s' },
+          { fav: '☆', name: 'TECH_126_Snare_Build_2Bar.wav', pack: 'Toolroom / Tech House', folder: 'Loops', type: 'FX & Risers', bpm: '126', key: '—', len: '3.8 s' }
+        ];
+
+        return chassisShell(`
+          ${headerHtml({
+            name: 'VAULTZ',
+            desc: 'Sample Library Organizer',
+            icon: 'vaultz.png',
+            centerHtml: `
+              <div class="search-slot">
+                ${ICON_SEARCH}
+                <span style="letter-spacing:0.06em;font-size:10px;">SEARCH SAMPLES, PACKS, BPM, KEY</span>
+              </div>
+            `,
+            rightHtml: `
+              <button type="button" class="hw-key is-lit" aria-pressed="true">Fav</button>
+              <button type="button" class="hw-key">Re-Tag</button>
+              <button type="button" class="hw-key">Export</button>
+            `
+          })}
+
+          <section class="visual-stage">
+            <div class="vault-browser">
+              <div class="vault-col">
+                <div class="vault-col-head"><span>Author</span><span>14,820</span></div>
+                <div class="vault-list">
+                  <div class="vault-row"><span>All Authors</span><span class="vault-row-cnt">14,820</span></div>
+                  <div class="vault-row is-on"><span>Dame / Chained Up</span><span class="vault-row-cnt">612</span></div>
+                  <div class="vault-row"><span>KSHMR</span><span class="vault-row-cnt">2,140</span></div>
+                  <div class="vault-row"><span>Oliver</span><span class="vault-row-cnt">1,490</span></div>
+                  <div class="vault-row"><span>Toolroom</span><span class="vault-row-cnt">1,830</span></div>
+                </div>
+              </div>
+              <div class="vault-col">
+                <div class="vault-col-head"><span>Pack / Pack Type</span><span>24</span></div>
+                <div class="vault-list">
+                  <div class="vault-row"><span>All Packs</span><span class="vault-row-cnt">612</span></div>
+                  <div class="vault-row is-on"><span>Club Low-End Vol. 2</span><span class="vault-row-cnt">184</span></div>
+                  <div class="vault-row"><span>Tech House Essentials</span><span class="vault-row-cnt">218</span></div>
+                  <div class="vault-row"><span>Late Night Vocals</span><span class="vault-row-cnt">126</span></div>
+                  <div class="vault-row"><span>Risers &amp; Impacts</span><span class="vault-row-cnt">84</span></div>
+                </div>
+              </div>
+              <div class="vault-col">
+                <div class="vault-col-head"><span>Loops / One-Shots</span><span>2</span></div>
+                <div class="vault-list">
+                  <div class="vault-row"><span>All Folders</span><span class="vault-row-cnt">184</span></div>
+                  <div class="vault-row is-on"><span>Loops</span><span class="vault-row-cnt">112</span></div>
+                  <div class="vault-row"><span>One-Shots</span><span class="vault-row-cnt">72</span></div>
+                </div>
+              </div>
+              <div class="vault-col">
+                <div class="vault-col-head"><span>Sample Type</span><span>12</span></div>
+                <div class="vault-list">
+                  <div class="vault-row"><span>All Types</span><span class="vault-row-cnt">112</span></div>
+                  <div class="vault-row is-on"><span>808 &amp; Sub</span><span class="vault-row-cnt">34</span></div>
+                  <div class="vault-row"><span>Bass</span><span class="vault-row-cnt">28</span></div>
+                  <div class="vault-row"><span>Kicks</span><span class="vault-row-cnt">18</span></div>
+                  <div class="vault-row"><span>Tops &amp; Hats</span><span class="vault-row-cnt">32</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="vault-table-wrap">
+              <div class="vault-table-head">
+                <span>★</span><span>Sample</span><span>Author / Pack</span><span>Folder</span><span>Type</span><span>BPM</span><span>Key</span><span>Len</span>
+              </div>
+              <div class="vault-table-body">
+                ${samples.map(s => `
+                  <div class="vault-table-row ${s.on ? 'is-on' : ''}">
+                    <span style="color:${s.fav === '★' ? 'var(--acc)' : 'var(--ink-3)'};">${s.fav}</span>
+                    <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${s.name}</span>
+                    <span style="color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${s.pack}</span>
+                    <span class="mono">${s.folder}</span>
+                    <span class="mono">${s.type}</span>
+                    <span class="mono">${s.bpm}</span>
+                    <span class="mono" style="color:${s.on ? 'var(--acc-hi)' : 'var(--ink-2)'};">${s.key}</span>
+                    <span class="mono">${s.len}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </section>
+
+          <section class="control-deck" style="height:178px;">
+            <div class="deck-module" style="width:272px;flex-shrink:0;">
+              <div class="module-head">
+                <span class="module-title">Sources &amp; Filters</span>
+                <button type="button" class="hw-key sm is-primary">Scan Library</button>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;justify-content:center;flex:1;">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                  <button type="button" class="hw-key sm is-lit" aria-pressed="true">Splice (9.4k)</button>
+                  <button type="button" class="hw-key sm is-lit" aria-pressed="true">iCloud (5.4k)</button>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+                  ${selectHtml('Key: Fm', { sm: true })}
+                  ${selectHtml('124–128', { sm: true })}
+                  ${selectHtml('Name', { sm: true })}
+                </div>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="flex:1;">
+              <div class="module-head">
+                <span class="module-title">Audition Waveform</span>
+                <span class="mono-telemetry">DAME_126_Fmin_Sub_Groove_04.wav · 126 BPM · Fm</span>
+              </div>
+              <div class="vault-wave-box">
+                <canvas class="display-canvas" id="main-canvas"></canvas>
+              </div>
+            </div>
+
+            <div class="deck-seam"></div>
+
+            <div class="deck-module" style="width:336px;flex-shrink:0;">
+              <div class="module-head">
+                <div class="module-title-group">
+                  <span class="module-title">Audition</span>
+                  <button type="button" class="hw-key sm is-lit" aria-pressed="true">Sync</button>
+                </div>
+                <div class="seg-rocker sm is-quiet">
+                  <button type="button" class="seg-btn is-on">Auto</button>
+                  <button type="button" class="seg-btn">Loop</button>
+                  <button type="button" class="seg-btn">1-Shot</button>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:12px;flex:1;">
+                ${knobHtml({ label: 'PITCH', val: '0.0 st', pct: 0.50, size: 46 })}
+                ${knobHtml({ label: 'LEVEL', val: '-3.0 dB', pct: 0.65, size: 46 })}
+                <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                    <button type="button" class="hw-key sm is-primary">Play</button>
+                    <button type="button" class="hw-key sm">Finder</button>
+                  </div>
+                  <div class="drag-pad" style="height:28px;">${ICON_GRIP}<span>Drag sample</span></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          ${footerHtml({
+            leftBtns: `
+              <button type="button" class="hw-key sm" aria-pressed="false">Bypass</button>
+              <span class="mono-telemetry is-live">126.0 BPM · 14,820 SAMPLES</span>
+            `,
+            faders: [
+              { label: 'BPM', val: '126.0', pct: 58 },
+              { label: 'Out', val: '0.0 dB', pct: 50 }
+            ]
+          })}
+        `);
+      },
+
+      finishes() {
+        const cards = [
+          {
+            id: 'chrome',
+            name: 'CHROME',
+            code: 'CHR',
+            tokens: ['#030305', '#0b0b10', '#4c2ba6', '#a88cf2', '#eeacd4', '#dfe1e8']
+          },
+          {
+            id: 'frost',
+            name: 'FROST',
+            code: 'FRS',
+            tokens: ['#020408', '#090f18', '#1a5ba8', '#84ccfc', '#b0a8fc', '#dce9f6']
+          },
+          {
+            id: 'lime',
+            name: 'LIME',
+            code: 'LIM',
+            tokens: ['#030403', '#0b0e09', '#3e6e0c', '#aef230', '#4cce98', '#e2e8da']
+          }
+        ];
+
+        return `
+          <div class="triptych-board">
+            <div class="triptych-head">
+              <span class="triptych-title">CHAINED UP AUDIO · HARDWARE FINISHES</span>
+              <span class="triptych-sub">CHROME / FROST / LIME</span>
+            </div>
+            <div class="triptych-grid">
+              ${cards.map(c => `
+                <div class="finish-card" data-finish="${c.id}">
+                  <div class="finish-ribbon-wrap">
+                    <canvas class="finish-ribbon-canvas" data-ribbon-f="${c.id}"></canvas>
+                  </div>
+                  <div class="finish-card-head">
+                    <span class="finish-card-name">${c.name}</span>
+                    <span class="finish-card-code">${c.code}</span>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 0;">
+                    <div class="macro-bay" style="padding:8px 12px;">
+                      ${knobHtml({ label: 'DEPTH', val: '8.0 dB', pct: 0.68, size: 68, hero: true, finish: c.id })}
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:8px;flex:1;">
+                      <div style="display:flex;gap:8px;">
+                        <button type="button" class="hw-key sm is-primary" style="flex:1;">On</button>
+                        <button type="button" class="hw-key sm is-lit" style="flex:1;">Dynamic</button>
+                      </div>
+                      <div class="seg-rocker sm" style="width:100%;">
+                        <button type="button" class="seg-btn is-on" style="flex:1;">Curve</button>
+                        <button type="button" class="seg-btn" style="flex:1;">Spectrum</button>
+                      </div>
+                      ${faderHtml('100%', 78, 84)}
+                    </div>
+                  </div>
+                  <div class="token-row">
+                    ${c.tokens.map(hex => `<span class="token-chip" style="background:${hex};" title="${hex}"></span>`).join('')}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+    };
+
+    const RENDERERS = {
+      umbra: 'renderUmbra',
+      tranzit: 'renderTranzit',
+      fuzion: 'renderFuzion',
+      quazar: 'renderQuazar',
+      starburzt: 'renderStarburzt',
+      eclipze: 'renderEclipze',
+      implozion: 'renderImplozion',
+      pryzm: 'renderPryzm',
+      seizmic: 'renderSeizmic',
+      chronoz: 'renderChronoz',
+      vaultz: 'renderVaultz'
+    };
+
+    let sbMode = params.get('mode') || 'cut';
+
+    let rafId = null;
+    let startTime = performance.now();
+
+    function stopLoop() {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
+    function paintAllAtmospheres() {
+      const atmo = document.getElementById('atmo-canvas');
+      if (atmo) paintChassisAtmosphere(atmo, currentFinish);
+      document.querySelectorAll('.finish-ribbon-canvas').forEach(cv => {
+        paintFinishRibbonCard(cv, cv.dataset.ribbonF);
+      });
+    }
+
+    function applyFinish(f, remount = false) {
+      currentFinish = f;
+      document.documentElement.setAttribute('data-finish', f);
+      document.querySelectorAll('.finish-opt').forEach(el => {
+        el.classList.toggle('active', el.dataset.f === f);
+      });
+      if (remount) {
+        mountPlugin(currentPlugin);
+      } else {
+        paintAllAtmospheres();
+        if (fixedT !== null) drawFrame(fixedT, 0.016, true);
+      }
+    }
+
+    function drawFrame(t, dt, snap = false) {
+      const canvas = document.getElementById('main-canvas');
+      if (!canvas) return;
+      const fnName = RENDERERS[currentPlugin];
+      const fn = fnName && window.CuaVisuals && window.CuaVisuals[fnName];
+      if (!fn) return;
+
+      const dpr = canvasScale();
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(10, Math.round(rect.width));
+      const H = Math.max(10, Math.round(rect.height));
+      if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      const pal = window.CuaVisuals.PALETTES[currentFinish] || window.CuaVisuals.PALETTES.chrome;
+      fn(ctx, W, H, t, dt, pal, { snap, mode: sbMode });
+      ctx.restore();
+    }
+
+    function mountPlugin(name) {
+      stopLoop();
+      currentPlugin = TEMPLATES[name] ? name : 'umbra';
+      const mount = document.getElementById('plugin-mount');
+      mount.innerHTML = TEMPLATES[currentPlugin]();
+
+      document.querySelectorAll('.plugin-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.p === currentPlugin);
+      });
+
+      paintAllAtmospheres();
+
+      mount.querySelectorAll('.finish-opt').forEach(btn => {
+        btn.addEventListener('click', () => applyFinish(btn.dataset.f, true));
+      });
+
+      mount.querySelectorAll('.hw-key').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const isLit = btn.classList.toggle('is-lit');
+          btn.setAttribute('aria-pressed', String(isLit));
+        });
+      });
+      mount.querySelectorAll('.seg-rocker').forEach(rail => {
+        rail.querySelectorAll('.seg-btn').forEach(item => {
+          item.addEventListener('click', () => {
+            rail.querySelectorAll('.seg-btn').forEach(i => i.classList.remove('is-on'));
+            item.classList.add('is-on');
+            if (item.dataset.sbMode) {
+              sbMode = item.dataset.sbMode;
+              if (fixedT !== null) drawFrame(fixedT, 0.016, true);
+            }
+          });
+        });
+      });
+
+      if (fixedT !== null) {
+        drawFrame(fixedT, 0.016, true);
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(() => {
+            paintAllAtmospheres();
+            drawFrame(fixedT, 0.016, true);
+          });
+        }
+        return;
+      }
+
+      startTime = performance.now();
+      let prev = startTime;
+      function loop(now) {
+        const dt = Math.min(0.05, (now - prev) / 1000);
+        prev = now;
+        drawFrame((now - startTime) / 1000, dt, false);
+        rafId = requestAnimationFrame(loop);
+      }
+      rafId = requestAnimationFrame(loop);
+    }
+
+    document.querySelectorAll('.plugin-tab').forEach(btn => {
+      btn.addEventListener('click', () => mountPlugin(btn.dataset.p));
+    });
+    document.querySelectorAll('.showcase-bar .finish-opt').forEach(btn => {
+      btn.addEventListener('click', () => applyFinish(btn.dataset.f, true));
+    });
+
+    applyFinish(currentFinish, false);
+    mountPlugin(currentPlugin);
+  })();
+  </script>
+</body>
+</html>
