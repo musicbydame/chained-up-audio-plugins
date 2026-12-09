@@ -75,6 +75,12 @@ public:
     umbra::TripleBuffer<umbra::AnalysisFrame>& analysis() { return suppressor.analysis(); }
     double currentSampleRate() const { return sampleRateForUi.load(); }
 
+    // V6 has no resonance on/off button. Sessions saved with it off must stay silent-neutral, so
+    // BYPASS reads as lit while res_on is off, and un-bypassing switches res_on on.
+    bool bypassLit() const { return p[pBypassIdx]->load() > 0.5f || p[pResOnIdx]->load() < 0.5f; }
+    void setBypassLit(bool on);
+    static constexpr int pResOnIdx = 0, pBypassIdx = 16; // order of kGlobalIds in the .cpp
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
 private:

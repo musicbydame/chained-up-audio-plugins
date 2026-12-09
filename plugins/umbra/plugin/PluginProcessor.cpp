@@ -56,7 +56,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout UmbraAudioProcessor::createL
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
 
     auto res = std::make_unique<juce::AudioProcessorParameterGroup>("res", "Resonance", "|");
-    res->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::resOn, 1 }, "Resonance On", false)); // load neutral: nothing processes until you turn it on
+    res->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::resOn, 1 }, "Resonance On", true)); // V6: always on; old sessions keep their saved value
     res->addChild(floatParam(ParamIDs::depth, "Depth", { 0.0f, 20.0f, 0.1f }, 8.0f, "dB", 1));
     res->addChild(floatParam(ParamIDs::sharpness, "Sharpness", { 0.0f, 10.0f, 0.01f }, 5.0f, "", 2));
     res->addChild(floatParam(ParamIDs::selectivity, "Selectivity", { 0.0f, 10.0f, 0.01f }, 6.0f, "", 2));
@@ -85,6 +85,21 @@ juce::AudioProcessorValueTreeState::ParameterLayout UmbraAudioProcessor::createL
     layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::bypass, 1 }, "Bypass", false));
 
     return layout;
+}
+
+static_assert(pResOn == UmbraAudioProcessor::pResOnIdx && pBypass == UmbraAudioProcessor::pBypassIdx);
+
+void UmbraAudioProcessor::setBypassLit(bool on) {
+    auto set = [this](const char* id, float v) {
+        auto* prm = apvts.getParameter(id);
+        if (std::abs(prm->getValue() - v) > 1e-6f) {
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost(v);
+            prm->endChangeGesture();
+        }
+    };
+    set(ParamIDs::bypass, on ? 1.0f : 0.0f);
+    if (!on) set(ParamIDs::resOn, 1.0f);
 }
 
 UmbraAudioProcessor::UmbraAudioProcessor()
