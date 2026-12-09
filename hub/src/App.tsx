@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, RefreshCw } from "lucide-react";
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrent } from "@tauri-apps/plugin-deep-link";
 import type {
@@ -22,13 +22,20 @@ import {
   startTrial,
   uninstallPlugin,
 } from "./lib/tauri";
-import { Sidebar } from "./components/Sidebar";
 import { LicenseModal } from "./components/LicenseModal";
+import { finishIcon } from "./components/PluginCard";
 import { PluginsView } from "./views/PluginsView";
 import { LicensesView } from "./views/LicensesView";
 import { SuiteView } from "./views/SuiteView";
 
+const NAV: [NavScreen, string][] = [
+  ["plugins", "Plugins"],
+  ["licenses", "Licenses"],
+  ["suite", "Settings"],
+];
+
 export function App() {
+  const [version, setVersion] = useState<string | null>(null);
   const [screen, setScreen] = useState<NavScreen>("plugins");
   const [suite, setSuite] = useState<SuiteState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,6 +45,10 @@ export function App() {
 
   const [licenseModalOpen, setLicenseModalOpen] = useState(false);
   const [licenseModalPlugin, setLicenseModalPlugin] = useState<string | null>(null);
+
+  const finish: Finish = suite?.activeFinish ?? "frost";
+  const lic = suite?.licenseSummary;
+  const licensed = !!lic && lic.licensePresent && lic.signatureValid && lic.machineMatch;
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -63,11 +74,12 @@ export function App() {
 
   useEffect(() => {
     loadState();
+    if (isTauriRuntime()) getVersion().then(setVersion).catch(() => {});
   }, [loadState]);
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-finish", suite?.activeFinish ?? "chrome");
-  }, [suite?.activeFinish]);
+    document.documentElement.setAttribute("data-finish", finish);
+  }, [finish]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -227,85 +239,112 @@ export function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar
-        active={screen}
-        finish={suite?.activeFinish ?? "chrome"}
-        onSelect={setScreen}
-      />
-
-      <div className="main-col">
-        <header className="topbar" data-tauri-drag-region>
-          <div className="topbar-left" />
-          <div className="topbar-actions">
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={busy}
-              onClick={() => loadState().then(() => notify("Rescanned"))}
-            >
-              <RefreshCw size={13} />
-              Rescan
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => {
-                setLicenseModalPlugin(null);
-                setLicenseModalOpen(true);
-              }}
-            >
-              <KeyRound size={13} />
-              Activate Key
-            </button>
+      <div className="chassis-top-edge" />
+      <header className="hub-header" data-tauri-drag-region>
+        <div className="header-left" data-tauri-drag-region>
+          <div className="brand-mark">
+            <img src={finishIcon("/assets/icons/hub.png", finish)} alt="" />
           </div>
-        </header>
+          <span className="brand-wordmark" data-tauri-drag-region>
+            Chained Up Audio Hub
+          </span>
+        </div>
 
-        <main className="main-scroll">
-          {loading ? (
-            <div className="card" style={{ color: "var(--dim)" }}>
-              Loading…
-            </div>
-          ) : error || !suite ? (
-            <div className="card" style={{ color: "var(--danger)" }}>
-              {error ?? "Unable to load Hub."}
-            </div>
-          ) : screen === "plugins" ? (
-            <PluginsView
-              suite={suite}
-              busy={busy}
-              onInstall={handleInstall}
-              onUninstall={handleUninstall}
-              onStartTrial={handleStartTrial}
-              onOpenActivate={(pid) => {
-                setLicenseModalPlugin(pid);
-                setLicenseModalOpen(true);
-              }}
-              onRevealPresets={(productName) =>
-                handleReveal({ kind: "pluginPresets", productName })
-              }
-            />
-          ) : screen === "licenses" ? (
-            <LicensesView
-              suite={suite}
-              busy={busy}
-              onActivateKey={handleActivateKey}
-              onRequestCode={handleRequestCode}
-              onDeactivate={handleDeactivate}
-              onReveal={handleReveal}
-              onNotify={notify}
-            />
-          ) : (
-            <SuiteView
-              suite={suite}
-              busy={busy}
-              onFinishChange={handleFinishChange}
-              onReveal={handleReveal}
-              onRefreshAuCache={handleRefreshAuCache}
-              onNotify={notify}
-            />
-          )}
-        </main>
-      </div>
+        <nav className="seg-rocker" aria-label="Primary navigation">
+          {NAV.map(([id, label], i) => (
+            <button
+              key={id}
+              type="button"
+              className={`seg-btn ${screen === id ? "is-on" : ""}`}
+              aria-current={screen === id ? "page" : undefined}
+              title={`⌘${i + 1}`}
+              onClick={() => setScreen(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="header-right">
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => loadState().then(() => notify("Rescanned"))}
+          >
+            Rescan
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setLicenseModalPlugin(null);
+              setLicenseModalOpen(true);
+            }}
+          >
+            Activate Key
+          </button>
+        </div>
+      </header>
+
+      <main className="main-scroll">
+        {loading ? (
+          <div className="card" style={{ color: "var(--dim)" }}>
+            Loading…
+          </div>
+        ) : error || !suite ? (
+          <div className="card" style={{ color: "var(--danger)" }}>
+            {error ?? "Unable to load Hub."}
+          </div>
+        ) : screen === "plugins" ? (
+          <PluginsView
+            suite={suite}
+            busy={busy}
+            onInstall={handleInstall}
+            onUninstall={handleUninstall}
+            onStartTrial={handleStartTrial}
+            onOpenActivate={(pid) => {
+              setLicenseModalPlugin(pid);
+              setLicenseModalOpen(true);
+            }}
+            onRevealPresets={(productName) =>
+              handleReveal({ kind: "pluginPresets", productName })
+            }
+          />
+        ) : screen === "licenses" ? (
+          <LicensesView
+            suite={suite}
+            busy={busy}
+            onActivateKey={handleActivateKey}
+            onRequestCode={handleRequestCode}
+            onDeactivate={handleDeactivate}
+            onReveal={handleReveal}
+            onNotify={notify}
+          />
+        ) : (
+          <SuiteView
+            suite={suite}
+            busy={busy}
+            onFinishChange={handleFinishChange}
+            onReveal={handleReveal}
+            onRefreshAuCache={handleRefreshAuCache}
+            onNotify={notify}
+          />
+        )}
+      </main>
+
+      <footer className="hub-footer">
+        <span className={`telemetry ${licensed ? "is-live" : ""}`}>
+          {!suite ? "" : licensed ? "Licensed" : lic?.licensePresent ? "License invalid" : "Not activated"}
+        </span>
+        <div className="footer-brand">
+          <span>CHAINED UP AUDIO</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 1 L13.8 10.2 L23 12 L13.8 13.8 L12 23 L10.2 13.8 L1 12 L10.2 10.2 Z" />
+          </svg>
+        </div>
+        <span className="telemetry footer-right">{version && `Hub v${version}`}</span>
+      </footer>
 
       <LicenseModal
         open={licenseModalOpen}

@@ -1,115 +1,159 @@
+/* Studio V5 — ported from docs/mockups/studio-v5/styles.css. Finish follows finish.txt, live-synced with the plug-ins. */
 @font-face {
   font-family: "Bolden Display";
   src: url("/assets/fonts/BoldenDisplay.woff2") format("woff2");
-  font-weight: 400 700;
-  font-style: normal;
+  font-weight: 400 900;
   font-display: swap;
 }
-
 @font-face {
-  font-family: "Apfel Grotezk";
-  src: url("/assets/fonts/ApfelGrotezk-Regular.woff2") format("woff2");
+  font-family: "IBM Plex Sans";
+  src: url("/assets/fonts/IBMPlexSans-Regular.woff2") format("woff2");
   font-weight: 400;
-  font-style: normal;
   font-display: swap;
 }
-
 @font-face {
-  font-family: "Apfel Grotezk";
-  src: url("/assets/fonts/ApfelGrotezk-Mittel.woff2") format("woff2");
-  font-weight: 500 700;
-  font-style: normal;
+  font-family: "IBM Plex Sans";
+  src: url("/assets/fonts/IBMPlexSans-Medium.woff2") format("woff2");
+  font-weight: 500;
   font-display: swap;
 }
-
-/* Chained Up Audio 2027 Liquid Glass Theme — live-synced with Chrome / Frost / Lime */
-:root,
-:root[data-finish="chrome"] {
-  --void: #070709;
-  --panel: #101014;
-  --panel-hi: #1b1b22;
-  --panel-2: #141419;
-  --well: #050507;
-  --side: #0b0b0e;
-  --edge: rgba(255, 255, 255, 0.09);
-  --edge-hi: rgba(255, 255, 255, 0.16);
-  --ink: #eceae6;
-  --dim: #b6b5bd;
-  --faint: #74747c;
-  --accent: #a288e3;
-  --accent-hi: #dfd7fa;
-  --accent-lo: #5a189a;
-  --accent-tint: rgba(162, 136, 227, 0.16);
-  --accent-border: rgba(162, 136, 227, 0.40);
-  --on-accent: #0a0a0c;
-  --ok: #34d399;
-  --ok-tint: rgba(52, 211, 153, 0.12);
-  --ok-border: rgba(52, 211, 153, 0.30);
-  --warn: #f5c04a;
-  --warn-tint: rgba(245, 192, 74, 0.14);
-  --warn-border: rgba(245, 192, 74, 0.34);
-  --danger: #f062a8;
-  --danger-tint: rgba(240, 98, 168, 0.14);
-  --danger-border: rgba(240, 98, 168, 0.34);
-  --sheen: rgba(162, 136, 227, 0.16);
-  --sunset: linear-gradient(180deg, #dfd7fa 0%, #a288e3 100%);
-  --side-glow: radial-gradient(120% 55% at 15% 0%, rgba(162, 136, 227, 0.18) 0%, transparent 60%);
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/assets/fonts/IBMPlexSans-SemiBold.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: swap;
 }
-
-:root[data-finish="frost"] {
-  --void: #04080e;
-  --panel: #09121d;
-  --panel-hi: #122234;
-  --panel-2: #0c1826;
-  --well: #03070c;
-  --side: #060d16;
-  --edge: rgba(164, 218, 255, 0.11);
-  --edge-hi: rgba(164, 218, 255, 0.22);
-  --ink: #eaf4ff;
-  --dim: #94b1cc;
-  --faint: #57738b;
-  --accent: #a4daff;
-  --accent-hi: #e6f5ff;
-  --accent-lo: #1e6aa5;
-  --accent-tint: rgba(164, 218, 255, 0.16);
-  --accent-border: rgba(164, 218, 255, 0.42);
-  --on-accent: #04080e;
-  --sheen: rgba(164, 218, 255, 0.16);
-  --sunset: linear-gradient(180deg, #e6f5ff 0%, #a4daff 100%);
-  --side-glow: radial-gradient(120% 55% at 15% 0%, rgba(164, 218, 255, 0.18) 0%, transparent 60%);
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/assets/fonts/IBMPlexMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
 }
-
-:root[data-finish="lime"] {
-  --void: #050605;
-  --panel: #0c0e0a;
-  --panel-hi: #161a12;
-  --panel-2: #10130d;
-  --well: #050604;
-  --side: #080a07;
-  --edge: rgba(182, 255, 0, 0.10);
-  --edge-hi: rgba(182, 255, 0, 0.22);
-  --ink: #eff4e6;
-  --dim: #9ba48b;
-  --faint: #626b55;
-  --accent: #b6ff00;
-  --accent-hi: #e6ffaa;
-  --accent-lo: #4b7300;
-  --accent-tint: rgba(182, 255, 0, 0.14);
-  --accent-border: rgba(182, 255, 0, 0.38);
-  --on-accent: #050605;
-  --sheen: rgba(182, 255, 0, 0.13);
-  --sunset: linear-gradient(180deg, #e6ffaa 0%, #b6ff00 100%);
-  --side-glow: radial-gradient(120% 55% at 15% 0%, rgba(182, 255, 0, 0.14) 0%, transparent 60%);
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/assets/fonts/IBMPlexMono-Medium.woff2") format("woff2");
+  font-weight: 500 700;
+  font-display: swap;
 }
 
 :root {
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --r-nested: 2px;
+  --r-ctrl: 4px;
+  --r-well: 8px;
+
+  --t-micro: 10.5px;
+  --t-label: 11.5px;
+  --t-ui: 13px;
   --font-display: "Bolden Display", "DIN Condensed", sans-serif;
-  --font-ui: "Apfel Grotezk", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-  --sidebar-w: 236px;
-  --topbar-h: 72px;
-  --radius-card: 12px;
-  --radius-btn: 8px;
-  --radius-chip: 6px;
-  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --font-sans: "IBM Plex Sans", "Helvetica Neue", -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+
+  --sh-key: 0 1px 2px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --sh-silver: 0 2px 5px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+  --sh-well: inset 0 1px 4px rgba(0, 0, 0, 0.86), 0 1px 0 rgba(255, 255, 255, 0.05);
+
+  --ok: #34d399;
+  --warn: #f5c04a;
+  --danger: #f062a8;
+  --danger-tint: rgba(240, 98, 168, 0.12);
+  --danger-border: rgba(240, 98, 168, 0.34);
+}
+
+/* CHROME: obsidian + UV violet-iris */
+:root,
+:root[data-finish="chrome"] {
+  --bg-well: #030305;
+  --bg-chassis: #07070a;
+  --bg-deck-top: #121218;
+  --bg-deck-bot: #09090d;
+  --bg-key-top: #1a1a22;
+  --bg-key-bot: #121218;
+  --bg-key-hover: #21212c;
+  --bg-key-on-top: #1e1e28;
+  --bg-key-on-bot: #14141c;
+  --silver-key-bg: linear-gradient(180deg, #e4e5eb 0%, #c8cad4 52%, #b2b5c2 100%);
+  --silver-key-border: rgba(255, 255, 255, 0.55);
+  --silver-key-ink: #08080c;
+  --line-dark: #020203;
+  --line-seam: rgba(255, 255, 255, 0.075);
+  --line-hi: rgba(255, 255, 255, 0.145);
+  --ink-1: #f0eff0;
+  --ink-2: #a5a5b5;
+  --ink-3: #78788a;
+  --acc: #a88cf2;
+  --acc-hi: #e2d7ff;
+  --rim-catch: rgba(206, 186, 255, 0.62);
+  --rim-warm: rgba(235, 184, 216, 0.36);
+  --horizon-1: rgba(114, 78, 224, 0.28);
+  --horizon-2: rgba(230, 174, 214, 0.13);
+  --horizon-deep: rgba(34, 18, 86, 0.36);
+}
+
+/* FROST: carbon black + cryo sapphire */
+:root[data-finish="frost"] {
+  --bg-well: #020408;
+  --bg-chassis: #05080d;
+  --bg-deck-top: #0e1520;
+  --bg-deck-bot: #070b12;
+  --bg-key-top: #15202e;
+  --bg-key-bot: #0e1621;
+  --bg-key-hover: #1c2a3c;
+  --bg-key-on-top: #182536;
+  --bg-key-on-bot: #101926;
+  --silver-key-bg: linear-gradient(180deg, #e5eff8 0%, #c4d7ea 52%, #abc4dc 100%);
+  --silver-key-border: rgba(226, 242, 255, 0.6);
+  --silver-key-ink: #05080d;
+  --line-seam: rgba(196, 226, 255, 0.082);
+  --line-hi: rgba(196, 226, 255, 0.155);
+  --ink-1: #edf4fb;
+  --ink-2: #98b1ca;
+  --ink-3: #6c86a0;
+  --acc: #84ccfc;
+  --acc-hi: #def2ff;
+  --rim-catch: rgba(164, 222, 255, 0.65);
+  --rim-warm: rgba(168, 158, 248, 0.34);
+  --horizon-1: rgba(46, 134, 228, 0.28);
+  --horizon-2: rgba(162, 152, 248, 0.13);
+  --horizon-deep: rgba(12, 44, 92, 0.4);
+}
+
+/* LIME: volcanic black + studio chartreuse */
+:root[data-finish="lime"] {
+  --bg-well: #030403;
+  --bg-chassis: #060806;
+  --bg-deck-top: #10140e;
+  --bg-deck-bot: #080a07;
+  --bg-key-top: #181e14;
+  --bg-key-bot: #11150e;
+  --bg-key-hover: #20281b;
+  --bg-key-on-top: #1c2417;
+  --bg-key-on-bot: #131910;
+  --silver-key-bg: linear-gradient(180deg, #e7ece0 0%, #cbd3c0 52%, #b4beaa 100%);
+  --silver-key-border: rgba(235, 248, 214, 0.56);
+  --silver-key-ink: #060805;
+  --line-seam: rgba(218, 244, 182, 0.078);
+  --line-hi: rgba(218, 244, 182, 0.145);
+  --ink-1: #eff3e8;
+  --ink-2: #9da88e;
+  --ink-3: #747e67;
+  --acc: #aef230;
+  --acc-hi: #e4ffa8;
+  --rim-catch: rgba(196, 250, 96, 0.58);
+  --rim-warm: rgba(88, 214, 162, 0.34);
+  --horizon-1: rgba(112, 194, 26, 0.24);
+  --horizon-2: rgba(58, 196, 146, 0.13);
+  --horizon-deep: rgba(28, 58, 10, 0.38);
+}
+
+/* names the views use inline */
+:root {
+  --ink: var(--ink-1);
+  --dim: var(--ink-2);
+  --faint: var(--ink-3);
 }

@@ -2,6 +2,7 @@ import { Archive, FolderOpen, RefreshCw } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import type { FinderTarget, Finish, InstalledFormatInfo, SuiteState } from "../lib/types";
 import { DetailRow, formatDate } from "../components/DetailRow";
+import { finishIcon } from "../components/PluginCard";
 import { exportPresetsZip } from "../lib/tauri";
 
 interface Props {
@@ -18,9 +19,9 @@ const FINISH_META: {
   name: string;
   mark: string;
 }[] = [
-  { id: "chrome", name: "Chrome", mark: "/assets/finish/mark-chrome.png" },
-  { id: "frost", name: "Frost", mark: "/assets/finish/mark-frost.png" },
-  { id: "lime", name: "Lime", mark: "/assets/finish/mark-lime.png" },
+  { id: "chrome", name: "Chrome", mark: "/assets/icons/hub.png" },
+  { id: "frost", name: "Frost", mark: "/assets/icons/frost/hub.png" },
+  { id: "lime", name: "Lime", mark: "/assets/icons/lime/hub.png" },
 ];
 
 export function SuiteView({
@@ -83,15 +84,7 @@ export function SuiteView({
                 onClick={() => onFinishChange(f.id)}
               >
                 <img src={f.mark} alt={f.name} className="finish-mark" />
-                <div
-                  style={{
-                    fontFamily: "var(--font-display)",
-                    fontSize: 22,
-                    letterSpacing: "0.02em",
-                  }}
-                >
-                  {f.name.toUpperCase()}
-                </div>
+                <span className="finish-name">{f.name}</span>
               </button>
             );
           })}
@@ -131,9 +124,9 @@ export function SuiteView({
             <div className="row-item" key={p.catalog.id}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <img
-                  src={p.catalog.iconPath}
+                  src={finishIcon(p.catalog.iconPath, suite.activeFinish)}
                   alt=""
-                  style={{ width: 26, height: 26, borderRadius: 6 }}
+                  className="row-icon"
                 />
                 <span style={{ fontWeight: 500 }}>{p.catalog.productName}</span>
                 <span className="mono" style={{ fontSize: 12, color: "var(--faint)" }}>

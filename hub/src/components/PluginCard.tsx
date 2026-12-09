@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  Check,
-  Download,
-  FolderOpen,
-  MoreHorizontal,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
-import type { PluginFormat, PluginState } from "../lib/types";
+import { FolderOpen, RefreshCw, Trash2 } from "lucide-react";
+import type { Finish, PluginFormat, PluginState } from "../lib/types";
+
+// catalog icons are the Chrome set; Frost/Lime variants live in a same-named subfolder
+export const finishIcon = (path: string, finish: Finish) =>
+  finish === "chrome" ? path : path.replace("/assets/icons/", `/assets/icons/${finish}/`);
 
 interface Props {
   plugin: PluginState;
+  finish: Finish;
   busy: boolean;
   onInstall: (pluginId: string, formats: PluginFormat[]) => void;
   onUninstall: (pluginId: string, formats: PluginFormat[]) => void;
@@ -22,6 +20,7 @@ interface Props {
 
 export function PluginCard({
   plugin,
+  finish,
   busy,
   onInstall,
   onUninstall,
@@ -64,126 +63,94 @@ export function PluginCard({
     );
   };
 
-  const renderStatusPill = () => {
-    if (entitlement.tier === "expired") {
-      return <span className="tag tag-danger">Trial ended</span>;
-    }
-    if (entitlement.tier === "trial") {
-      return (
-        <span className="tag tag-warn">
-          Trial · {entitlement.daysRemaining ?? 14} {entitlement.daysRemaining === 1 ? "day" : "days"} left
-        </span>
-      );
-    }
-    if (entitlement.tier === "locked") {
-      return <span className="tag">Not Owned</span>;
-    }
-    if (updateAvailable && anyInstalled) {
-      return <span className="tag tag-accent">v{catalog.version}</span>;
-    }
-    if (anyInstalled) {
-      return (
-        <span className="tag tag-ok">
-          <Check size={11} />
-          v{installedVersion ?? catalog.version}
-        </span>
-      );
-    }
-    return <span className="tag">Owned</span>;
-  };
+  // entitlement note sits top-left, opposite the version
+  const entitlementNote =
+    entitlement.tier === "expired" ? (
+      <span className="hub-card-note tone-danger">Trial ended</span>
+    ) : entitlement.tier === "trial" ? (
+      <span className="hub-card-note tone-warn">
+        Trial · {entitlement.daysRemaining ?? 14} {entitlement.daysRemaining === 1 ? "day" : "days"} left
+      </span>
+    ) : entitlement.tier === "locked" ? (
+      <span className="hub-card-note">Not owned</span>
+    ) : null;
+
+  const action = updateAvailable ? (
+    <button
+      type="button"
+      className="btn btn-primary btn-sm"
+      disabled={busy}
+      onClick={() => onInstall(catalog.id, selectedFormats)}
+    >
+      Update
+    </button>
+  ) : !anyInstalled ? (
+    <button
+      type="button"
+      className="btn btn-primary btn-sm"
+      disabled={busy}
+      onClick={() => onInstall(catalog.id, selectedFormats)}
+    >
+      Install
+    </button>
+  ) : isLocked || entitlement.tier === "trial" ? (
+    <button
+      type="button"
+      className="btn btn-sm"
+      disabled={busy}
+      onClick={() => onOpenActivate(catalog.licenseProductId)}
+    >
+      Activate
+    </button>
+  ) : (
+    <span className="hub-status tone-ok">Installed</span>
+  );
+
+  const fmtChip = (fmt: PluginFormat, label: string, installed: boolean) => (
+    <button
+      type="button"
+      className={`hub-fmt ${selectedFormats.includes(fmt) ? "is-on" : ""}`}
+      aria-pressed={selectedFormats.includes(fmt)}
+      title={installed ? `${label} installed` : `${label} not installed`}
+      onClick={() => toggleFormat(fmt)}
+    >
+      {installed && <span className="fmt-dot" />}
+      {label}
+    </button>
+  );
 
   return (
-    <article className={`plugin-card ${isLocked && !anyInstalled ? "locked" : ""}`}>
-      <div className="plugin-head">
-        <img
-          src={catalog.iconPath}
-          alt={catalog.productName}
-          className="plugin-icon"
-          onClick={() => onPreview(plugin)}
-          style={{ cursor: "pointer" }}
-        />
-        <div className="plugin-title-wrap">
-          <div className="plugin-title-row">
-            <h3
-              className="plugin-title"
-              onClick={() => onPreview(plugin)}
-              style={{ cursor: "pointer" }}
-            >
-              {catalog.productName}
-            </h3>
-            {renderStatusPill()}
-          </div>
-          <div className="plugin-cat">{catalog.category}</div>
-        </div>
-      </div>
+    <article className={`hub-card ${isLocked && !anyInstalled ? "locked" : ""}`}>
+      {entitlementNote}
+      <span className="hub-card-ver">
+        V{updateAvailable && installedVersion ? `${installedVersion} → ${catalog.version}` : installedVersion ?? catalog.version}
+      </span>
+      <button type="button" className="hub-card-body" onClick={() => onPreview(plugin)}>
+        <span className="hub-card-icon">
+          <img src={finishIcon(catalog.iconPath, finish)} alt="" />
+        </span>
+        <span className="hub-card-name">{catalog.productName}</span>
+        <span className="hub-card-cat">{catalog.category}</span>
+      </button>
 
-      <p className="plugin-tagline">{catalog.tagline}</p>
-
-      <div className="plugin-meta-row">
-        <div className="format-toggles" aria-label="Formats">
-          <button
-            type="button"
-            className={`fmt-toggle ${selectedFormats.includes("vst3") ? "selected" : ""}`}
-            onClick={() => toggleFormat("vst3")}
-          >
-            <span className={`fmt-dot ${vst3.installed ? "installed" : ""}`} />
-            VST3
-          </button>
-          <button
-            type="button"
-            className={`fmt-toggle ${selectedFormats.includes("au") ? "selected" : ""}`}
-            onClick={() => toggleFormat("au")}
-          >
-            <span className={`fmt-dot ${au.installed ? "installed" : ""}`} />
-            AU
-          </button>
+      <div className="hub-card-foot">
+        <div className="hub-fmt-group" aria-label="Formats">
+          {fmtChip("vst3", "VST3", vst3.installed)}
+          {fmtChip("au", "AU", au.installed)}
         </div>
 
-        <div className="card-actions">
-          {updateAvailable ? (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={busy}
-              onClick={() => onInstall(catalog.id, selectedFormats)}
-            >
-              <RefreshCw size={13} />
-              Update
-            </button>
-          ) : !anyInstalled ? (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={busy}
-              onClick={() => onInstall(catalog.id, selectedFormats)}
-            >
-              <Download size={13} />
-              Install
-            </button>
-          ) : isLocked || entitlement.tier === "trial" ? (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={busy}
-              onClick={() => onOpenActivate(catalog.licenseProductId)}
-            >
-              Activate
-            </button>
-          ) : (
-            <span style={{ fontSize: 12.5, color: "var(--faint)", paddingRight: 4 }}>
-              Installed
-            </span>
-          )}
-
+        <div className="hub-status-wrap">
+          {action}
           {anyInstalled && (
             <div className="menu-wrap" ref={menuRef}>
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="hub-more"
                 aria-label="More actions"
+                aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((o) => !o)}
               >
-                <MoreHorizontal size={15} />
+                ···
               </button>
               {menuOpen && (
                 <div className="menu-popover">

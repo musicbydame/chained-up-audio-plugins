@@ -1,9 +1,7 @@
 import { useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import type { PluginFormat, PluginState, SuiteState } from "../lib/types";
-import { PluginCard } from "../components/PluginCard";
-
-type FilterKind = "all" | "installed" | "available";
+import { PluginCard, finishIcon } from "../components/PluginCard";
 
 interface Props {
   suite: SuiteState;
@@ -24,21 +22,21 @@ export function PluginsView({
   onOpenActivate,
   onRevealPresets,
 }: Props) {
-  const [filter, setFilter] = useState<FilterKind>("all");
+  const [role, setRole] = useState("all");
   const [query, setQuery] = useState("");
   const [previewPlugin, setPreviewPlugin] = useState<PluginState | null>(null);
 
-  const installedCount = useMemo(
-    () => suite.plugins.filter((p) => p.vst3.installed || p.au.installed).length,
-    [suite.plugins]
-  );
+  // tabs follow the catalog's roles (Mixing, Writing, …) like the Studio V5 mock-up
+  const tabs = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of suite.plugins) counts.set(p.catalog.role, (counts.get(p.catalog.role) ?? 0) + 1);
+    return [["all", "All", suite.plugins.length] as const, ...[...counts].map(([r, n]) => [r, r, n] as const)];
+  }, [suite.plugins]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return suite.plugins.filter((p) => {
-      const isInstalled = p.vst3.installed || p.au.installed;
-      if (filter === "installed" && !isInstalled) return false;
-      if (filter === "available" && isInstalled) return false;
+      if (role !== "all" && p.catalog.role !== role) return false;
       if (!q) return true;
       return (
         p.catalog.productName.toLowerCase().includes(q) ||
@@ -46,45 +44,36 @@ export function PluginsView({
         p.catalog.tagline.toLowerCase().includes(q)
       );
     });
-  }, [suite.plugins, filter, query]);
+  }, [suite.plugins, role, query]);
 
   return (
-    <div>
-      <header className="screen-header">
-        <h1 className="screen-title">Plugins</h1>
-        <div className="search-wrap">
-          <Search size={14} className="search-icon" />
-          <input
-            type="text"
-            className="search-input"
-            placeholder="Search…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-      </header>
-
-      <div className="toolbar">
+    <div className="plugins-view">
+      <div className="hub-subbar">
         <div className="filter-tabs" role="tablist">
-          {(
-            [
-              ["all", `All (${suite.plugins.length})`],
-              ["installed", `Installed (${installedCount})`],
-              ["available", `Not Installed (${suite.plugins.length - installedCount})`],
-            ] as [FilterKind, string][]
-          ).map(([id, label]) => (
+          {tabs.map(([id, label, n]) => (
             <button
               key={id}
               type="button"
               role="tab"
-              aria-selected={filter === id}
-              className={`filter-tab ${filter === id ? "active" : ""}`}
-              onClick={() => setFilter(id)}
+              aria-selected={role === id}
+              className={`filter-tab ${role === id ? "active" : ""}`}
+              onClick={() => setRole(id)}
             >
-              {label}
+              {label} ({n})
             </button>
           ))}
         </div>
+        <label className="search-wrap">
+          <Search size={13} className="search-icon" />
+          <input
+            type="text"
+            className="search-input"
+            placeholder="Search"
+            aria-label="Search plug-ins"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
       </div>
 
       {filtered.length === 0 ? (
@@ -97,6 +86,7 @@ export function PluginsView({
             <PluginCard
               key={plugin.catalog.id}
               plugin={plugin}
+              finish={suite.activeFinish}
               busy={busy}
               onInstall={onInstall}
               onUninstall={onUninstall}
@@ -119,13 +109,12 @@ export function PluginsView({
             <div className="card-header" style={{ marginBottom: 12 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <img
-                  src={previewPlugin.catalog.iconPath}
+                  src={finishIcon(previewPlugin.catalog.iconPath, suite.activeFinish)}
                   alt={previewPlugin.catalog.productName}
                   className="plugin-icon"
-                  style={{ width: 36, height: 36 }}
                 />
                 <div>
-                  <h2 className="plugin-title" style={{ fontSize: 22 }}>
+                  <h2 className="hub-card-name" style={{ fontSize: 22 }}>
                     {previewPlugin.catalog.productName}
                   </h2>
                   <div style={{ fontSize: 12, color: "var(--faint)" }}>
