@@ -1,30 +1,24 @@
 #pragma once
-#include "ChainedUpLicense.h"
+// STARBURZT in Studio V6 (design-system/prototype/umbra.html): shared header, deck and footer parts,
+// its own display and controls.
 
-#include "ChainedUpPresets.h"
-#include "ChainedUpWidgets.h"
-#include "LookAndFeel.h"
+#include "ChainedUpLicense.h"
+#include "ChainedUpTheme.h"
+#include "ChainedUpV6.h"
 #include "StarburztDisplay.h"
 #include "StarburztProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-namespace sbui {
-using Knob = cua::ui::Knob;
-using Toggle = cua::ui::Toggle;
-using Choice = cua::ui::Choice;
-using Field = cua::ui::Field;
-using Segmented = cua::ui::Segmented;
-} // namespace sbui
-
 class StarburztPanel : public juce::Component, private juce::Timer {
 public:
-    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
+    static constexpr int kWidth = cua::v6::kW, kHeight = cua::v6::kH;
 
     explicit StarburztPanel(StarburztProcessor&);
     ~StarburztPanel() override;
 
     void paint(juce::Graphics&) override;
+    void paintOverChildren(juce::Graphics&) override;
     void resized() override;
 
 private:
@@ -32,37 +26,35 @@ private:
     void timerCallback() override;
 
     StarburztProcessor& proc;
-    UmbraLookAndFeel lnf;
-    cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
+    cua::v6::Header header;
+    cua::v6::Footer footer;
     StarburztDisplay display;
-    cua::PresetBar presetBar;
 
-    // transients module
-    sbui::Segmented mode;
-    sbui::Knob depth { "depth", true }, sensitivity { "sens" }, sharpness { "sharp" }, decay { "decay" }, tilt { "lf / hf" };
+    // header right
+    cua::v6::LatencyLabel latency;
+    cua::v6::Seg window { { "SHORT", "MEDIUM", "LONG" }, {} };
+    cua::v6::Button hires { "HI-RES", {} };
 
-    // header
-    juce::String latencyText;
-    sbui::Choice window { "window", { "short window", "medium window", "long window" } };
-    sbui::Toggle hires { "hi-res" };
+    // deck left: the transient amount, its direction and the stereo mode
+    cua::v6::Knob depth { "DEPTH", 76, true };
+    cua::v6::Seg mode { { "CUT", "BOOST" }, { 11.5f, 10, 30 } };
+    cua::v6::Seg stereo { { "L/R", "M/S" }, { 11.5f, 10, 30 } };
+    // deck middle: transient shape, then the stereo amounts
+    cua::v6::Knob sensitivity { "SENS", 64 }, sharpness { "SHARP", 64 }, decay { "DECAY", 64 }, tilt { "LF/HF", 64 };
+    cua::v6::Knob link { "LINK", 64 }, balA { "MID", 64 }, balB { "SIDE", 64 };
+    // deck right: the multiband range
+    cua::v6::Button loCutOn { "LOW CUT", { 11, 9, 26, 6, true } }, hiCutOn { "HIGH CUT", { 11, 9, 26, 6, true } };
+    cua::v6::PassbandGraph passband;
+    cua::v6::RangeReadout loRead, hiRead;
 
     // footer
-    sbui::Toggle bypass { "bypass" }, delta { "delta" };
-    sbui::Field mix { "mix" }, trim { "trim" };
-    cua::OutputLeds leds;
+    cua::v6::Button bypass { "BYPASS", { 10.5f, 10, 24 } }, delta { "DELTA", { 10.5f, 10, 24 } };
+    cua::v6::FooterBar mix { "MIX", false }, trim { "TRIM", true };
+    cua::v6::Leds leds;
 
-    // multiband + stereo card: each range edge is a switch and a frequency
-    sbui::Toggle loCutOn { "low cut" }, hiCutOn { "high cut" };
-    sbui::Knob loCut { "low freq" }, hiCut { "high freq" };
-    sbui::Choice stereo { "stereo", { "L/R", "M/S" } };
-    sbui::Knob link { "link" }, balA { "mid" }, balB { "side" };
-
-    juce::Rectangle<int> aperture, latencyArea, peakMeter;
-
-    float peakShown = 0.0f, peakDrawn = 1e9f;
+    float peakShown = 0.0f, peakDrawn = -1.0f;
     bool lastBoost = false;
-    int lastUndoCount = 0, quietTicks = 0;
     double lastTickMs = 0.0;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };

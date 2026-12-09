@@ -1,185 +1,168 @@
 #include "StarburztEditor.h"
 #include "ChainedUpWindow.h"
+#include "CuaV6Data.h"
 
 using namespace juce;
-using namespace sbui;
+namespace v6 = cua::v6;
 
 namespace {
-constexpr int kDeckY = 476;
-
-String dbText(float v) {
-    if (std::abs(v) < 0.05f) return "0.0 dB";
-    return (v > 0 ? "+" : "-") + String(std::abs(v), 1) + " dB";
-}
-
+const v6::RangeIds kRange { SbIDs::loCutOn, SbIDs::loCut, SbIDs::hiCutOn, SbIDs::hiCut };
+const Rectangle<float> kPeakMeter { 21, 639, 273, 46 };
+float raw(StarburztProcessor& p, const char* id) { return p.apvts.getRawParameterValue(id)->load(); }
+String signedDb(float v) { return (std::abs(v) < 0.05f ? String("0.0") : (v > 0 ? "+" : "-") + String(std::abs(v), 1)) + " dB"; }
 } // namespace
 
 // ---------------------------------------------------------------------------------- panel
 
 StarburztPanel::StarburztPanel(StarburztProcessor& p)
-    : proc(p), display(p), presetBar(p.presetManager(), &p.undo), mode(p.apvts, SbIDs::mode, { "cut", "boost" }), leds(p.outLevel) {
+    : proc(p),
+      header("STARBURZT", v6::loadImage(CuaV6Data::starburzt96_png, CuaV6Data::starburzt96_pngSize), p.presetManager(), p.apvts, p.undo),
+      display(p), passband(p.apvts, kRange, &p.undo), loRead(p.apvts, kRange, false, &p.undo), hiRead(p.apvts, kRange, true, &p.undo),
+      leds(p.outLevel) {
     auto& s = proc.apvts;
-    addAndMakeVisible(presetBar);
+    auto* u = &proc.undo;
+    header.logoGlow = false;
+
+    // header right: window and resolution change the latency, so they are not automatable or in presets / A/B
+    window.attach(s, SbIDs::window, nullptr);
+    window.setTooltip("Analysis window. Short: tightest timing, least ringing, weaker lows (clicks). Medium: all-round. "
+                      "Long: smoothest, best lows (piano, full mixes). Changes the latency, so it is not automatable.");
+    hires.attach(s, SbIDs::hires, nullptr);
+    hires.setTooltip("Finer time resolution (twice the analysis rate). More precise, more CPU.");
+    header.right = { &latency, &window, &hires };
+    latency.setSize(50, 14);
+    window.setSize(roundToInt(window.naturalWidth()), 28);
+    hires.setSize(roundToInt(hires.naturalWidth()), 28);
+    addAndMakeVisible(header);
     addAndMakeVisible(display);
     display.setComponentID("display");
 
-    for (auto* t : mode.tabs)
-        t->setTooltip("Cut: tame transients.  Boost: bring them forward. Either way only the frequencies that carry a transient are touched.");
-    depth.attach(s, SbIDs::depth);
-    sensitivity.attach(s, SbIDs::sensitivity);
-    sharpness.attach(s, SbIDs::sharpness);
-    decay.attach(s, SbIDs::decay);
-    tilt.attach(s, SbIDs::tilt);
-    depth.slider.setTooltip("How far transients are cut or boosted. 0 = nothing happens.");
-    sensitivity.slider.setTooltip("How many transients are caught. Higher catches more, and softer ones.");
-    sharpness.slider.setTooltip("Bandwidth of each cut or boost. Low: broad, classic transient shaping (drums). High: narrow, follows single partials (piano, guitar, clicks).");
-    decay.slider.setTooltip("How long a cut or boost takes to let go. 0 touches only the very onset. Below 5 is the most natural.");
-    tilt.slider.setTooltip("Decay balance between lows and highs. Below 5 the lows decay longer, above 5 the highs do.");
+    depth.attach(s, SbIDs::depth, u);
+    depth.setTooltip("How far transients are cut or boosted. 0 = nothing happens.");
+    mode.attach(s, SbIDs::mode, u);
+    mode.setTooltip("Cut: tame transients.  Boost: bring them forward. Either way only the frequencies that carry a transient are touched.");
+    stereo.attach(s, SbIDs::stereo, u);
+    stereo.setTooltip("Process left/right or mid/side");
+    mode.setFixedWidth(140);
+    stereo.setFixedWidth(140);
 
-    window.attach(s, SbIDs::window);
-    window.box.setTooltip("Analysis window. Short: tightest timing, least ringing, weaker lows (clicks). Medium: all-round. "
-                          "Long: smoothest, best lows (piano, full mixes). Changes the latency, so it is not automatable.");
-    hires.attach(s, SbIDs::hires);
-    hires.setTooltip("Finer time resolution (twice the analysis rate). More precise, more CPU.");
+    sensitivity.attach(s, SbIDs::sensitivity, u);
+    sensitivity.setTooltip("How many transients are caught. Higher catches more, and softer ones.");
+    sharpness.attach(s, SbIDs::sharpness, u);
+    sharpness.setTooltip("Bandwidth of each cut or boost. Low: broad, classic transient shaping (drums). High: narrow, follows single partials (piano, guitar, clicks).");
+    decay.attach(s, SbIDs::decay, u);
+    decay.setTooltip("How long a cut or boost takes to let go. 0 touches only the very onset. Below 5 is the most natural.");
+    tilt.attach(s, SbIDs::tilt, u);
+    tilt.setTooltip("Decay balance between lows and highs. Below 5 the lows decay longer, above 5 the highs do.");
+    link.attach(s, SbIDs::link, u);
+    link.setTooltip("Stereo link: 0% = each channel on its own, 100% = both get the same processing.");
+    balA.attach(s, SbIDs::balA, u);
+    balA.setTooltip("How much of the processing the mid (or left) channel gets.");
+    balB.attach(s, SbIDs::balB, u);
+    balB.setTooltip("How much of the processing the side (or right) channel gets.");
 
-    bypass.attach(s, SbIDs::bypass);
+    loCutOn.attach(s, SbIDs::loCutOn, u);
+    loCutOn.setTooltip("Multiband: switch the low cut on. Transients below it are left alone. Also drag its handle in the display.");
+    hiCutOn.attach(s, SbIDs::hiCutOn, u);
+    hiCutOn.setTooltip("Multiband: switch the high cut on. Transients above it are left alone. Also drag its handle in the display.");
+    passband.weight = [](double f, double lo, double hi) { return umbra::focusWeight(f, lo > 0 ? lo : 1.0, hi); }; // the engine's own
+    passband.active = [this] { return raw(proc, SbIDs::bypass) < 0.5f && raw(proc, SbIDs::depth) > 0.0f; };
+    for (auto* id : { SbIDs::bypass, SbIDs::depth }) passband.repaintOn(s, id);
+    loRead.setTooltip("Low cut frequency: no transient processing below it. Drag up or down; double-click resets.");
+    hiRead.setTooltip("High cut frequency: no transient processing above it. Drag up or down; double-click resets.");
+
+    bypass.attach(s, SbIDs::bypass, u);
     bypass.setTooltip("Bypass, keeping the latency so timing doesn't jump");
-    delta.attach(s, SbIDs::delta);
+    delta.attach(s, SbIDs::delta, u);
     delta.setTooltip("Listen to only what STARBURZT changes.");
-    mix.attach(s, SbIDs::mix);
-    mix.slider.setTooltip("Parallel blend with the latency-aligned dry signal.");
-    trim.attach(s, SbIDs::trim);
-    trim.slider.setTooltip("Make-up gain on the processed signal only.");
+    mix.attach(s, SbIDs::mix, u);
+    mix.setTooltip("Parallel blend with the latency-aligned dry signal.");
+    trim.attach(s, SbIDs::trim, u);
+    trim.setTooltip("Make-up gain on the processed signal only.");
+    trim.valueText = [this] { return signedDb(raw(proc, SbIDs::trim)); };
+    for (auto* b : { &bypass, &delta }) b->setSize(roundToInt(b->naturalWidth()), 24);
+    for (auto* b : { &mix, &trim }) b->setSize(roundToInt(b->naturalWidth()), 15);
+    leds.setSize(70, 9);
+    footer.left = { &bypass, &delta };
+    footer.right = { &mix, &trim, &leds };
+    addAndMakeVisible(footer);
 
-    for (Component* c : std::initializer_list<Component*> { &mode, &depth, &sensitivity, &sharpness, &decay, &tilt, &window, &hires,
-                                                            &bypass, &delta, &mix, &trim, &leds })
+    for (Component* c : std::initializer_list<Component*> { &depth, &mode, &stereo, &sensitivity, &sharpness, &decay, &tilt, &link, &balA,
+                                                            &balB, &loCutOn, &hiCutOn, &passband, &loRead, &hiRead })
         addAndMakeVisible(c);
 
-    // multiband range: transients are only processed between the low and high cut
-    loCutOn.attach(s, SbIDs::loCutOn);
-    hiCutOn.attach(s, SbIDs::hiCutOn);
-    loCut.attach(s, SbIDs::loCut);
-    hiCut.attach(s, SbIDs::hiCut);
-    loCutOn.setTooltip("Multiband: switch the low cut on. Transients below it are left alone. Also drag its bar in the display.");
-    hiCutOn.setTooltip("Multiband: switch the high cut on. Transients above it are left alone. Also drag its bar in the display.");
-    loCut.slider.setTooltip("Low cut frequency: no transient processing below it.");
-    hiCut.slider.setTooltip("High cut frequency: no transient processing above it.");
-    for (auto* t : { &loCutOn, &hiCutOn }) t->setColour(TextButton::buttonOnColourId, Palette::blue);
-    for (auto* k : { &loCut, &hiCut }) k->setAccent(Palette::blue);
-    stereo.attach(s, SbIDs::stereo);
-    stereo.box.setTooltip("Process left/right or mid/side");
-    link.attach(s, SbIDs::link);
-    link.slider.setTooltip("Stereo link: 0% = each channel on its own, 100% = both get the same processing.");
-    balA.attach(s, SbIDs::balA);
-    balB.attach(s, SbIDs::balB);
-    balA.slider.setTooltip("How much of the processing the mid (or left) channel gets.");
-    balB.slider.setTooltip("How much of the processing the side (or right) channel gets.");
-    for (auto* k : { &link, &balA, &balB }) k->setAccent(Cua::purple);
-    for (Component* c : std::initializer_list<Component*> { &loCutOn, &hiCutOn, &loCut, &hiCut, &stereo, &link, &balA, &balB })
-        addAndMakeVisible(c);
-
-    setLookAndFeel(&lnf);
     setSize(kWidth, kHeight);
     vblank.setFps(30.0); // meters and readouts: their easing is time-based, 30 fps looks the same
     tick();
     startTimerHz(30);
 }
 
-StarburztPanel::~StarburztPanel() { stopTimer(); setLookAndFeel(nullptr); }
+StarburztPanel::~StarburztPanel() { stopTimer(); }
 
 void StarburztPanel::timerCallback() {
-    if (Time::getMillisecondCounterHiRes() - lastTickMs > 100.0) tick();
+    if (Time::getMillisecondCounterHiRes() - lastTickMs > 100.0) tick(); // the vblank stops while hidden
 }
 
 void StarburztPanel::tick() {
-    const double fs = proc.currentSampleRate();
-    const int lat = proc.getLatencySamples();
-    if (const auto t = String(1000.0 * lat / fs, 1) + " ms"; t != latencyText) { latencyText = t; repaint(latencyArea); }
-
-    // a switched-off edge keeps its frequency but reads as inactive
-    loCut.setAlpha(proc.apvts.getRawParameterValue(SbIDs::loCutOn)->load() > 0.5f ? 1.0f : 0.5f);
-    hiCut.setAlpha(proc.apvts.getRawParameterValue(SbIDs::hiCutOn)->load() > 0.5f ? 1.0f : 0.5f);
-
-    const bool ms = proc.apvts.getRawParameterValue(SbIDs::stereo)->load() > 0.5f;
-    balA.setCaption(ms ? "mid" : "left");
-    balB.setCaption(ms ? "side" : "right");
-    const bool stereoBus = proc.getMainBusNumInputChannels() > 1;
-    for (Component* c : std::initializer_list<Component*> { &stereo, &link, &balB }) c->setEnabled(stereoBus);
-
-    const bool boost = proc.apvts.getRawParameterValue(SbIDs::mode)->load() > 0.5f;
-    if (boost != lastBoost) { lastBoost = boost; repaint(peakMeter); }
-
     const double now = Time::getMillisecondCounterHiRes();
     const float dt = lastTickMs > 0.0 ? (float) jlimit(0.0, 0.1, (now - lastTickMs) / 1000.0) : 1.0f;
     lastTickMs = now;
+
+    latency.set(String(1000.0 * proc.getLatencySamples() / proc.currentSampleRate(), 1) + " ms");
+    leds.step(dt);
+
+    const bool ms = raw(proc, SbIDs::stereo) > 0.5f;
+    balA.setLabel(ms ? "MID" : "LEFT");
+    balB.setLabel(ms ? "SIDE" : "RIGHT");
+    const bool stereoBus = proc.getMainBusNumInputChannels() > 1;
+    for (Component* c : std::initializer_list<Component*> { &stereo, &link, &balB }) {
+        c->setEnabled(stereoBus);
+        c->setAlpha(stereoBus ? 1.0f : 0.4f);
+    }
+
+    const bool boost = raw(proc, SbIDs::mode) > 0.5f;
     const float pk = std::abs(display.peakChangeDb());
     peakShown += (pk - peakShown) * (1.0f - std::exp(-dt / (pk > peakShown ? 0.02f : 0.3f)));
-    if (std::abs(peakShown - peakDrawn) > 0.01f) { peakDrawn = peakShown; repaint(peakMeter); }
-
-    // group parameter moves into one undo step once they settle
-    const int n = proc.undo.getNumActionsInCurrentTransaction();
-    if (n > 0 && n == lastUndoCount) {
-        if (++quietTicks > 20) { proc.undo.beginNewTransaction(); quietTicks = 0; lastUndoCount = 0; return; }
-    } else {
-        quietTicks = 0;
+    if (boost != lastBoost || std::abs(peakShown - peakDrawn) > 0.01f) {
+        lastBoost = boost;
+        peakDrawn = peakShown;
+        repaint(kPeakMeter.expanded(6).toNearestInt());
     }
-    lastUndoCount = n;
 }
 
-// Studio V5 layout (docs/mockups/studio-v5, STARBURZT): every rectangle below is the mock-up's.
 void StarburztPanel::paint(Graphics& g) {
-    chrome.paint(g, getLocalBounds(), [this](Graphics& g) {
-        Cua::studio::paintChassis(g, getLocalBounds(), kDeckY);
-        Cua::studio::paintBrand(g, "STARBURZT");
-        Cua::paintDisplayWell(g, aperture.toFloat());
-        Cua::studio::paintModuleTitle(g, "Transients", 16.0f, 489.0f);
-        Cua::studio::paintMacroBay(g, Rectangle<float>(16.0f, 525.0f, 138.0f, 159.0f));
-        Cua::studio::paintSeam(g, Rectangle<float>(508.0f, 493.0f, 2.0f, 187.0f));
-        Cua::studio::paintSeam(g, Rectangle<float>(834.0f, 572.0f, 2.0f, 64.0f));
-        // .param-key "STEREO" before its select
-        g.setColour(Cua::faint);
-        g.setFont(Cua::css(9.5f, 500, 0.08f));
-        g.drawText("STEREO", Rectangle<float>(1000.0f, 489.0f, 72.0f, 24.0f), Justification::centredRight, false);
-        Cua::studio::paintFooterBrand(g, getLocalBounds());
-    });
-
-    Cua::studio::paintTelemetry(g, latencyText, latencyArea.toFloat(), Justification::centredRight);
-    const bool boost = lastBoost;
-    Cua::studio::paintBarMeter(g, peakMeter.toFloat(), boost ? "PEAK BOOST" : "PEAK CUT", peakShown / 20.0f,
-                               dbText(boost ? peakShown : -peakShown));
+    v6::chassis(g, getLocalBounds().toFloat());
+    v6::deckBg(g, { 314, 844 });
+    const float v = lastBoost ? peakDrawn : -peakDrawn;
+    v6::meterBar(g, kPeakMeter, lastBoost ? "PEAK BOOST" : "PEAK CUT", signedDb(v), peakDrawn / 20.0f, -1, -1,
+                 { "0", "5", "10", "15", "20" });
 }
+
+void StarburztPanel::paintOverChildren(Graphics& g) { v6::panelBorder(g, getLocalBounds().toFloat()); }
 
 void StarburztPanel::resized() {
-    // header
-    presetBar.setBounds(300, 10, presetBar.preferredWidth(), 28);
-    latencyArea = { 764, 10, 51, 28 };
-    window.setBounds(823, 10, 132, 28);
-    hires.setBounds(963, 10, 64, 28);
+    header.setBounds(1, 1, 1158, 56);
+    display.setBounds(1, 57, 1158, 434);
+    footer.setBounds(1, 701, 1158, 40);
 
-    // visual stage
-    aperture = { 16, 60, 1128, 404 };
-    display.setBounds(aperture.reduced(1));
+    // deck left (UMBRA's .c1)
+    depth.setBounds(21, 511, 76, 116);
+    mode.setBounds(119, 534, 140, 30);
+    stereo.setBounds(119, 574, 140, 30);
 
-    // transients module
-    mode.setBounds(97, 489, 99, 24);
-    peakMeter = { 318, 489, 174, 24 };
-    depth.setBounds(42, 542, 86, 125);
-    sensitivity.setBounds(170, 565, 75, 80);
-    sharpness.setBounds(253, 565, 75, 80);
-    decay.setBounds(335, 565, 75, 80);
-    tilt.setBounds(418, 565, 75, 80);
+    // deck middle: four shape knobs, a gap, three stereo knobs, centred in the 530 px column
+    v6::Knob* knobs[] = { &sensitivity, &sharpness, &decay, &tilt, &link, &balA, &balB };
+    for (int i = 0; i < 7; ++i) {
+        const float cx = 361.0f + 70.0f * (float) i + (i >= 4 ? 16.0f : 0.0f);
+        knobs[i]->setBounds(Rectangle<float>(cx - 32, 546.5f, 64, 103).toNearestInt());
+    }
 
-    // multiband + stereo module: each edge's switch above its frequency knob
-    loCutOn.setBounds(545, 489, 86, 24);
-    hiCutOn.setBounds(697, 489, 86, 24);
-    loCut.setBounds(542, 564, 91, 82);
-    hiCut.setBounds(694, 564, 91, 82);
-    stereo.setBounds(1080, 489, 64, 24);
-    link.setBounds(848, 565, 91, 80);
-    balA.setBounds(951, 565, 91, 80);
-    balB.setBounds(1053, 565, 91, 80);
-
-    cua::ui::layoutFooter(*this, { &bypass, &delta }, { &mix, &trim }, &leds);
+    // deck right (UMBRA's .c3, without the skirt switch)
+    loCutOn.setBounds(Rectangle<float>(865, 519.5f, loCutOn.naturalWidth(), 26).toNearestInt());
+    hiCutOn.setBounds(Rectangle<float>(865 + loCutOn.naturalWidth() + 7, 519.5f, hiCutOn.naturalWidth(), 26).toNearestInt());
+    passband.setBounds(Rectangle<float>(865, 557.5f, 274, 76).toNearestInt());
+    loRead.setBounds(Rectangle<float>(865, 645.5f, 137, 31).toNearestInt());
+    hiRead.setBounds(Rectangle<float>(1002, 645.5f, 137, 31).toNearestInt());
 }
 
 // ---------------------------------------------------------------------------------- editor (scaling shell)
@@ -217,7 +200,7 @@ StarburztEditor::StarburztEditor(StarburztProcessor& p) : AudioProcessorEditor(&
 void StarburztEditor::resized() {
     const float scale = jmin((float) getWidth() / (float) StarburztPanel::kWidth, (float) getHeight() / (float) StarburztPanel::kHeight);
     panel.setTransform({});
-    panel.setBounds(0, 0, roundToInt((float) getWidth() / scale), roundToInt((float) getHeight() / scale));
+    panel.setBounds(0, 0, StarburztPanel::kWidth, StarburztPanel::kHeight);
     panel.setTransform(AffineTransform::scale(scale));
     licenseOverlay.setBounds(getLocalBounds());
     if (constructed) {

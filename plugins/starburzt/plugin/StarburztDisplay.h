@@ -2,6 +2,7 @@
 
 #include "ChainedUpRangeBars.h"
 #include "ChainedUpSpectrum.h"
+#include "ChainedUpV6.h"
 #include "StarburztProcessor.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -45,6 +46,7 @@ public:
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
 
 private:
     void tick();
@@ -75,9 +77,8 @@ private:
     double lastTick = 0.0;
 
     juce::Image staticLayer;
-    cua::spec::ChangeCache glowCache; // images the spectrum glow reuses every frame
+    cua::v6::PocketGlow pocket;
     float staticScale = 0.0f;
-    int staticGen = -1;
     cua::AdaptiveRate rate;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };

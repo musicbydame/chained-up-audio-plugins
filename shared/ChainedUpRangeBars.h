@@ -27,6 +27,7 @@ public:
     bool edgeOn(int e) const { return value(e == 0 ? loOn_ : hiOn_) > 0.5f; }
     float edgeHz(int e) const { return value(e == 0 ? lo_ : hi_); }
     int dragging() const { return drag_; }
+    int hovered() const { return hover_; }
 
     // Dim what lies outside the range, fading in over the half octave past each edge.
     void paintShade(juce::Graphics& g, juce::Rectangle<float> r, bool enabled = true) const {

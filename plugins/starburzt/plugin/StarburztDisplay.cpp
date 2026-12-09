@@ -1,18 +1,21 @@
 #include "StarburztDisplay.h"
-#include "LookAndFeel.h"
 
 using namespace juce;
 using namespace starburzt;
+namespace v6 = cua::v6;
+namespace col = cua::v6::col;
 
 namespace {
 constexpr double kMinHz = 20.0, kMaxHz = 20000.0;
 constexpr double kChangeRange = 20.0;  // full depth: half the plot height
 constexpr double kSpecTop = 0.0, kSpecBottom = -96.0;
-constexpr float kLaneH = 70.0f, kLaneGap = 10.0f;
+// the stage (1158 x 434): UMBRA's plot margins, the activity lane under the frequency labels
+const Rectangle<float> kPlot { 48, 44, 1068, 258 }, kLane { 48, 334, 1068, 70 };
 
-String hzLabel(double f) {
-    if (f >= 1000.0) return String(f / 1000.0, f >= 10000.0 ? 1 : 2) + " kHz";
-    return String(roundToInt(f)) + " Hz";
+float activityOf(float changeDb) { return jlimit(0.0f, 1.0f, std::abs(changeDb) / 4.5f); }
+Colour crestColour(float a) {
+    const float t = jlimit(0.0f, 1.0f, (a - 0.05f) / 0.4f);
+    return col::rgba(205, 216, 232, 0.62f * t * t * (3 - 2 * t));
 }
 
 } // namespace
@@ -40,19 +43,13 @@ bool StarburztDisplay::boostMode() const { return proc.apvts.getRawParameterValu
 void StarburztDisplay::resized() {
     staticLayer = {};
     gate.invalidate();
-    activity.setBounds(lane().expanded(2.0f).getSmallestIntegerContainer());
+    activity.setBounds(lane().getSmallestIntegerContainer());
 }
 
 Rectangle<int> StarburztDisplay::spectrumArea() const { return getLocalBounds().withBottom(activity.getY()); }
 
-Rectangle<float> StarburztDisplay::plot() const {
-    return getLocalBounds().toFloat().withTrimmedLeft(42).withTrimmedRight(36).withTrimmedTop(44).withTrimmedBottom(28 + kLaneH + kLaneGap);
-}
-
-Rectangle<float> StarburztDisplay::lane() const {
-    const auto r = plot();
-    return { r.getX(), (float) getHeight() - kLaneH - 2.0f, r.getWidth(), kLaneH };
-}
+Rectangle<float> StarburztDisplay::plot() const { return kPlot; }
+Rectangle<float> StarburztDisplay::lane() const { return kLane; }
 
 float StarburztDisplay::xForFreq(double f) const {
     const auto r = plot();
@@ -108,7 +105,6 @@ void StarburztDisplay::tick() {
     gate.value(mouseInside ? mousePos.x : -1.0f);
     gate.value(mouseInside ? mousePos.y : -1.0f);
     gate.value(range.dragging());
-    gate.value(Cua::generation());
     // 60 fps while the spectrum moves fast or the user works in it, else 30
     vblank.setFps(rate.fps(t, gate.motion() > 10.0f || mouseInside || range.dragging() >= 0));
     if (gate.end()) repaint(spectrumArea()); // the lane redraws itself
@@ -124,106 +120,122 @@ float StarburztDisplay::peakChangeDb() const {
 
 void StarburztDisplay::paintStatic(Graphics& g) const {
     const auto r = plot();
-
-    Cua::paintLegend(g, 12.0f, 8.0f,
-                     { { Cua::ink, "Output" }, { Cua::faint, "Input" }, { Cua::purple, "Shaping" }, { Palette::blue, "Range" } });
-
-    for (double f : { 30.0, 40.0, 60.0, 70.0, 80.0, 90.0, 300.0, 400.0, 600.0, 700.0, 800.0, 900.0, 3000.0, 4000.0, 6000.0, 7000.0, 8000.0, 9000.0 }) {
-        g.setColour(Palette::grid);
-        g.drawVerticalLine(roundToInt(xForFreq(f)), r.getY(), r.getBottom());
-    }
-    g.setFont(UmbraLookAndFeel::font(11.5f));
-    for (double f : { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 }) {
-        const float x = xForFreq(f);
-        g.setColour(Palette::gridMaj);
-        g.drawVerticalLine(roundToInt(x), r.getY(), r.getBottom());
-        g.setColour(Palette::dim);
-        const String t = f >= 1000.0 ? String((int) (f / 1000.0)) + "k" : String((int) f);
-        g.drawText(t, Rectangle<float>(x - 20, r.getBottom() + 4, 40, 14), Justification::centred);
-    }
-    cua::spec::freqTicks(g, [this](float f) { return xForFreq(f); }, r.getBottom());
-    cua::spec::atmosGrid(g, r);
-    for (double db : { 5.0, 10.0, 15.0 }) {
-        const float y = r.getY() + hForChange(db);
-        g.setColour(Palette::dim.withAlpha(0.85f));
-        g.drawText(String((int) db), Rectangle<float>(r.getX() - 34, y - 7, 28, 14), Justification::centredRight);
-    }
-    g.drawText("dB", Rectangle<float>(r.getX() - 34, r.getY() - 1, 28, 14), Justification::centredRight);
-
+    g.fillAll(col::well);
+    g.setColour(col::line);
+    g.fillRect(0.0f, (float) getHeight() - 1.0f, (float) getWidth(), 1.0f); // .stage border-bottom
+    for (int db : { 5, 10, 15 }) v6::stageLine(g, r, r.getY() + hForChange(db), db == 10);
+    v6::stageFreqGrid(g, r, [this](double f) { return xForFreq(f); });
+    v6::stageScale(g, "dB", r.getX() - 10, r.getY(), Justification::right);
+    for (int db : { 5, 10, 15 }) v6::stageScale(g, String(db), r.getX() - 10, r.getY() + hForChange(db), Justification::right);
+    v6::legend(g, 18, 13, { { Colour(0xffeef2f7), "OUTPUT" }, { Colour(0xff7c8596), "INPUT" }, { col::cryo, "SHAPING" }, { col::cryoA(0.55f), "RANGE" } });
 }
 
 void StarburztDisplay::paint(Graphics& g) {
     const auto r = plot();
-    const bool boost = boostMode();
 
     const float scale = jlimit(0.5f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
-    if (staticLayer.isNull() || std::abs(staticScale - scale) > 1e-3f || staticGen != Cua::generation()
-        || staticLayer.getWidth() != roundToInt((float) getWidth() * scale)) {
-        staticLayer = Image(Image::ARGB, jmax(1, roundToInt((float) getWidth() * scale)), jmax(1, roundToInt((float) getHeight() * scale)), true);
+    if (staticLayer.isNull() || std::abs(staticScale - scale) > 1e-3f || staticLayer.getWidth() != roundToInt((float) getWidth() * scale)) {
+        staticLayer = Image(Image::RGB, jmax(1, roundToInt((float) getWidth() * scale)), jmax(1, roundToInt((float) getHeight() * scale)), false);
         Graphics sg(staticLayer);
         sg.addTransform(AffineTransform::scale(scale));
-        if (auto* parent = getParentComponent()) { // the glass display well and chassis behind us
-            Graphics::ScopedSaveState ss(sg);
-            sg.addTransform(AffineTransform::translation((float) -getX(), (float) -getY()));
-            parent->paint(sg);
-        }
         paintStatic(sg);
         staticScale = scale;
-        staticGen = Cua::generation();
     }
-    g.setImageResamplingQuality(Graphics::highResamplingQuality);
     g.drawImageTransformed(staticLayer, AffineTransform::scale(1.0f / staticScale));
+
+    // perceptually (ERB) smoothed input and change
+    float smIn[P], smCh[P], xs[P], yIn[P], yOut[P], yCh[P], act[P];
+    cua::spec::smoothERB(smIn, specIn, P, 1.45f);
+    cua::spec::smoothERB(smCh, change, P, 1.25f);
+    for (int i = 0; i < P; ++i) {
+        xs[i] = xForFreq(Frame::pointHz(i));
+        yIn[i] = yForSpecDb(smIn[i]);
+        // change < 0 cut (dips), > 0 boost (lifts), drawn 2.35x deep like UMBRA's (the line only)
+        yOut[i] = yForSpecDb(smIn[i] + 2.35f * smCh[i]);
+        yCh[i] = r.getY() + hForChange(smCh[i]);
+        act[i] = activityOf(smCh[i]);
+    }
 
     {
         Graphics::ScopedSaveState ss(g);
         g.reduceClipRegion(r.toNearestInt());
 
-        // Perceptually ERB-smoothed live spectrum + theme-reactive transient cut/boost glow
-        float smIn[P], smCh[P];
-        cua::spec::smoothERB(smIn, specIn, P, 1.45f);
-        cua::spec::smoothERB(smCh, change, P, 1.25f);
+        // input body
+        Path body;
+        body.startNewSubPath(xs[0], r.getBottom());
+        v6::smoothLines(body, xs, yIn, P, false);
+        body.lineTo(xs[P - 1], r.getBottom());
+        body.closeSubPath();
+        ColourGradient bg(col::rgba(150, 165, 190, 0.11f), 0, r.getY() + r.getHeight() * 0.18f, Colours::transparentBlack, 0, r.getBottom(), false);
+        bg.addColour(0.6, col::rgba(120, 135, 160, 0.045f));
+        g.setGradientFill(bg);
+        g.fillPath(body);
 
-        const Colour loCol = boost ? Cua::altPale : Cua::purpleLo;
-        const Colour midCol = boost ? Cua::alt : Cua::purple;
-        const Colour hiCol = boost ? Cua::alt.interpolatedWith(Colours::white, 0.35f) : Cua::purpleHi;
+        // calm base contours, the input crest where transients are shaped, then the light
+        Path in, out, curtainEdge;
+        v6::smoothLines(in, xs, yIn, P);
+        v6::smoothLines(out, xs, yOut, P);
+        v6::smoothLines(curtainEdge, xs, yCh, P);
+        g.setColour(col::rgba(154, 166, 186, 0.34f));
+        g.strokePath(in, PathStrokeType(1.05f));
+        g.setColour(col::rgba(162, 174, 192, 0.58f));
+        g.strokePath(out, PathStrokeType(1.35f));
+        g.setGradientFill(v6::activityGradient(r, xs, act, P, crestColour));
+        g.strokePath(in, PathStrokeType(1.2f));
+        pocket.paint(g, r, xs, yIn, yOut, smCh, P, r.getX(), r.getRight());
 
-        Point<float> inPts[P], outPts[P], cp[P];
-        for (int i = 0; i < P; ++i) {
-            const float x = xForFreq(Frame::pointHz(i));
-            const float inY = yForSpecDb(smIn[i]);
-            inPts[i] = { x, inY };
-            outPts[i] = { x, yForSpecDb(smIn[i] + smCh[i]) }; // change < 0 cut (dips), > 0 boost (glows up)
-            cp[i] = { x, r.getY() + hForChange(smCh[i]) };
+        // the change curtain hanging from the top
+        Path c;
+        c.startNewSubPath(r.getX(), r.getY());
+        v6::smoothLines(c, xs, yCh, P, false);
+        c.lineTo(r.getRight(), r.getY());
+        c.closeSubPath();
+        ColourGradient cg(col::cryoA(0.03f), 0, r.getY(), col::rgba(155, 228, 255, 0.38f), 0, r.getY() + hForChange(14), false);
+        cg.addColour(0.55, col::cryoA(0.16f));
+        g.setGradientFill(cg);
+        g.fillPath(c);
+        v6::strokeGlow(g, curtainEdge, 1.15f, r, xs, act, P);
+        v6::strokeGlow(g, out, 1.6f, r, xs, act, P);
+
+        // outside the multiband range nothing is processed: veil it, fading like the DSP does
+        const auto veil = col::rgba(1, 2, 4, 0.58f);
+        for (int e = 0; e < 2; ++e) {
+            if (!range.edgeOn(e)) continue;
+            const double f = range.edgeHz(e);
+            const float x0 = xForFreq(f), x1 = xForFreq(e == 0 ? f / std::sqrt(2.0) : f * std::sqrt(2.0)); // edge -> fully veiled
+            g.setGradientFill(ColourGradient(veil.withAlpha(0.0f), x0, 0.0f, veil, x1, 0.0f, false));
+            g.fillRect(Rectangle<float>(jmin(x0, x1), r.getY(), std::abs(x1 - x0), r.getHeight()));
+            g.setColour(veil);
+            if (e == 0) g.fillRect(Rectangle<float>(r.getX(), r.getY(), jmax(0.0f, jmin(x0, x1) - r.getX()), r.getHeight()));
+            else g.fillRect(Rectangle<float>(jmax(x0, x1), r.getY(), jmax(0.0f, r.getRight() - jmax(x0, x1)), r.getHeight()));
         }
-
-        // 1. Live spectrum: cut dips down, boost glows up, in the mode colours
-        // the curtain is the ceiling: a boost flaring up fades out below it instead of running into it
-        cua::spec::paintSpectrumChange(g, glowCache, r, inPts, outPts, P, loCol, midCol, hiCol, 1.0f, cp);
-
-        // 2. Top theme-reactive velvet transient curtain hanging from 0 dB
-        cua::spec::paintThemeCurtain(g, glowCache, r, cp, P, r.getY(), r.getHeight() * 0.54f, loCol, midCol, hiCol);
-
-        // outside the multiband range nothing is processed: dim it, fading like the DSP does
-        range.paintShade(g, r);
     }
 
-    // range bars (outside the plot clip so a 20 Hz / 20 kHz handle isn't sliced in half)
-    range.paintBars(g, r, Palette::blue);
+    // range handles (outside the plot clip so a 20 Hz / 20 kHz handle isn't sliced in half)
+    for (int e = 0; e < 2; ++e) {
+        if (!range.edgeOn(e)) continue;
+        const float x = xForFreq(range.edgeHz(e));
+        const bool hot = range.dragging() == e || range.hovered() == e;
+        g.setColour(col::cryoA(hot ? 0.9f : 0.55f));
+        g.fillRect(std::round(x), r.getY(), 1.2f, r.getHeight());
+        const float hy = r.getBottom() - 14, rad = hot ? 6.5f : 5.5f;
+        const auto c = Rectangle<float>(2 * rad, 2 * rad).withCentre({ x + 0.6f, hy });
+        g.setColour(col::well);
+        g.fillEllipse(c);
+        g.setColour(hot ? col::cryoHi : col::cryo);
+        g.drawEllipse(c, 1.8f);
+    }
 
-    // readout
-    if (mouseInside && r.contains(mousePos)) {
-        const double f = freqForX(mousePos.x);
+    // hover readout
+    if (mouseInside && r.contains(mousePos) && range.dragging() < 0) {
+        const float x = mousePos.x;
+        const double f = freqForX(x);
         const int idx = jlimit(0, P - 1, roundToInt(std::log(f / kMinHz) / std::log(kMaxHz / kMinHz) * (P - 1)));
-        String t = hzLabel(f) + "   " + (change[idx] < 0 ? "cut " : "boost ") + String(std::abs(change[idx]), 1) + " dB";
-        g.setFont(UmbraLookAndFeel::font(12.0f));
-        const float tw = GlyphArrangement::getStringWidth(g.getCurrentFont(), t) + 20.0f;
-        const auto box = Rectangle<float>(r.getRight() - tw - 8, r.getBottom() - 30, tw, 22);
-        g.setColour(Cua::raised.withAlpha(0.94f));
-        g.fillRect(box);
-        g.setColour(Cua::lineHi);
-        g.drawRect(box, 1.0f);
-        g.setColour(Palette::ink);
-        g.drawText(t, box, Justification::centred);
+        g.setColour(col::white(0.14f));
+        g.fillRect(std::round(x), r.getY(), 1.0f, r.getHeight());
+        const String dotSep = String::fromUTF8(" \xc2\xb7 ");
+        const String t = v6::hzText(f) + dotSep + (change[idx] > 0 ? "BOOST " : "CUT ") + String(std::abs(change[idx]), 1) + " dB";
+        v6::pill(g, r, t, x + 12, r.getY() + 8, x > r.getX() + r.getWidth() * 0.62f ? 1 : -1);
     }
 }
 
@@ -244,6 +256,16 @@ void StarburztDisplay::mouseDrag(const MouseEvent& e) {
 }
 
 void StarburztDisplay::mouseUp(const MouseEvent&) { range.mouseUp(); }
+
+void StarburztDisplay::mouseDoubleClick(const MouseEvent& e) { // a handle resets its frequency
+    const int h = range.hit(e.position, plot());
+    if (h < 0) return;
+    if (auto* p = proc.apvts.getParameter(h == 0 ? SbIDs::loCut : SbIDs::hiCut)) {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost(p->getDefaultValue());
+        p->endChangeGesture();
+    }
+}
 
 // ------------------------------------------------------------------------------------------ activity lane
 
@@ -271,21 +293,20 @@ void StarburztLane::tick() {
     gate.begin();
     gate.value(visible ? laneHead : -1);
     gate.value(proc.apvts.getRawParameterValue(SbIDs::mode)->load());
-    gate.value(Cua::generation());
     if (gate.end()) repaint();
 }
 
 void StarburztLane::paint(Graphics& g) {
     const auto box = getLocalBounds().toFloat();
-    const auto ln = box.reduced(2.0f);
-    g.setColour(Cua::well);
+    g.setColour(col::well);
     g.fillRect(box);
-    g.setColour(Cua::lineHi);
+    g.setColour(col::line);
     g.drawRect(box, 1.0f);
-    g.setColour(Cua::grid);
-    g.drawHorizontalLine(roundToInt(ln.getCentreY()), ln.getX(), ln.getRight());
+    const auto ln = box.reduced(2.0f);
+    g.setColour(col::white(0.032f));
+    g.fillRect(ln.getX(), std::round(ln.getCentreY()), ln.getWidth(), 1.0f);
 
-    // input level (grey, mirrored) and the change on top of it
+    // input level (mirrored) and the change on top of it
     const bool boost = proc.apvts.getRawParameterValue(SbIDs::mode)->load() > 0.5f;
     const float half = ln.getHeight() * 0.5f - 2.0f, cy = ln.getCentreY();
     const float bw = ln.getWidth() / (float) kLane;
@@ -298,12 +319,11 @@ void StarburztLane::paint(Graphics& g) {
         const float chh = jlimit(0.0f, 1.0f, std::abs(laneGain[idx]) / 12.0f) * half;
         if (chh > 0.3f) chg.add(x, cy - chh, cy + chh); else chg.gap();
     }
-    g.setColour(Palette::ink.withAlpha(0.16f));
+    g.setColour(col::rgba(154, 166, 186, 0.16f));
     g.fillPath(lvl.done());
-    g.setColour((boost ? Cua::alt : Cua::shade).withAlpha(0.85f));
+    g.setColour(boost ? col::rgba(196, 236, 255, 0.8f) : col::cryoA(0.75f));
     g.fillPath(chg.done());
-    g.setFont(UmbraLookAndFeel::caption());
-    g.setColour(Palette::dim);
-    g.drawText("TRANSIENT ACTIVITY", Rectangle<float>(ln.getX() + 8, ln.getY() + 4, 220, 12), Justification::centredLeft);
-    g.drawText("NOW", Rectangle<float>(ln.getRight() - 48, ln.getY() + 4, 40, 12), Justification::centredRight);
+    const auto f = v6::sans(10.5f, 500, 0.1f);
+    v6::text(g, "TRANSIENT ACTIVITY", { ln.getX() + 8, ln.getY() + 3, 220, 14 }, f, col::ink3, Justification::centredLeft);
+    v6::text(g, "NOW", { ln.getRight() - 58, ln.getY() + 3, 50, 14 }, f, col::ink3, Justification::centredRight);
 }
