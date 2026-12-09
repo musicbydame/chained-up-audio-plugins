@@ -10,7 +10,7 @@ pub fn read_finish() -> Finish {
             return f;
         }
     }
-    Finish::Chrome
+    Finish::Frost
 }
 
 pub fn write_finish(finish: Finish) -> Result<(), String> {
