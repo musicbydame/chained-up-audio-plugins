@@ -33,37 +33,27 @@ TEST(fresh_instance_processes_with_v6_defaults) {
     UmbraAudioProcessor p;
     CHECK(raw(p, ParamIDs::resOn) > 0.5f);
     CHECK(raw(p, ParamIDs::skirt) > 0.5f); // 24
-    CHECK(!p.bypassLit());
 }
 
-TEST(v5_session_with_resonance_off_stays_neutral) {
+TEST(v5_session_with_resonance_off_stays_off) {
     Juce j;
     UmbraAudioProcessor p;
     const auto mb = v5Session(0, 0);
     p.setStateInformation(mb.getData(), (int) mb.getSize());
-    CHECK(raw(p, ParamIDs::resOn) < 0.5f);   // still not processing
-    CHECK(raw(p, ParamIDs::bypass) < 0.5f);
-    CHECK(p.bypassLit());                    // shows as bypassed in V6
+    CHECK(raw(p, ParamIDs::resOn) < 0.5f);   // toggle off: not processing
+    CHECK(raw(p, ParamIDs::bypass) < 0.5f);  // BYPASS is its own control
     CHECK(std::abs(raw(p, ParamIDs::depth) - 11.0f) < 1e-4f);
     CHECK(raw(p, ParamIDs::skirt) > 0.5f);   // missing: default 24
-    p.setBypassLit(false);                   // un-bypass turns the suppressor on
-    CHECK(raw(p, ParamIDs::resOn) > 0.5f);
-    CHECK(raw(p, ParamIDs::bypass) < 0.5f);
-    CHECK(!p.bypassLit());
-    p.setBypassLit(true);
-    CHECK(raw(p, ParamIDs::bypass) > 0.5f);
-    CHECK(raw(p, ParamIDs::resOn) > 0.5f);
 }
 
 TEST(v5_session_mid_side_modes_are_kept) {
     for (int mode : { 2, 3 }) {
         Juce j;
-    UmbraAudioProcessor p;
+        UmbraAudioProcessor p;
         const auto mb = v5Session(1, mode);
         p.setStateInformation(mb.getData(), (int) mb.getSize());
         CHECK(juce::roundToInt(raw(p, ParamIDs::stereo)) == mode);
         CHECK(raw(p, ParamIDs::resOn) > 0.5f);
-        CHECK(!p.bypassLit());
     }
 }
 
