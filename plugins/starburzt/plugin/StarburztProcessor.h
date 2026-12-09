@@ -21,19 +21,18 @@ inline constexpr const char* balB = "bal_b";
 inline constexpr const char* mix = "mix";
 inline constexpr const char* trim = "trim";
 inline constexpr const char* delta = "delta";
-inline constexpr const char* listen = "listen";
 inline constexpr const char* window = "window";
 inline constexpr const char* hires = "hires";
 inline constexpr const char* bypass = "bypass";
-
-// Sensitivity curve bands: "c<n>_<name>", n = 1..5 (1 = lo cut, 5 = hi cut)
-inline juce::String band(int index, const char* name) { return "c" + juce::String(index + 1) + "_" + name; }
+// multiband range: transients are only processed between the low and high cut (each can be off)
+inline constexpr const char* loCutOn = "lo_cut_on";
+inline constexpr const char* loCut = "lo_cut";
+inline constexpr const char* hiCutOn = "hi_cut_on";
+inline constexpr const char* hiCut = "hi_cut";
 } // namespace SbIDs
 
 class StarburztProcessor : public juce::AudioProcessor {
 public:
-    static constexpr int kBands = starburzt::Curve::kBands;
-
     StarburztProcessor();
     ~StarburztProcessor() override = default;
 
@@ -74,7 +73,6 @@ public:
     cua::PresetManager& presetManager() { return *presets; }
     umbra::TripleBuffer<starburzt::Frame>& analysis() { return engine.analysis(); }
     double currentSampleRate() const { return sampleRateForUi.load(); }
-    starburzt::Curve readCurve() const;
     starburzt::Params readParams() const;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -85,10 +83,7 @@ private:
 
     starburzt::TransientEngine engine;
 
-    struct BandRefs { std::atomic<float>* on; std::atomic<float>* type; std::atomic<float>* freq; std::atomic<float>* gain;
-                      std::atomic<float>* q; std::atomic<float>* slope; };
-    BandRefs bandRefs[kBands] {};
-    std::atomic<float>* p[17] {};
+    std::atomic<float>* p[20] {};
     juce::AudioParameterBool* bypassParam = nullptr;
     std::unique_ptr<cua::PresetManager> presets; // after apvts, so it goes first
 

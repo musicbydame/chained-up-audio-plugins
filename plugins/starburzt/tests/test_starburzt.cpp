@@ -1,5 +1,5 @@
 // STARBURZT core tests: transparency, block independence, cut / boost of transients only,
-// level independence, frequency selectivity, the sensitivity curve, decay and band listen.
+// level independence, frequency selectivity, the low / high cut range and decay.
 #include "TestHarness.h"
 #include "TransientEngine.h"
 
@@ -210,8 +210,8 @@ TEST(sharp_cuts_leave_a_low_tone_under_high_clicks_alone) {
     CHECK(db(hitOut / hitIn) < -3.0);
 }
 
-TEST(curve_lo_cut_keeps_processing_out_of_the_lows) {
-    // low thuds (100 Hz bursts) only: with the lo cut at 1 kHz nothing should happen
+TEST(range_cuts_keep_processing_out_of_their_bands) {
+    // low thuds (100 Hz bursts) only: a low cut at 1 kHz or a high cut at 25 Hz leaves them alone
     Stereo s(kFs * 2);
     std::vector<size_t> hits;
     for (size_t i = 0; i < s.size(); ++i) {
@@ -225,21 +225,23 @@ TEST(curve_lo_cut_keeps_processing_out_of_the_lows) {
         s.l[i] = s.r[i] = (float) v;
     }
     const Stereo in = s;
-    double change[2];
-    for (int pass = 0; pass < 2; ++pass) {
+    double change[3];
+    for (int pass = 0; pass < 3; ++pass) {
         Stereo x = in;
         TransientEngine e;
         e.prepare(kFs, 2, Window::Long, false);
         Params p = base(Mode::Cut, 12.0f);
-        if (pass == 1) { p.curve.band[0].on = true; p.curve.band[0].freqHz = 1000.0f; p.curve.band[0].slope = CutSlope::dB48; }
+        if (pass == 1) p.loCutHz = 1000.0f;
+        if (pass == 2) p.hiCutHz = 25.0f; // its half-octave fade ends at 35 Hz, below the burst
         e.setParams(p);
         e.reset();
         run(e, x);
         change[pass] = db(stats(in, x, hits, e.latencySamples()).hitOut / stats(in, x, hits, e.latencySamples()).hitIn);
     }
-    NOTE("thud change without lo cut %.1f dB, with lo cut at 1 kHz %.2f dB", change[0], change[1]);
+    NOTE("thud change: full range %.1f dB, low cut 1 kHz %.2f dB, high cut 25 Hz %.2f dB", change[0], change[1], change[2]);
     CHECK(change[0] < -2.0);
     CHECK(std::abs(change[1]) < 0.3);
+    CHECK(std::abs(change[2]) < 0.3);
 }
 
 TEST(longer_decay_holds_the_cut_longer) {
@@ -268,35 +270,4 @@ TEST(longer_decay_holds_the_cut_longer) {
     CHECK(tail[1] < tail[0] - 1.0);
 }
 
-TEST(band_listen_plays_only_the_change) {
-    Stereo s(kFs * 2);
-    makeHits(s, 220.0, 0.2, 0.6);
-    const Stereo in = s;
-    TransientEngine e;
-    e.prepare(kFs, 2, Window::Medium, false);
-    Params p = base(Mode::Cut, 12.0f);
-    p.listenBand = 2; // the middle bell, 1.2 kHz
-    e.setParams(p);
-    e.reset();
-    run(e, s);
-    const int L = e.latencySamples();
-    // between hits nothing is processed, so listening is silent there; on hits it carries signal
-    const double quiet = rms(s.l, 24000 + 7000 + (size_t) L, 24000 + 11000 + (size_t) L);
-    const double onHit = rms(s.l, 24000 + (size_t) L, 24000 + 600 + (size_t) L);
-    NOTE("listen: between hits %.1f dB, on a hit %.1f dB", db(quiet), db(onHit));
-    CHECK(db(quiet) < -60.0);
-    CHECK(db(onHit) > -40.0);
-}
-
-TEST(curve_shapes) {
-    Curve c;
-    CHECK(std::abs(curveDb(c, 1000.0)) < 1e-9); // all bands at 0 dB, cuts off
-    c.band[2].gainDb = 6.0f;
-    CHECK(std::abs(curveDb(c, 1200.0) - 6.0) < 0.05);
-    c.band[0].on = true; c.band[0].freqHz = 200.0f; c.band[0].slope = CutSlope::dB24;
-    CHECK(std::abs(bandDb(c.band[0], 0, 200.0) + 3.01) < 0.05);
-    CHECK(bandDb(c.band[0], 0, 50.0) < -40.0);
-    CurveBand t { true, CurveType::Tilt, 1000.0f, 8.0f, 1.0f, CutSlope::dB12 };
-    CHECK(bandDb(t, 2, 20000.0) > 3.5 && bandDb(t, 2, 20.0) < -3.5 && std::abs(bandDb(t, 2, 1000.0)) < 1e-9);
-}
 

@@ -49,8 +49,7 @@ set(CHAINEDUP_SHARED_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shared/testing")
 # ---------------------------------------------------------------- UMBRA core + tests + CLI
 set(UMBRA_CORE_SOURCES
   shared/dsp/Fft.cpp
-  plugins/umbra/core/Suppressor.cpp
-  plugins/umbra/core/DynamicEq.cpp)
+  plugins/umbra/core/Suppressor.cpp)
 
 function(umbra_core_library name)
   add_library(${name} STATIC ${UMBRA_CORE_SOURCES})
@@ -73,8 +72,7 @@ if(CHAINEDUP_BUILD_TESTS)
   set(UMBRA_TEST_SOURCES
     shared/testing/main.cpp
     plugins/umbra/tests/test_fft.cpp
-    plugins/umbra/tests/test_suppressor.cpp
-    plugins/umbra/tests/test_dynamic_eq.cpp)
+    plugins/umbra/tests/test_suppressor.cpp)
   find_program(UMBRA_JSC jsc PATHS
     /System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers
     /System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers)
@@ -415,6 +413,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
   target_link_libraries(UmbraSnapshot PRIVATE
     umbra_core
     juce::juce_audio_utils
+    juce::juce_opengl # CUA_OPENGL=1: GPU-rendering experiment in --fps; the plug-in itself does not use it
     juce::juce_recommended_config_flags)
 
   # ---------------------------------------------------------------- TRANZIT plug-in

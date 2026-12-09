@@ -31,11 +31,9 @@ public:
 private:
     void tick(); // once per screen refresh (vblank), so the meters run at the display rate
     void timerCallback() override; // fallback when vblank callbacks are not arriving
-    void selectBand(int b);
 
     UmbraAudioProcessor& proc;
     UmbraLookAndFeel lnf;
-    cua::FinishPicker finishPicker;
     cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
     SpectrumDisplay display;
@@ -58,19 +56,14 @@ private:
     Field mix { "mix" }, output { "out" };
     cua::OutputLeds leds;
 
-    // band module
-    juce::TextButton bandButtons[umbra::DynamicEq::kNumBands];
-    Toggle bandOn { "on" }, bandDyn { "dynamic" }, bandAutoRel { "auto rel" };
-    Choice bandType { "type", { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch" } };
-    Choice bandSlope { "slope", { "12 dB/oct", "24 dB/oct", "48 dB/oct" } };
-    Knob bandFreq { "freq" }, bandGain { "gain" }, bandQ { "q" }, bandThr { "thresh" }, bandRange { "range" },
-         bandAtt { "attack" }, bandRel { "release" };
+    // multiband module: each range edge is a switch and a frequency
+    Toggle loCutOn { "low cut" }, hiCutOn { "high cut" };
+    Knob loCut { "low freq" }, hiCut { "high freq" };
 
-    int selectedBand = 0;
-    juce::Rectangle<int> aperture, cutMeter, liveCell, latencyArea;
+    juce::Rectangle<int> aperture, cutMeter, latencyArea;
 
-    // live readouts (smoothed in tick)
-    float cutShown = 0.0f, liveGainShown = 0.0f, cutDrawn = 1.0f, liveDrawn = 1e9f;
+    // live readout (smoothed in tick)
+    float cutShown = 0.0f, cutDrawn = 1.0f;
     double lastTickMs = 0.0;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };

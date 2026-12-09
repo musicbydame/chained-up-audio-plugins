@@ -7,12 +7,13 @@ using namespace umbra;
 
 namespace {
 
-enum GlobalParam { pResOn, pDepth, pSharp, pSel, pAtt, pRel, pMode, pFLo, pFHi, pMix, pDelta, pOut, pStereo, pLink, pSc, pQuality, pBypass, pCount };
+enum GlobalParam { pResOn, pDepth, pSharp, pSel, pAtt, pRel, pMode, pFLo, pFHi, pMix, pDelta, pOut, pStereo, pLink, pSc, pQuality, pBypass,
+                   pFLoOn, pFHiOn, pCount };
 const char* const kGlobalIds[pCount] = { ParamIDs::resOn, ParamIDs::depth, ParamIDs::sharpness, ParamIDs::selectivity,
                                          ParamIDs::attack, ParamIDs::release, ParamIDs::mode, ParamIDs::focusLo,
                                          ParamIDs::focusHi, ParamIDs::mix, ParamIDs::delta, ParamIDs::output,
                                          ParamIDs::stereo, ParamIDs::link, ParamIDs::sidechain, ParamIDs::quality,
-                                         ParamIDs::bypass };
+                                         ParamIDs::bypass, ParamIDs::focusLoOn, ParamIDs::focusHiOn };
 
 juce::NormalisableRange<float> logRange(float lo, float hi) {
     return { lo, hi,
@@ -49,8 +50,6 @@ std::unique_ptr<juce::AudioParameterFloat> freqParam(const juce::String& id, con
         Attr().withLabel("Hz").withStringFromValueFunction(hzText).withValueFromStringFunction(hzValue));
 }
 
-constexpr float kDefaultBandFreqs[DynamicEq::kNumBands] = { 40, 120, 350, 900, 2200, 4500, 9000, 16000 };
-
 } // namespace
 
 juce::AudioProcessorValueTreeState::ParameterLayout UmbraAudioProcessor::createLayout() {
@@ -65,7 +64,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout UmbraAudioProcessor::createL
     res->addChild(floatParam(ParamIDs::release, "Release", logRange(10.0f, 500.0f), 100.0f, "ms", 0));
     res->addChild(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { ParamIDs::mode, 1 }, "Mode",
                                                                juce::StringArray { "Soft", "Hard" }, 0));
+    res->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::focusLoOn, 1 }, "Low Cut On", true));
     res->addChild(freqParam(ParamIDs::focusLo, "Focus Low", 200.0f));
+    res->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::focusHiOn, 1 }, "High Cut On", true));
     res->addChild(freqParam(ParamIDs::focusHi, "Focus High", 18000.0f));
     res->addChild(floatParam(ParamIDs::mix, "Mix", { 0.0f, 100.0f, 0.1f }, 100.0f, "%", 0));
     res->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::delta, 1 }, "Delta", false));
@@ -81,26 +82,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout UmbraAudioProcessor::createL
         juce::AudioParameterChoiceAttributes().withAutomatable(false)));
     layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::bypass, 1 }, "Bypass", false));
 
-    const juce::StringArray types { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch" };
-    for (int b = 0; b < DynamicEq::kNumBands; ++b) {
-        const juce::String n = "Band " + juce::String(b + 1) + " ";
-        auto g = std::make_unique<juce::AudioProcessorParameterGroup>("band" + juce::String(b + 1), "Band " + juce::String(b + 1), "|");
-        const int defType = b == 0 ? (int) BandType::LowCut : b == DynamicEq::kNumBands - 1 ? (int) BandType::HighCut : (int) BandType::Bell;
-        g->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::band(b, "on"), 1 }, n + "On", false));
-        g->addChild(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { ParamIDs::band(b, "type"), 1 }, n + "Type", types, defType));
-        g->addChild(freqParam(ParamIDs::band(b, "freq"), n + "Freq", kDefaultBandFreqs[b]));
-        g->addChild(floatParam(ParamIDs::band(b, "gain"), n + "Gain", { -24.0f, 24.0f, 0.01f }, 0.0f, "dB", 1));
-        g->addChild(floatParam(ParamIDs::band(b, "q"), n + "Q", logRange(0.1f, 18.0f), 0.707f, "", 2));
-        g->addChild(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { ParamIDs::band(b, "slope"), 1 }, n + "Slope",
-                                                                 juce::StringArray { "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 1));
-        g->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::band(b, "dyn"), 1 }, n + "Dynamic", false));
-        g->addChild(floatParam(ParamIDs::band(b, "thr"), n + "Threshold", { -60.0f, 0.0f, 0.1f }, -30.0f, "dB", 1));
-        g->addChild(floatParam(ParamIDs::band(b, "range"), n + "Range", { -24.0f, 24.0f, 0.1f }, -6.0f, "dB", 1));
-        g->addChild(floatParam(ParamIDs::band(b, "att"), n + "Attack", logRange(0.1f, 200.0f), 10.0f, "ms", 1));
-        g->addChild(floatParam(ParamIDs::band(b, "rel"), n + "Release", logRange(5.0f, 2000.0f), 120.0f, "ms", 0));
-        g->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::band(b, "autorel"), 1 }, n + "Auto Release", false));
-        layout.add(std::move(g));
-    }
     return layout;
 }
 
@@ -111,11 +92,6 @@ UmbraAudioProcessor::UmbraAudioProcessor()
                          .withInput("Sidechain", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, &undo, "Umbra", createLayout()) {
     for (int i = 0; i < pCount; ++i) p[i] = apvts.getRawParameterValue(kGlobalIds[i]);
-    for (int b = 0; b < DynamicEq::kNumBands; ++b) {
-        auto get = [&](const char* n) { return apvts.getRawParameterValue(ParamIDs::band(b, n)); };
-        bandRefs[b] = { get("on"), get("type"), get("freq"), get("gain"), get("q"), get("slope"),
-                        get("dyn"), get("thr"), get("range"), get("att"), get("rel"), get("autorel") };
-    }
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(ParamIDs::bypass));
     // presets leave monitoring, routing and quality (latency) alone
     presets = std::make_unique<cua::PresetManager>(apvts, umbra_presets::factory(), "UMBRA", "umbrapreset",
@@ -139,8 +115,6 @@ void UmbraAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) 
     suppressor.prepare(sampleRate, numMainChannels, (Quality) juce::roundToInt(p[pQuality]->load()));
     suppressor.setParams(readSuppressor());
     suppressor.reset();
-    eq.prepare(sampleRate, numMainChannels);
-    for (int b = 0; b < DynamicEq::kNumBands; ++b) eq.setBand(b, readBand(b));
 
     const int maxN = fftSizeFor(Quality::High, sampleRate);
     scratchSize = juce::jmax(64, samplesPerBlock);
@@ -164,7 +138,6 @@ void UmbraAudioProcessor::timerCallback() {
 
 void UmbraAudioProcessor::reset() {
     suppressor.reset();
-    eq.reset();
     for (auto& r : bypassRing) std::fill(r.begin(), r.end(), 0.0f);
     bypassPos = 0;
 }
@@ -178,8 +151,9 @@ SuppressorParams UmbraAudioProcessor::readSuppressor() const {
     s.attackMs = p[pAtt]->load();
     s.releaseMs = p[pRel]->load();
     s.mode = juce::roundToInt(p[pMode]->load()) == 1 ? Mode::Hard : Mode::Soft;
-    s.focusLoHz = p[pFLo]->load();
-    s.focusHiHz = p[pFHi]->load();
+    // a switched-off edge opens the range all the way (focusWeight is 1 between the two)
+    s.focusLoHz = p[pFLoOn]->load() > 0.5f ? p[pFLo]->load() : 1.0f;
+    s.focusHiHz = p[pFHiOn]->load() > 0.5f ? p[pFHi]->load() : 1.0e6f;
     s.mix = p[pMix]->load() / 100.0f;
     s.delta = p[pDelta]->load() > 0.5f;
     s.outputDb = p[pOut]->load();
@@ -187,24 +161,6 @@ SuppressorParams UmbraAudioProcessor::readSuppressor() const {
     s.link = p[pLink]->load() / 100.0f;
     s.sidechain = p[pSc]->load() > 0.5f;
     return s;
-}
-
-BandParams UmbraAudioProcessor::readBand(int i) const {
-    const auto& r = bandRefs[i];
-    BandParams b;
-    b.on = r.on->load() > 0.5f;
-    b.type = (BandType) juce::jlimit(0, 5, juce::roundToInt(r.type->load()));
-    b.freqHz = r.freq->load();
-    b.gainDb = r.gain->load();
-    b.q = r.q->load();
-    b.slope = (CutSlope) juce::jlimit(0, 2, juce::roundToInt(r.slope->load()));
-    b.dynamic = r.dyn->load() > 0.5f;
-    b.thresholdDb = r.thr->load();
-    b.rangeDb = r.range->load();
-    b.attackMs = r.att->load();
-    b.releaseMs = r.rel->load();
-    b.autoRelease = r.autorel->load() > 0.5f;
-    return b;
 }
 
 void UmbraAudioProcessor::applyQuality() {
@@ -236,7 +192,6 @@ void UmbraAudioProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBy
         for (int c = 0; c < numSc; ++c) sc[c] = scBuf.getReadPointer(c);
     }
     suppressor.setParams(readSuppressor());
-    for (int b = 0; b < DynamicEq::kNumBands; ++b) eq.setBand(b, readBand(b));
     const bool bypassed = forceBypass || p[pBypass]->load() > 0.5f;
 
     const int n = main.getNumSamples();
@@ -264,8 +219,7 @@ void UmbraAudioProcessor::processChunk(float* const* io, int numCh, const float*
     }
     bypassPos = (bypassPos + n) % L;
 
-    // 2. EQ (zero latency) then resonance suppression (latency L)
-    eq.process(io, numCh, n);
+    // 2. resonance suppression (latency L)
     suppressor.process(io, numCh, sc, numSc, n);
 
     // 3. click-free bypass crossfade

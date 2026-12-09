@@ -30,11 +30,9 @@ public:
 private:
     void tick();
     void timerCallback() override;
-    void selectBand(int b);
 
     StarburztProcessor& proc;
     UmbraLookAndFeel lnf;
-    cua::FinishPicker finishPicker;
     cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
     StarburztDisplay display;
@@ -54,16 +52,12 @@ private:
     sbui::Field mix { "mix" }, trim { "trim" };
     cua::OutputLeds leds;
 
-    // band + stereo card
-    juce::TextButton bandButtons[StarburztProcessor::kBands];
-    sbui::Toggle bandOn { "on" }, listen { "listen" };
-    sbui::Choice bandType { "type", { "Bell", "Low Shelf", "High Shelf", "Tilt" } };
-    sbui::Choice bandSlope { "slope", { "6 dB/oct", "12 dB/oct", "24 dB/oct", "48 dB/oct" } };
-    sbui::Knob bandFreq { "freq" }, bandGain { "weight" }, bandQ { "width" };
+    // multiband + stereo card: each range edge is a switch and a frequency
+    sbui::Toggle loCutOn { "low cut" }, hiCutOn { "high cut" };
+    sbui::Knob loCut { "low freq" }, hiCut { "high freq" };
     sbui::Choice stereo { "stereo", { "L/R", "M/S" } };
     sbui::Knob link { "link" }, balA { "mid" }, balB { "side" };
 
-    int selectedBand = 2;
     juce::Rectangle<int> aperture, latencyArea, peakMeter;
 
     float peakShown = 0.0f, peakDrawn = 1e9f;

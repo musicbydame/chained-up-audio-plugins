@@ -1,25 +1,40 @@
 #pragma once
 
+#include "ChainedUpRangeBars.h"
 #include "ChainedUpSpectrum.h"
 #include "StarburztProcessor.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
+// The activity lane: the last few seconds of input level with what was cut / boosted, newest at
+// the right. Its own opaque component so it can redraw at 30 fps, independently of the spectrum
+// above it: it scrolls slowly, and at 60 fps it would only double the cost.
+class StarburztLane : public juce::Component {
+public:
+    explicit StarburztLane(StarburztProcessor&);
+    void push(const starburzt::Frame&); // the display hands over each analysis frame
+    void paint(juce::Graphics&) override;
+
+private:
+    void tick();
+    StarburztProcessor& proc;
+    static constexpr int kLane = 600; // ~3.6 s, one entry per ~6 ms analysis interval
+    float laneGain[kLane] {}, laneLevel[kLane] {};
+    int laneHead = 0, lastHistEnd = -1;
+    cua::spec::RedrawGate gate;
+    cua::AdaptiveRate rate;
+    cua::VBlank60 vblank { this, [this](double) { tick(); } };
+};
+
 // The main display:
 //   top     input spectrum, the live cut (hanging from the top) or boost (rising under it) per
-//           frequency, and the sensitivity curve with its five draggable nodes
+//           frequency, and the multiband range: drag the low / high cut bars (when switched on)
 //   bottom  the activity lane: the last few seconds of input level with what was cut / boosted
-//
-//   drag node        frequency / weight          double-click node   band on / off
-//   wheel over node  width (slope on the cuts)   right-click node    type menu
-//   alt + drag       band listen while dragging
 class StarburztDisplay : public juce::Component, private juce::Timer {
 public:
     explicit StarburztDisplay(StarburztProcessor&);
     ~StarburztDisplay() override;
 
-    std::function<void(int)> onBandSelected;
-    void setSelectedBand(int b) { selected = b; repaint(); }
     // Largest current change in dB (signed: < 0 cut, > 0 boost), smoothed as drawn.
     float peakChangeDb() const;
 
@@ -30,62 +45,39 @@ public:
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
-    void mouseDoubleClick(const juce::MouseEvent&) override;
-    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
     void tick();
     void timerCallback() override;
     void paintStatic(juce::Graphics&) const;
-    void updateCurve();
     bool boostMode() const;
-    float maxDepth() const;
 
     juce::Rectangle<float> plot() const;
     juce::Rectangle<float> lane() const;
     float xForFreq(double f) const;
     double freqForX(float x) const;
-    float yForCurveDb(double db) const;
-    double curveDbForY(float y) const;
     float yForSpecDb(double db) const;
     float hForChange(double db) const; // height of a cut / boost of db in the plot
 
-    juce::Point<float> nodePosition(int b) const;
-    int hitBand(juce::Point<float>) const;
-
-    juce::RangedAudioParameter* param(int band, const char* name) const;
-    void setParam(juce::RangedAudioParameter*, float value);
-    void setListen(int band); // -1 = off
-    void showBandMenu(int b);
-
     StarburztProcessor& proc;
-    starburzt::Curve curve;
+    cua::spec::RangeBars range;
 
     static constexpr int P = starburzt::Frame::kPoints;
     float specIn[P], change[P];
     bool haveFrame = false;
-    cua::spec::PeakHold peak;
+    cua::spec::RedrawGate gate;
 
-    // activity lane history (one entry per ~6 ms analysis interval)
-    static constexpr int kLane = 600; // ~3.6 s
-    float laneGain[kLane] {}, laneLevel[kLane] {};
-    int laneHead = 0, lastHistEnd = -1;
+    StarburztLane activity;
+    juce::Rectangle<int> spectrumArea() const; // everything above the lane: what the spectrum repaints
 
-    int selected = 2, hover = -1, dragBand = -1, listenWhileDrag = -1;
     juce::Point<float> mousePos { -1, -1 };
     bool mouseInside = false;
     double lastTick = 0.0;
 
-    static constexpr int kCurvePts = 384;
-    float curveHz[kCurvePts] {}, curveSum[kCurvePts] {}, curveSel[kCurvePts] {};
-    starburzt::Curve curveKey;
-    int curveKeySel = -1;
-    double curveKeyFs = 0.0;
-    bool curveValid = false;
-
     juce::Image staticLayer;
+    cua::spec::ChangeCache glowCache; // images the spectrum glow reuses every frame
     float staticScale = 0.0f;
     int staticGen = -1;
+    cua::AdaptiveRate rate;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };
-    std::vector<juce::RangedAudioParameter*> gestureParams;
 };

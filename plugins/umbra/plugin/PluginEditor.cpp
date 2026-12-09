@@ -18,7 +18,6 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(
 
     addAndMakeVisible(display);
     display.setComponentID("display");
-    display.onBandSelected = [this](int b) { selectBand(b); };
 
     // resonance module
     resOn.attach(s, ParamIDs::resOn);
@@ -60,37 +59,22 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(
                                                             &release, &quality, &sidechain, &bypass, &delta, &mix, &output, &leds })
         addAndMakeVisible(c);
 
-    // band module
-    for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) {
-        auto& btn = bandButtons[b];
-        btn.setButtonText(String(b + 1));
-        btn.getProperties().set("tab", true);
-        btn.getProperties().set("bandOn", false);
-        btn.setColour(TextButton::buttonOnColourId, Palette::band(b));
-        btn.setTooltip("Band " + String(b + 1));
-        btn.onClick = [this, b] { selectBand(b); };
-        addAndMakeVisible(btn);
-    }
-    bandOn.setTooltip("Turn this band on");
-    bandDyn.setTooltip("Make this band's gain follow the level in its own frequency range.");
-    bandAutoRel.setTooltip("Release adapts to the material: short hits let go fast, sustained notes let go slowly.");
-    bandThr.slider.setTooltip("Level in the band's range where the dynamics start.");
-    bandRange.slider.setTooltip("How far the dynamics may move the gain. Negative cuts, positive boosts.");
-    bandType.box.setTooltip("Filter type");
-    bandSlope.box.setTooltip("Cut slope");
-    for (Component* c : std::initializer_list<Component*> { &bandOn, &bandDyn, &bandAutoRel, &bandType, &bandSlope, &bandFreq, &bandGain,
-                                                            &bandQ, &bandThr, &bandRange, &bandAtt, &bandRel })
-        addAndMakeVisible(c);
+    // multiband module: resonances are only suppressed between the low and high cut
+    loCutOn.attach(s, ParamIDs::focusLoOn);
+    hiCutOn.attach(s, ParamIDs::focusHiOn);
+    loCut.attach(s, ParamIDs::focusLo);
+    hiCut.attach(s, ParamIDs::focusHi);
+    loCutOn.setTooltip("Multiband: switch the low cut on. Resonances below it are left alone. Also drag its bar in the display.");
+    hiCutOn.setTooltip("Multiband: switch the high cut on. Resonances above it are left alone. Also drag its bar in the display.");
+    loCut.slider.setTooltip("Low cut frequency: no resonance suppression below it.");
+    hiCut.slider.setTooltip("High cut frequency: no resonance suppression above it.");
+    for (auto* t : { &loCutOn, &hiCutOn }) t->setColour(TextButton::buttonOnColourId, Palette::blue);
+    for (auto* k : { &loCut, &hiCut }) k->setAccent(Palette::blue);
+    for (Component* c : std::initializer_list<Component*> { &loCutOn, &hiCutOn, &loCut, &hiCut }) addAndMakeVisible(c);
 
-    // start on the first enabled band, if any
-    int first = 0;
-    for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b)
-        if (proc.readBand(b).on) { first = b; break; }
-    selectBand(first);
-
-    addAndMakeVisible(finishPicker);
     setLookAndFeel(&lnf); // after the children exist, so they all pick it up
     setSize(kWidth, kHeight);
+    vblank.setFps(30.0); // meters and readouts: their easing is time-based, 30 fps looks the same
     tick();
     startTimerHz(30);
 }
@@ -101,32 +85,6 @@ void UmbraPanel::timerCallback() {
 
 UmbraPanel::~UmbraPanel() { stopTimer(); setLookAndFeel(nullptr); }
 
-void UmbraPanel::selectBand(int b) {
-    selectedBand = b;
-    auto& s = proc.apvts;
-    bandOn.attach(s, ParamIDs::band(b, "on"));
-    bandDyn.attach(s, ParamIDs::band(b, "dyn"));
-    bandType.attach(s, ParamIDs::band(b, "type"));
-    bandSlope.attach(s, ParamIDs::band(b, "slope"));
-    bandFreq.attach(s, ParamIDs::band(b, "freq"));
-    bandGain.attach(s, ParamIDs::band(b, "gain"));
-    bandQ.attach(s, ParamIDs::band(b, "q"));
-    bandThr.attach(s, ParamIDs::band(b, "thr"));
-    bandRange.attach(s, ParamIDs::band(b, "range"));
-    bandAtt.attach(s, ParamIDs::band(b, "att"));
-    bandRel.attach(s, ParamIDs::band(b, "rel"));
-    bandAutoRel.attach(s, ParamIDs::band(b, "autorel"));
-    const auto col = Palette::band(b);
-    bandOn.setColour(TextButton::buttonOnColourId, col);
-    bandDyn.setColour(TextButton::buttonOnColourId, col);
-    bandAutoRel.setColour(TextButton::buttonOnColourId, col);
-    for (auto* k : { &bandFreq, &bandGain, &bandQ, &bandThr, &bandRange, &bandAtt, &bandRel }) k->setAccent(col);
-    display.setSelectedBand(b);
-    liveGainShown = proc.readBand(b).gainDb;
-    tick();
-    repaint();
-}
-
 void UmbraPanel::tick() {
     const double fs = proc.currentSampleRate();
     const int lat = proc.getLatencySamples();
@@ -135,30 +93,13 @@ void UmbraPanel::tick() {
         repaint(latencyArea);
     }
 
-    for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) {
-        auto& btn = bandButtons[b];
-        const bool on = proc.readBand(b).on;
-        btn.setToggleState(b == selectedBand, dontSendNotification);
-        if ((bool) btn.getProperties()["bandOn"] != on) {
-            btn.getProperties().set("bandOn", on);
-            btn.repaint();
-        }
-    }
-    const auto band = proc.readBand(selectedBand);
-    const bool hasGain = umbra::bandHasGain(band.type);
-    const bool isCut = band.type == umbra::BandType::LowCut || band.type == umbra::BandType::HighCut;
-    bandGain.setEnabled(hasGain);
-    bandSlope.setEnabled(isCut);
-    bandDyn.setEnabled(hasGain);
-    const bool dynOn = hasGain && band.dynamic;
-    for (auto* k : { &bandThr, &bandRange, &bandAtt }) k->setEnabled(dynOn);
-    bandAutoRel.setEnabled(dynOn);
-    bandRel.setEnabled(dynOn && !band.autoRelease);
-    for (auto* k : { &bandFreq, &bandGain, &bandQ }) k->setAlpha(band.on ? 1.0f : 0.5f);
-
     const bool res = proc.apvts.getRawParameterValue(ParamIDs::resOn)->load() > 0.5f;
-    for (Component* k : std::initializer_list<Component*> { &depth, &sharpness, &selectivity, &attack, &release, &link, &mode, &stereo })
+    for (Component* k : std::initializer_list<Component*> { &depth, &sharpness, &selectivity, &attack, &release, &link, &mode, &stereo,
+                                                            &loCutOn, &hiCutOn })
         k->setAlpha(res ? 1.0f : 0.45f);
+    // a switched-off edge keeps its frequency but reads as inactive
+    loCut.setAlpha(res && proc.apvts.getRawParameterValue(ParamIDs::focusLoOn)->load() > 0.5f ? 1.0f : 0.45f);
+    hiCut.setAlpha(res && proc.apvts.getRawParameterValue(ParamIDs::focusHiOn)->load() > 0.5f ? 1.0f : 0.45f);
     const bool stereoBus = proc.getMainBusNumInputChannels() > 1;
     stereo.setEnabled(stereoBus);
     link.setEnabled(stereoBus);
@@ -170,11 +111,8 @@ void UmbraPanel::tick() {
     auto ease = [dt](float tau) { return 1.0f - std::exp(-dt / tau); };
     const float cut = res ? display.maxCutDb() : 0.0f;
     cutShown += (cut - cutShown) * ease(cut < cutShown ? 0.04f : 0.25f);
-    const float live = (band.on && hasGain) ? band.gainDb + (band.dynamic ? display.shownDynamicGainDb(selectedBand) : 0.0f) : 0.0f;
-    liveGainShown += (live - liveGainShown) * ease(0.05f);
-    // only repaint the readouts when what they show has actually moved
+    // only repaint the readout when what it shows has actually moved
     if (std::abs(cutShown - cutDrawn) > 0.01f) { cutDrawn = cutShown; repaint(cutMeter); }
-    if (std::abs(liveGainShown - liveDrawn) > 0.01f) { liveDrawn = liveGainShown; repaint(liveCell); }
 }
 
 // Studio V5 layout (docs/mockups/studio-v5, UMBRA): every rectangle below is the mock-up's.
@@ -190,30 +128,11 @@ void UmbraPanel::paint(Graphics& g) {
         Cua::studio::paintModuleTitle(g, "Resonance", 16.0f, 479.0f);
         Cua::studio::paintMacroBay(g, Rectangle<float>(16.0f, 515.0f, 154.0f, 181.0f));
         Cua::studio::paintSeam(g, Rectangle<float>(476.0f, 483.0f, 2.0f, 197.0f));
-        Cua::studio::paintSeam(g, Rectangle<float>(808.0f, 567.0f, 2.0f, 64.0f));
         Cua::studio::paintFooterBrand(g, getLocalBounds());
     });
 
     Cua::studio::paintTelemetry(g, latencyText, latencyArea.toFloat(), Justification::centredRight);
     Cua::studio::paintBarMeter(g, cutMeter.toFloat(), "MAX CUT", std::abs(cutShown) / 20.0f, dbText(-std::abs(cutShown)));
-
-    // live gain column: caption, rail, value
-    {
-        const auto band = proc.readBand(selectedBand);
-        const bool active = band.on && umbra::bandHasGain(band.type);
-        const float a = active ? 1.0f : 0.36f;
-        auto r = liveCell.toFloat();
-        g.setColour(Palette::faint.withMultipliedAlpha(a));
-        g.setFont(Cua::css(9.5f, 500, 0.08f));
-        g.drawText("LIVE", r.removeFromTop(10.0f), Justification::centred, false);
-        const auto rail = Rectangle<float>(r.getCentreX() - 4.0f, r.getY() + 4.5f, 8.0f, 48.0f);
-        g.setOpacity(a);
-        Cua::studio::paintGainRail(g, rail, active ? liveGainShown / 18.0f : 0.0f, Palette::band(selectedBand));
-        g.setColour(Palette::ink.withMultipliedAlpha(a));
-        g.setFont(Cua::css(10.5f, 500));
-        g.drawText(dbText(active ? liveGainShown : 0.0f), Rectangle<float>(r.getX() - 8.0f, rail.getBottom() + 4.0f, r.getWidth() + 16.0f, 14.0f),
-                   Justification::centred, false);
-    }
 }
 
 void UmbraPanel::resized() {
@@ -222,7 +141,6 @@ void UmbraPanel::resized() {
     latencyArea = { 778, 10, 50, 28 };
     quality.setBounds(837, 10, 97, 28);
     sidechain.setBounds(941, 10, 86, 28);
-    finishPicker.setBounds(cua::FinishPicker::headerBounds(getWidth()));
 
     // visual stage
     aperture = { 16, 60, 1128, 394 };
@@ -240,21 +158,12 @@ void UmbraPanel::resized() {
     attack.setBounds(210, 611, 109, 78);
     release.setBounds(327, 611, 109, 78);
 
-    // band module
-    for (int b = 0; b < umbra::DynamicEq::kNumBands; ++b) bandButtons[b].setBounds(494 + 28 * b, 479, 24, 24);
-    bandOn.setBounds(722, 479, 39, 24);
-    bandType.setBounds(769, 479, 88, 24);
-    bandSlope.setBounds(865, 479, 92, 24);
-    bandAutoRel.setBounds(981, 479, 78, 24);
-    bandDyn.setBounds(1067, 479, 77, 24);
-    bandFreq.setBounds(494, 559, 75, 82);
-    bandGain.setBounds(577, 559, 75, 82);
-    bandQ.setBounds(661, 559, 75, 82);
-    liveCell = { 744, 560, 56, 82 };
-    bandThr.setBounds(818, 560, 75, 80);
-    bandRange.setBounds(902, 560, 75, 80);
-    bandAtt.setBounds(985, 560, 75, 80);
-    bandRel.setBounds(1069, 560, 75, 80);
+    // multiband module (from the seam at x 478 to 1144): each edge's switch above its knob, with
+    // equal gaps between the seam, the two columns and the edge (666 - 2 x 96 = 474, / 3 = 158)
+    loCutOn.setBounds(636, 479, 96, 24);
+    hiCutOn.setBounds(890, 479, 96, 24);
+    loCut.setBounds(639, 559, 91, 82);
+    hiCut.setBounds(893, 559, 91, 82);
 
     cua::ui::layoutFooter(*this, { &bypass, &delta }, { &mix, &output }, &leds);
 }

@@ -9,11 +9,16 @@
 //   --bench     time 240 repaints of the spectrum display at 2x (retina) and report ms/frame
 //   --live S    open the editor in a real window for S seconds while audio runs, printing the
 //               process memory footprint each second (to check for growth / leaks)
+//   --fps S     open the editor in a real window for S seconds with audio playing in real time and
+//               report the frames drawn and the UI thread's CPU (--silent: play silence instead).
+//               CUA_OPENGL=1 renders through JUCE's OpenGL context instead (measured Dec 2026: 3-5x
+//               the process CPU of CoreGraphics for this UI, so the plug-in does not use it)
 //
 // The audio is a vocal-like harmonic tone, a narrow resonance at 3.2 kHz, a 6 kHz whistle and
 // a little noise. That's the same idea as the write-up's test clip, so the display has
 // something to cut.
 
+#include <juce_opengl/juce_opengl.h> // first: it must precede any system GL header (CUA_OPENGL experiment)
 #include "ChainedUpLayoutAudit.h"
 #include <cstdlib>
 #include "../plugin/PluginEditor.h"
@@ -41,7 +46,7 @@ int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "umbra-snapshot.png"));
 
-    bool neutral = false, bench = false;
+    bool neutral = false, bench = false, silent = false;
     int width = 0, height = 0, live = 0, preset = -1;
     double fps = 0.0;
     juce::String switchTo;
@@ -56,6 +61,7 @@ int main(int argc, char** argv) {
         else if (a == "--preset" && i + 1 < argc) { preset = juce::String(argv[++i]).getIntValue(); neutral = true; }
         else if (a == "--live" && i + 1 < argc) live = juce::String(argv[++i]).getIntValue();
         else if (a == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
+        else if (a == "--silent") silent = true;
     }
 
     UmbraAudioProcessor proc;
@@ -71,11 +77,6 @@ int main(int argc, char** argv) {
     if (preset >= 0) proc.presetManager().loadFactory(preset);
     if (!neutral) {
         set(ParamIDs::resOn, 1);
-        set(ParamIDs::band(0, "on"), 1); set(ParamIDs::band(0, "freq"), 60); set(ParamIDs::band(0, "type"), 3);
-        set(ParamIDs::band(1, "on"), 1); set(ParamIDs::band(1, "freq"), 220); set(ParamIDs::band(1, "gain"), 3.5f); set(ParamIDs::band(1, "q"), 0.8f);
-        set(ParamIDs::band(3, "on"), 1); set(ParamIDs::band(3, "freq"), 1500); set(ParamIDs::band(3, "gain"), -2.0f); set(ParamIDs::band(3, "q"), 1.4f);
-        set(ParamIDs::band(3, "dyn"), 1); set(ParamIDs::band(3, "thr"), -40); set(ParamIDs::band(3, "range"), -6);
-        set(ParamIDs::band(6, "on"), 1); set(ParamIDs::band(6, "type"), 2); set(ParamIDs::band(6, "freq"), 9000); set(ParamIDs::band(6, "gain"), 3);
     }
 
     juce::AudioBuffer<float> buf(proc.getTotalNumInputChannels(), block);
@@ -135,7 +136,7 @@ int main(int argc, char** argv) {
                 juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
             }
             if (s == live / 2) ed->setSize(ed->getWidth() * 3 / 2, ed->getHeight() * 3 / 2); // exercise a resize
-            std::printf("live: t=%2ds %dx%d footprint %.1f MB\n", s, ed->getWidth(), ed->getHeight(), footprintMb());
+            std::printf("live: t=%2ds %dx%d footprint %.1f MB, finish %s\n", s, ed->getWidth(), ed->getHeight(), footprintMb(), Cua::finishName(Cua::finish()).toRawUTF8());
         }
         ed->removeFromDesktop();
     }
@@ -163,14 +164,26 @@ int main(int argc, char** argv) {
     }
     std::printf("editor %dx%d, preset \"%s\", level change %+.1f dB\n", ed->getWidth(), ed->getHeight(),
                 proc.presetManager().name().toRawUTF8(), 10.0 * std::log10((sumOut + 1e-20) / (sumIn + 1e-20)));
-    if (switchTo.isNotEmpty()) // live finish switch on the open editor (as clicking a swatch does)
-        Cua::setFinish(switchTo == "frost" ? Cua::Finish::Frost : switchTo == "lime" ? Cua::Finish::Lime : Cua::Finish::Chrome, false);
+    if (switchTo.isNotEmpty()) // live finish switch on the open editor
+        Cua::setFinish(switchTo == "frost" ? Cua::Finish::Frost : switchTo == "lime" ? Cua::Finish::Lime : Cua::Finish::Chrome);
     if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "UMBRA");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();
     juce::FileOutputStream os(out);
     if (!os.openedOk() || !juce::PNGImageFormat().writeImageToStream(img, os)) return 1;
     std::printf("wrote %s\n", out.getFullPathName().toRawUTF8());
+    if (silent) for (auto& b : recorded) b.clear(); // --silent: the live run replays silence (transport stopped)
+    // CUA_OPENGL=1: render the editor through JUCE's OpenGL context (GPU) for the live run, to
+    // compare against the default CoreGraphics renderer. The plug-in itself does not do this.
+    std::unique_ptr<juce::OpenGLContext> gl;
+    if (fps > 0.0 && std::getenv("CUA_OPENGL") != nullptr) {
+        gl = std::make_unique<juce::OpenGLContext>();
+        gl->setComponentPaintingEnabled(true);
+        gl->setContinuousRepainting(false);
+        gl->attachTo(*ed);
+        std::printf("live: OpenGL renderer attached\n");
+    }
     if (fps > 0.0) cua::runLive(proc, *ed, recorded, fps, fs);
+    if (gl) gl->detach();
     return 0;
 }

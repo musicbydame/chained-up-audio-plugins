@@ -8,6 +8,7 @@ namespace starburzt {
 
 using umbra::BinWindow;
 using umbra::computeWindows;
+using umbra::focusWeight;
 using umbra::logBox;
 using umbra::powToDb;
 
@@ -36,7 +37,7 @@ void TransientEngine::prepare(double sampleRate, int numChannels, Window window,
     }
     window_v_.assign((size_t) maxN_, 0.0f);
     frame_.assign((size_t) maxN_, 0.0f);
-    for (auto* v : { &curveDb_, &weight_, &rel_, &listen_, &L_, &tgt_, &tgtS_, &anaIn_, &anaOut_, &anaG_ })
+    for (auto* v : { &weight_, &rel_, &L_, &tgt_, &tgtS_, &anaIn_, &anaOut_, &anaG_ })
         v->assign((size_t) maxK + 1, 0.0);
     prefix_.assign((size_t) maxK + 2, 0.0);
     detWin_.assign((size_t) maxK + 1, BinWindow { 1, 1 });
@@ -86,7 +87,7 @@ void TransientEngine::configureForSize() {
         pointMap_[(size_t) i] = pm;
     }
     hopsPerPublish_ = std::max(1, (int) std::lround(0.006 * fs_ / H_));
-    mappingDirty_ = curveDirty_ = true;
+    mappingDirty_ = rangeDirty_ = true;
 }
 
 void TransientEngine::reset() {
@@ -106,7 +107,6 @@ void TransientEngine::reset() {
     mix_.set(params_.mix);
     delta_.set(params_.delta ? 1.0 : 0.0);
     trim_.set(std::pow(10.0, params_.trimDb / 20.0));
-    listenMix_.set(params_.listenBand >= 0 ? 1.0 : 0.0);
 }
 
 void TransientEngine::setParams(const Params& p) {
@@ -114,8 +114,7 @@ void TransientEngine::setParams(const Params& p) {
     mix_.to(std::clamp(p.mix, 0.0f, 1.0f), ramp);
     delta_.to(p.delta ? 1.0 : 0.0, ramp);
     trim_.to(std::pow(10.0, p.trimDb / 20.0), ramp);
-    listenMix_.to(p.listenBand >= 0 ? 1.0 : 0.0, ramp);
-    if (p.curve != params_.curve || p.listenBand != params_.listenBand) curveDirty_ = true;
+    if (p.loCutHz != params_.loCutHz || p.hiCutHz != params_.hiCutHz) rangeDirty_ = true;
     if (p.sharpness != params_.sharpness || p.decay != params_.decay || p.decayTilt != params_.decayTilt
         || p.sensitivity != params_.sensitivity)
         mappingDirty_ = true;
@@ -147,15 +146,11 @@ void TransientEngine::updateMapping() {
         mappedFrom_ = p;
         mappingDirty_ = false;
     }
-    if (curveDirty_) {
-        for (int k = 0; k <= K_; ++k) {
-            const double f = std::max(1.0, k * binHz);
-            const double c = curveDb(p.curve, f);
-            curveDb_[(size_t) k] = std::clamp(c, -60.0, 24.0);
-            weight_[(size_t) k] = std::min(4.0, std::pow(10.0, c / 20.0));
-            listen_[(size_t) k] = listenWeight(p.curve, p.listenBand, f);
-        }
-        curveDirty_ = false;
+    if (rangeDirty_) {
+        // the multiband range: full strength between the cuts, a half-octave fade past each
+        const double lo = p.loCutHz > 0.0f ? p.loCutHz : 1.0, hi = p.hiCutHz > 0.0f ? p.hiCutHz : 1.0e9;
+        for (int k = 0; k <= K_; ++k) weight_[(size_t) k] = focusWeight(std::max(1.0, k * binHz), lo, hi);
+        rangeDirty_ = false;
     }
 }
 
@@ -184,13 +179,11 @@ void TransientEngine::process(float* const* io, int numChannels, int numSamples)
             if (stereo) { d1 = ch_[1].dry[(size_t) dryPos_]; ch_[1].dry[(size_t) dryPos_] = in1; }
             if (++dryPos_ >= N_) dryPos_ = 0;
 
-            // wet path: trim, parallel mix, then delta (what the processing added or removed).
-            // Band listen: the wet path already carries only the delta in that band.
-            const double mix = mix_.next(), del = delta_.next(), trim = trim_.next(), lis = listenMix_.next();
+            // wet path: trim, parallel mix, then delta (what the processing added or removed)
+            const double mix = mix_.next(), del = delta_.next(), trim = trim_.next();
             auto out = [&](double d, double w) {
                 const double m = d + mix * (trim * w - d);
-                const double normal = m + del * ((m - d) - m);
-                return (float) (normal + lis * (w - normal));
+                return (float) (m + del * ((m - d) - m));
             };
             io[0][s] = out(d0, w0);
             if (stereo) io[1][s] = out(d1, w1);
@@ -205,12 +198,11 @@ void TransientEngine::process(float* const* io, int numChannels, int numSamples)
 }
 
 void TransientEngine::processFrame() {
-    if (mappingDirty_ || curveDirty_) updateMapping();
+    if (mappingDirty_ || rangeDirty_) updateMapping();
 
     const int N = N_, K = K_, H = H_, C = numCh_;
     const bool stereo = C == 2;
     const auto& p = params_;
-    const bool listening = p.listenBand >= 0;
 
     // 1. analysis + detection power
     for (int c = 0; c < C; ++c) {
@@ -262,7 +254,7 @@ void TransientEngine::processFrame() {
             double& r = ch.ref[(size_t) k];
             const double onset = l - r;
             r += (l - r) * (onset > 0.0 ? aRise_ : aFall_);
-            const double excess = onset - theta_ + 0.5 * std::clamp(curveDb_[(size_t) k], -30.0, 12.0);
+            const double excess = onset - theta_;
             const double gate = std::clamp((l - (maxL - kGateRangeDb)) / 10.0, 0.0, 1.0) * std::clamp((l + 100.0) / 10.0, 0.0, 1.0);
             tgt_[(size_t) k] = excess > 0.0 ? depth * weight_[(size_t) k] * gate * (1.0 - std::exp(-excess / knee_)) : 0.0;
         }
@@ -283,9 +275,8 @@ void TransientEngine::processFrame() {
             anaIn_[(size_t) k] = std::max(anaIn_[(size_t) k], pin);
             anaOut_[(size_t) k] = std::max(anaOut_[(size_t) k], pin * lin * lin);
             if (std::abs(gdb) > std::abs(anaG_[(size_t) k])) anaG_[(size_t) k] = gdb;
-            const double scale = listening ? (lin - 1.0) * listen_[(size_t) k] : lin;
-            ch.re[(size_t) k] = (float) (ch.re[(size_t) k] * scale);
-            ch.im[(size_t) k] = (float) (ch.im[(size_t) k] * scale);
+            ch.re[(size_t) k] = (float) (ch.re[(size_t) k] * lin);
+            ch.im[(size_t) k] = (float) (ch.im[(size_t) k] * lin);
         }
 
         // 6. inverse FFT, synthesis window, overlap-add

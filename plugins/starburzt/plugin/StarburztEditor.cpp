@@ -1,5 +1,4 @@
 #include "StarburztEditor.h"
-#include "ChainedUpEqIcons.h"
 #include "ChainedUpWindow.h"
 
 using namespace juce;
@@ -7,20 +6,12 @@ using namespace sbui;
 
 namespace {
 constexpr int kDeckY = 476;
-const char* const kTabText[StarburztProcessor::kBands] = { "L", "1", "2", "3", "H" };
-const char* const kTabTips[StarburztProcessor::kBands] = { "Lo cut: no processing below it", "Band 1", "Band 2", "Band 3",
-                                                           "Hi cut: no processing above it" };
 
 String dbText(float v) {
     if (std::abs(v) < 0.05f) return "0.0 dB";
     return (v > 0 ? "+" : "-") + String(std::abs(v), 1) + " dB";
 }
 
-int tabShape(int band, int type) {
-    if (band == starburzt::Curve::kLoCut) return cua::eq::LowCut;
-    if (band == starburzt::Curve::kHiCut) return cua::eq::HighCut;
-    return type == 3 ? (int) cua::eq::Tilt : type;
-}
 } // namespace
 
 // ---------------------------------------------------------------------------------- panel
@@ -31,7 +22,6 @@ StarburztPanel::StarburztPanel(StarburztProcessor& p)
     addAndMakeVisible(presetBar);
     addAndMakeVisible(display);
     display.setComponentID("display");
-    display.onBandSelected = [this](int b) { selectBand(b); };
 
     for (auto* t : mode.tabs)
         t->setTooltip("Cut: tame transients.  Boost: bring them forward. Either way only the frequencies that carry a transient are touched.");
@@ -65,34 +55,17 @@ StarburztPanel::StarburztPanel(StarburztProcessor& p)
                                                             &bypass, &delta, &mix, &trim, &leds })
         addAndMakeVisible(c);
 
-    // band + stereo card
-    for (int b = 0; b < StarburztProcessor::kBands; ++b) {
-        auto& btn = bandButtons[b];
-        btn.setButtonText(kTabText[b]);
-        btn.getProperties().set("tab", true);
-        btn.getProperties().set("bandOn", false);
-        btn.getProperties().set("eqType", tabShape(b, 0));
-        btn.setColour(TextButton::buttonOnColourId, Palette::band(b));
-        btn.setTooltip(kTabTips[b]);
-        btn.onClick = [this, b] { selectBand(b); };
-        addAndMakeVisible(btn);
-    }
-    bandOn.setTooltip("Turn this band of the sensitivity curve on");
-    listen.setTooltip("Band listen: hear only what is being changed in this band's range. Also: alt-drag a node.");
-    listen.onClick = [this] {
-        if (auto* prm = proc.apvts.getParameter(SbIDs::listen))
-            prm->setValueNotifyingHost(prm->convertTo0to1(listen.getToggleState() ? (float) (selectedBand + 1) : 0.0f));
-    };
-    bandType.box.setTooltip("Band shape");
-    {
-        PopupMenu::MenuItemIterator it(*bandType.box.getRootMenu());
-        int i = 0;
-        while (it.next()) it.getItem().image = cua::eq::makeIcon(tabShape(2, i++), Colour(0xffd8dde4));
-    }
-    bandSlope.box.setTooltip("How steeply processing is shut out past the cut");
-    bandFreq.slider.setTooltip("Band frequency");
-    bandGain.slider.setTooltip("Up: more processing in this range. Down: less. The curve weights detection and depth; it never EQs the sound.");
-    bandQ.slider.setTooltip("Band width");
+    // multiband range: transients are only processed between the low and high cut
+    loCutOn.attach(s, SbIDs::loCutOn);
+    hiCutOn.attach(s, SbIDs::hiCutOn);
+    loCut.attach(s, SbIDs::loCut);
+    hiCut.attach(s, SbIDs::hiCut);
+    loCutOn.setTooltip("Multiband: switch the low cut on. Transients below it are left alone. Also drag its bar in the display.");
+    hiCutOn.setTooltip("Multiband: switch the high cut on. Transients above it are left alone. Also drag its bar in the display.");
+    loCut.slider.setTooltip("Low cut frequency: no transient processing below it.");
+    hiCut.slider.setTooltip("High cut frequency: no transient processing above it.");
+    for (auto* t : { &loCutOn, &hiCutOn }) t->setColour(TextButton::buttonOnColourId, Palette::blue);
+    for (auto* k : { &loCut, &hiCut }) k->setAccent(Palette::blue);
     stereo.attach(s, SbIDs::stereo);
     stereo.box.setTooltip("Process left/right or mid/side");
     link.attach(s, SbIDs::link);
@@ -102,14 +75,12 @@ StarburztPanel::StarburztPanel(StarburztProcessor& p)
     balA.slider.setTooltip("How much of the processing the mid (or left) channel gets.");
     balB.slider.setTooltip("How much of the processing the side (or right) channel gets.");
     for (auto* k : { &link, &balA, &balB }) k->setAccent(Cua::purple);
-    for (Component* c : std::initializer_list<Component*> { &bandOn, &listen, &bandType, &bandSlope, &bandFreq, &bandGain, &bandQ, &stereo, &link,
-                                                            &balA, &balB })
+    for (Component* c : std::initializer_list<Component*> { &loCutOn, &hiCutOn, &loCut, &hiCut, &stereo, &link, &balA, &balB })
         addAndMakeVisible(c);
 
-    selectBand(2);
-    addAndMakeVisible(finishPicker);
     setLookAndFeel(&lnf);
     setSize(kWidth, kHeight);
+    vblank.setFps(30.0); // meters and readouts: their easing is time-based, 30 fps looks the same
     tick();
     startTimerHz(30);
 }
@@ -120,52 +91,14 @@ void StarburztPanel::timerCallback() {
     if (Time::getMillisecondCounterHiRes() - lastTickMs > 100.0) tick();
 }
 
-void StarburztPanel::selectBand(int b) {
-    selectedBand = b;
-    auto& s = proc.apvts;
-    bandOn.attach(s, SbIDs::band(b, "on"));
-    bandType.attach(s, SbIDs::band(b, "type"));
-    bandSlope.attach(s, SbIDs::band(b, "slope"));
-    bandFreq.attach(s, SbIDs::band(b, "freq"));
-    bandGain.attach(s, SbIDs::band(b, "gain"));
-    bandQ.attach(s, SbIDs::band(b, "q"));
-    const bool cut = b == starburzt::Curve::kLoCut || b == starburzt::Curve::kHiCut;
-    bandType.setVisible(!cut);
-    bandSlope.setVisible(cut);
-    const auto col = Palette::band(b);
-    bandOn.setColour(TextButton::buttonOnColourId, col);
-    listen.setColour(TextButton::buttonOnColourId, col);
-    for (auto* k : { &bandFreq, &bandGain, &bandQ }) k->setAccent(col);
-    // listening follows the selection
-    if (roundToInt(s.getRawParameterValue(SbIDs::listen)->load()) > 0)
-        if (auto* prm = s.getParameter(SbIDs::listen)) prm->setValueNotifyingHost(prm->convertTo0to1((float) (b + 1)));
-    display.setSelectedBand(b);
-    tick();
-    repaint();
-}
-
 void StarburztPanel::tick() {
     const double fs = proc.currentSampleRate();
     const int lat = proc.getLatencySamples();
     if (const auto t = String(1000.0 * lat / fs, 1) + " ms"; t != latencyText) { latencyText = t; repaint(latencyArea); }
 
-    const auto curve = proc.readCurve();
-    for (int b = 0; b < StarburztProcessor::kBands; ++b) {
-        auto& btn = bandButtons[b];
-        const bool on = curve.band[b].on;
-        const int shape = tabShape(b, (int) curve.band[b].type);
-        btn.setToggleState(b == selectedBand, dontSendNotification);
-        if ((bool) btn.getProperties()["bandOn"] != on || (int) btn.getProperties()["eqType"] != shape) {
-            btn.getProperties().set("bandOn", on);
-            btn.getProperties().set("eqType", shape);
-            btn.repaint();
-        }
-    }
-    const bool cut = selectedBand == starburzt::Curve::kLoCut || selectedBand == starburzt::Curve::kHiCut;
-    bandGain.setEnabled(!cut);
-    bandQ.setEnabled(!cut);
-    for (auto* k : { &bandFreq, &bandGain, &bandQ }) k->setAlpha(curve.band[selectedBand].on ? 1.0f : 0.5f);
-    listen.setToggleState(roundToInt(proc.apvts.getRawParameterValue(SbIDs::listen)->load()) > 0, dontSendNotification);
+    // a switched-off edge keeps its frequency but reads as inactive
+    loCut.setAlpha(proc.apvts.getRawParameterValue(SbIDs::loCutOn)->load() > 0.5f ? 1.0f : 0.5f);
+    hiCut.setAlpha(proc.apvts.getRawParameterValue(SbIDs::hiCutOn)->load() > 0.5f ? 1.0f : 0.5f);
 
     const bool ms = proc.apvts.getRawParameterValue(SbIDs::stereo)->load() > 0.5f;
     balA.setCaption(ms ? "mid" : "left");
@@ -222,7 +155,6 @@ void StarburztPanel::resized() {
     latencyArea = { 764, 10, 51, 28 };
     window.setBounds(823, 10, 132, 28);
     hires.setBounds(963, 10, 64, 28);
-    finishPicker.setBounds(cua::FinishPicker::headerBounds(getWidth()));
 
     // visual stage
     aperture = { 16, 60, 1128, 404 };
@@ -237,16 +169,12 @@ void StarburztPanel::resized() {
     decay.setBounds(335, 565, 75, 80);
     tilt.setBounds(418, 565, 75, 80);
 
-    // band + stereo module
-    for (int b = 0; b < StarburztProcessor::kBands; ++b) bandButtons[b].setBounds(526 + 28 * b, 489, 24, 24);
-    bandOn.setBounds(670, 489, 39, 24);
-    bandType.setBounds(717, 489, 72, 24);
-    bandSlope.setBounds(717, 489, 72, 24);
-    listen.setBounds(797, 489, 60, 24);
+    // multiband + stereo module: each edge's switch above its frequency knob
+    loCutOn.setBounds(545, 489, 86, 24);
+    hiCutOn.setBounds(697, 489, 86, 24);
+    loCut.setBounds(542, 564, 91, 82);
+    hiCut.setBounds(694, 564, 91, 82);
     stereo.setBounds(1080, 489, 64, 24);
-    bandFreq.setBounds(526, 564, 91, 82);
-    bandGain.setBounds(629, 564, 91, 82);
-    bandQ.setBounds(731, 564, 91, 82);
     link.setBounds(848, 565, 91, 80);
     balA.setBounds(951, 565, 91, 80);
     balB.setBounds(1053, 565, 91, 80);

@@ -1,13 +1,14 @@
 // starburzt-snapshot: renders the STARBURZT editor to a PNG after running a drum loop through the
 // real processor, so the UI can be checked without a host.
-//   Usage: starburzt-snapshot out.png [--neutral] [--preset N] [--boost] [--listen B] [--width N]
+//   Usage: starburzt-snapshot out.png [--neutral] [--preset N] [--boost] [--full] [--width N]
 //          [--switch chrome|frost|lime] [--fps S] [--list]
 //   --neutral   leave every setting at its default (depth 0: nothing happens)
-//   --preset N  load factory preset N (otherwise a demo: cut 10 dB with a shaped curve)
+//   --preset N  load factory preset N (otherwise a demo: cut 10 dB inside a 70 Hz - 12 kHz multiband range)
 //   --boost     demo in boost mode
-//   --listen B  band listen on curve band B (0..4)
+//   --full      demo with the multiband range off (full band)
 //   --list      print the factory presets with the level change each one makes on the loop
 //   --fps S     open the editor in a real window for S seconds and report the frame rate
+//               (--silent: play silence instead, as with the transport stopped)
 //
 // The loop: 124 bpm four-on-the-floor kick, clap on 2 and 4, 16th hats, under a sustained chord,
 // so there are transients to work on and steady material that must stay untouched.
@@ -57,8 +58,8 @@ int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "starburzt-snapshot.png"));
 
-    bool neutral = false, boost = false, list = false;
-    int width = 0, preset = -1, listen = -1;
+    bool neutral = false, boost = false, list = false, full = false, silent = false;
+    int width = 0, preset = -1;
     double fps = 0.0;
     juce::String switchTo;
     for (int i = 2; i < argc; ++i) {
@@ -68,9 +69,10 @@ int main(int argc, char** argv) {
         else if (a == "--list") list = true;
         else if (a == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
         else if (a == "--preset" && i + 1 < argc) { preset = juce::String(argv[++i]).getIntValue(); neutral = true; }
-        else if (a == "--listen" && i + 1 < argc) listen = juce::String(argv[++i]).getIntValue();
+        else if (a == "--full") full = true;
         else if (a == "--switch" && i + 1 < argc) switchTo = juce::String(argv[++i]).toLowerCase();
         else if (a == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
+        else if (a == "--silent") silent = true;
     }
 
     const double fs = 48000.0;
@@ -113,12 +115,11 @@ int main(int argc, char** argv) {
         set(SbIDs::sensitivity, 6.0f);
         set(SbIDs::sharpness, 3.5f);
         set(SbIDs::decay, 2.5f);
-        set(SbIDs::band(0, "on"), 1); set(SbIDs::band(0, "freq"), 70);
-        set(SbIDs::band(1, "gain"), -4.0f);
-        set(SbIDs::band(3, "gain"), 5.0f);
-        set(SbIDs::band(2, "gain"), 2.0f);
+        if (!full) {
+            set(SbIDs::loCutOn, 1); set(SbIDs::loCut, 70);
+            set(SbIDs::hiCutOn, 1); set(SbIDs::hiCut, 12000);
+        }
     }
-    if (listen >= 0) set(SbIDs::listen, (float) (listen + 1));
 
     Loop loop(fs);
     juce::AudioBuffer<float> buf(2, block);
@@ -141,7 +142,7 @@ int main(int argc, char** argv) {
         juce::MessageManager::getInstance()->runDispatchLoopUntil(16);
     }
     if (switchTo.isNotEmpty())
-        Cua::setFinish(switchTo == "frost" ? Cua::Finish::Frost : switchTo == "lime" ? Cua::Finish::Lime : Cua::Finish::Chrome, false);
+        Cua::setFinish(switchTo == "frost" ? Cua::Finish::Frost : switchTo == "lime" ? Cua::Finish::Lime : Cua::Finish::Chrome);
     std::printf("editor %dx%d, preset \"%s\", latency %d\n", ed->getWidth(), ed->getHeight(), proc.presetManager().name().toRawUTF8(),
                 proc.getLatencySamples());
     if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "STARBURZT");
@@ -150,6 +151,7 @@ int main(int argc, char** argv) {
     juce::FileOutputStream os(out);
     if (!os.openedOk() || !juce::PNGImageFormat().writeImageToStream(img, os)) return 1;
     std::printf("wrote %s\n", out.getFullPathName().toRawUTF8());
+    if (silent) for (auto& b : recorded) b.clear(); // --silent: the live run replays silence (transport stopped)
     if (fps > 0.0) cua::runLive(proc, *ed, recorded, fps, fs);
     return 0;
 }

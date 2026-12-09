@@ -7,10 +7,11 @@ using namespace starburzt;
 
 namespace {
 
-enum GlobalParam { pMode, pDepth, pSens, pSharp, pDecay, pTilt, pStereo, pLink, pBalA, pBalB, pMix, pTrim, pDelta, pListen, pWindow, pHiRes, pBypass, pCount };
+enum GlobalParam { pMode, pDepth, pSens, pSharp, pDecay, pTilt, pStereo, pLink, pBalA, pBalB, pMix, pTrim, pDelta, pWindow, pHiRes, pBypass,
+                   pLoOn, pLo, pHiOn, pHi, pCount };
 const char* const kIds[pCount] = { SbIDs::mode, SbIDs::depth, SbIDs::sensitivity, SbIDs::sharpness, SbIDs::decay, SbIDs::tilt,
                                    SbIDs::stereo, SbIDs::link, SbIDs::balA, SbIDs::balB, SbIDs::mix, SbIDs::trim, SbIDs::delta,
-                                   SbIDs::listen, SbIDs::window, SbIDs::hires, SbIDs::bypass };
+                                   SbIDs::window, SbIDs::hires, SbIDs::bypass, SbIDs::loCutOn, SbIDs::loCut, SbIDs::hiCutOn, SbIDs::hiCut };
 
 juce::NormalisableRange<float> logRange(float lo, float hi) {
     return { lo, hi,
@@ -45,8 +46,6 @@ std::unique_ptr<juce::AudioParameterFloat> freqParam(const juce::String& id, con
                                                        Attr().withLabel("Hz").withStringFromValueFunction(hzText).withValueFromStringFunction(hzValue));
 }
 
-const juce::String kBandNames[StarburztProcessor::kBands] = { "Lo Cut", "Band 1", "Band 2", "Band 3", "Hi Cut" };
-
 } // namespace
 
 juce::AudioProcessorValueTreeState::ParameterLayout StarburztProcessor::createLayout() {
@@ -69,12 +68,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout StarburztProcessor::createLa
     st->addChild(floatParam(SbIDs::balB, "Balance Side/Right", { 0.0f, 100.0f, 0.1f }, 100.0f, "%", 0));
     layout.add(std::move(st));
 
+    // multiband range: both edges off by default, so the plug-in processes the full band
+    auto range = std::make_unique<juce::AudioProcessorParameterGroup>("range", "Multiband", "|");
+    range->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { SbIDs::loCutOn, 1 }, "Low Cut On", false));
+    range->addChild(freqParam(SbIDs::loCut, "Low Cut", 100.0f));
+    range->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { SbIDs::hiCutOn, 1 }, "High Cut On", false));
+    range->addChild(freqParam(SbIDs::hiCut, "High Cut", 8000.0f));
+    layout.add(std::move(range));
+
     layout.add(floatParam(SbIDs::mix, "Mix", { 0.0f, 100.0f, 0.1f }, 100.0f, "%", 0));
     layout.add(floatParam(SbIDs::trim, "Trim", { -12.0f, 12.0f, 0.1f }, 0.0f, "dB", 1));
     layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { SbIDs::delta, 1 }, "Delta", false));
-    layout.add(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID { SbIDs::listen, 1 }, "Band Listen", juce::StringArray { "Off", "Lo Cut", "Band 1", "Band 2", "Band 3", "Hi Cut" }, 0,
-        juce::AudioParameterChoiceAttributes().withAutomatable(false)));
     layout.add(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { SbIDs::window, 1 }, "Window", juce::StringArray { "Short", "Medium", "Long" }, 1,
         juce::AudioParameterChoiceAttributes().withAutomatable(false)));
@@ -82,21 +86,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout StarburztProcessor::createLa
                                                           juce::AudioParameterBoolAttributes().withAutomatable(false)));
     layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { SbIDs::bypass, 1 }, "Bypass", false));
 
-    const Curve def;
-    for (int b = 0; b < kBands; ++b) {
-        const auto& d = def.band[b];
-        const juce::String n = kBandNames[b] + " ";
-        auto g = std::make_unique<juce::AudioProcessorParameterGroup>("curve" + juce::String(b + 1), kBandNames[b], "|");
-        g->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { SbIDs::band(b, "on"), 1 }, n + "On", d.on));
-        g->addChild(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { SbIDs::band(b, "type"), 1 }, n + "Type",
-                                                                 juce::StringArray { "Bell", "Low Shelf", "High Shelf", "Tilt" }, (int) d.type));
-        g->addChild(freqParam(SbIDs::band(b, "freq"), n + "Freq", d.freqHz));
-        g->addChild(floatParam(SbIDs::band(b, "gain"), n + "Gain", { -12.0f, 12.0f, 0.01f }, d.gainDb, "dB", 1));
-        g->addChild(floatParam(SbIDs::band(b, "q"), n + "Width", logRange(0.2f, 6.0f), d.q, "", 2));
-        g->addChild(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { SbIDs::band(b, "slope"), 1 }, n + "Slope",
-                                                                 juce::StringArray { "6 dB/oct", "12 dB/oct", "24 dB/oct", "48 dB/oct" }, (int) d.slope));
-        layout.add(std::move(g));
-    }
     return layout;
 }
 
@@ -106,34 +95,15 @@ StarburztProcessor::StarburztProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, &undo, "Starburzt", createLayout()) {
     for (int i = 0; i < pCount; ++i) p[i] = apvts.getRawParameterValue(kIds[i]);
-    for (int b = 0; b < kBands; ++b) {
-        auto get = [&](const char* n) { return apvts.getRawParameterValue(SbIDs::band(b, n)); };
-        bandRefs[b] = { get("on"), get("type"), get("freq"), get("gain"), get("q"), get("slope") };
-    }
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(SbIDs::bypass));
     // presets leave monitoring and the window (latency) alone
     presets = std::make_unique<cua::PresetManager>(apvts, starburzt_presets::factory(), "STARBURZT", "starburztpreset",
-                                                   juce::StringArray { SbIDs::bypass, SbIDs::window, SbIDs::hires, SbIDs::delta, SbIDs::listen });
+                                                   juce::StringArray { SbIDs::bypass, SbIDs::window, SbIDs::hires, SbIDs::delta });
 }
 
 bool StarburztProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
     const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
     return in == out && (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo());
-}
-
-Curve StarburztProcessor::readCurve() const {
-    Curve c;
-    for (int b = 0; b < kBands; ++b) {
-        const auto& r = bandRefs[b];
-        auto& d = c.band[b];
-        d.on = r.on->load() > 0.5f;
-        d.type = (CurveType) juce::jlimit(0, 3, juce::roundToInt(r.type->load()));
-        d.freqHz = r.freq->load();
-        d.gainDb = r.gain->load();
-        d.q = r.q->load();
-        d.slope = (CutSlope) juce::jlimit(0, 3, juce::roundToInt(r.slope->load()));
-    }
-    return c;
 }
 
 Params StarburztProcessor::readParams() const {
@@ -148,11 +118,11 @@ Params StarburztProcessor::readParams() const {
     s.link = p[pLink]->load() / 100.0f;
     s.balanceA = p[pBalA]->load() / 100.0f;
     s.balanceB = p[pBalB]->load() / 100.0f;
-    s.curve = readCurve();
+    s.loCutHz = p[pLoOn]->load() > 0.5f ? p[pLo]->load() : 0.0f;
+    s.hiCutHz = p[pHiOn]->load() > 0.5f ? p[pHi]->load() : 0.0f;
     s.mix = p[pMix]->load() / 100.0f;
     s.trimDb = p[pTrim]->load();
     s.delta = p[pDelta]->load() > 0.5f;
-    s.listenBand = juce::roundToInt(p[pListen]->load()) - 1;
     return s;
 }
 

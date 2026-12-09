@@ -1,7 +1,6 @@
 #pragma once
 
 #include "ChainedUpPresets.h"
-#include "DynamicEq.h"
 #include "Suppressor.h"
 
 #include "ChainedUpLicense.h"
@@ -18,6 +17,9 @@ inline constexpr const char* release = "release";
 inline constexpr const char* mode = "mode";
 inline constexpr const char* focusLo = "focus_lo";
 inline constexpr const char* focusHi = "focus_hi";
+// each range edge can be switched off (on by default, as the range always used to apply)
+inline constexpr const char* focusLoOn = "focus_lo_on";
+inline constexpr const char* focusHiOn = "focus_hi_on";
 inline constexpr const char* mix = "mix";
 inline constexpr const char* delta = "delta";
 inline constexpr const char* output = "output";
@@ -26,9 +28,6 @@ inline constexpr const char* link = "link";
 inline constexpr const char* sidechain = "sidechain";
 inline constexpr const char* quality = "quality";
 inline constexpr const char* bypass = "bypass";
-
-// Band parameters: "b<n>_<name>", n = 1..8
-inline juce::String band(int index, const char* name) { return "b" + juce::String(index + 1) + "_" + name; }
 } // namespace ParamIDs
 
 class UmbraAudioProcessor : public juce::AudioProcessor, private juce::Timer {
@@ -73,9 +72,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     cua::PresetManager& presetManager() { return *presets; }
     umbra::TripleBuffer<umbra::AnalysisFrame>& analysis() { return suppressor.analysis(); }
-    float bandDynamicGainDb(int i) const { return eq.dynamicGainDb(i); }
     double currentSampleRate() const { return sampleRateForUi.load(); }
-    umbra::BandParams readBand(int i) const;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
@@ -89,15 +86,7 @@ private:
     juce::CriticalSection latencyReportLock; // only prepareToPlay and the message thread
 
     umbra::Suppressor suppressor;
-    umbra::DynamicEq eq;
-
-    struct BandRefs {
-        std::atomic<float>* on; std::atomic<float>* type; std::atomic<float>* freq; std::atomic<float>* gain;
-        std::atomic<float>* q; std::atomic<float>* slope; std::atomic<float>* dyn; std::atomic<float>* thr;
-        std::atomic<float>* range; std::atomic<float>* att; std::atomic<float>* rel; std::atomic<float>* autorel;
-    };
-    BandRefs bandRefs[umbra::DynamicEq::kNumBands] {};
-    std::atomic<float>* p[17] {};
+    std::atomic<float>* p[19] {};
     juce::AudioParameterBool* bypassParam = nullptr;
     std::unique_ptr<cua::PresetManager> presets; // after apvts, so it goes first
 

@@ -8,8 +8,8 @@
 // in dB relative to that bin's own recent past, so it reacts the same at any input level.
 //
 //   onset   = level now - a slowly rising reference of the same bin (falls fast, rises slowly)
-//   excess  = onset - threshold(sensitivity) + curve(f) / 2
-//   amount  = depth * weight(f) * (1 - e^(-excess / knee))
+//   excess  = onset - threshold(sensitivity)
+//   amount  = depth * range(f) * (1 - e^(-excess / knee))     range(f): 1 inside lo..hi cut, fading out past them
 //   the amount jumps on at once and then decays with "decay" (scaled per frequency by lf/hf)
 //
 // Sharpness sets the bandwidth of each cut/boost: it smooths the detector and the mask across
@@ -18,7 +18,6 @@
 
 #include "AnalysisTap.h"
 #include "Fft.h"
-#include "SensitivityCurve.h"
 #include "SpectralOps.h"
 
 #include <cmath>
@@ -41,11 +40,11 @@ struct Params {
     float link        = 1.0f;   // 0..1
     float balanceA    = 1.0f;   // amount on mid (or left), 0..1
     float balanceB    = 1.0f;   // amount on side (or right), 0..1
-    Curve curve;
+    float loCutHz     = 0.0f;   // processing fades out below this (0 = no low cut)
+    float hiCutHz     = 0.0f;   // ... and above this (0 = no high cut)
     float mix         = 1.0f;   // 0..1
     float trimDb      = 0.0f;   // wet only, -12..12
     bool  delta       = false;
-    int   listenBand  = -1;     // -1 off, else 0..4: delta in that curve band's range
 };
 
 // Window size per setting. Doubles at 88.2/96 kHz and quadruples at 176.4/192 kHz, so a preset
@@ -118,13 +117,13 @@ private:
     float olaScale_ = 0.5f;
 
     Params params_, mappedFrom_;
-    bool mappingDirty_ = true, curveDirty_ = true;
+    bool mappingDirty_ = true, rangeDirty_ = true;
     double theta_ = 6.0, knee_ = 5.0, aRise_ = 0, aFall_ = 0;
 
     umbra::Fft fft_;
     Channel ch_[kMaxChannels];
     std::vector<float> window_v_, frame_;
-    std::vector<double> prefix_, curveDb_, weight_, rel_, listen_, L_, tgt_, tgtS_;
+    std::vector<double> prefix_, weight_, rel_, L_, tgt_, tgtS_;
     std::vector<umbra::BinWindow> detWin_, maskWin_;
     double spectrumNorm_ = 1.0;
 
@@ -137,7 +136,7 @@ private:
     int histEnd_ = 0, hopsSincePublish_ = 0, hopsPerPublish_ = 1, seq_ = 0;
     umbra::TripleBuffer<Frame> tap_;
 
-    Smoother mix_, delta_, trim_, listenMix_;
+    Smoother mix_, delta_, trim_;
 };
 
 } // namespace starburzt
