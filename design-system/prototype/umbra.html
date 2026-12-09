@@ -1,0 +1,1372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UMBRA V6 · Live Prototype (Refinement G)</title>
+<style>
+  @font-face { font-family: "IBM Plex Sans"; src: url("../../docs/mockups/studio-v5/fonts/IBMPlexSans-Regular.woff2") format("woff2"); font-weight: 400; }
+  @font-face { font-family: "IBM Plex Sans"; src: url("../../docs/mockups/studio-v5/fonts/IBMPlexSans-Medium.woff2") format("woff2"); font-weight: 500; }
+  @font-face { font-family: "IBM Plex Sans"; src: url("../../docs/mockups/studio-v5/fonts/IBMPlexSans-SemiBold.woff2") format("woff2"); font-weight: 600 700; }
+  @font-face { font-family: "IBM Plex Mono"; src: url("../../docs/mockups/studio-v5/fonts/IBMPlexMono-Regular.woff2") format("woff2"); font-weight: 400; }
+  @font-face { font-family: "IBM Plex Mono"; src: url("../../docs/mockups/studio-v5/fonts/IBMPlexMono-Medium.woff2") format("woff2"); font-weight: 500 600; }
+
+  :root {
+    --page: #0b0c10;
+    --chassis: #0b0d11;
+    --well: #050608;
+    --deck: #0c0e12;
+    --line: rgba(255, 255, 255, 0.085);
+    --line-hi: rgba(255, 255, 255, 0.16);
+    --ink-1: #eef2f7;
+    --ink-2: #9aa3b2;
+    --ink-3: #626b7b;
+    --ink-4: #3c4350;
+    --cryo: #48beff;
+    --cryo-hi: #c4ecff;
+    --cryo-rgb: 72, 190, 255;
+    --sans: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); color: var(--ink-1); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; }
+
+  /* ---------------- prototype bar (outside the plug-in) ---------------- */
+  .proto {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 10px 16px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.06em; color: var(--ink-3);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .proto b { color: var(--ink-2); font-weight: 500; }
+  .proto-r { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .proto .seg button { font-size: 10px; }
+  .fps { min-width: 64px; text-align: right; }
+
+  .fit { position: relative; margin: 14px auto 18px; }
+  .plugin {
+    position: absolute; left: 0; top: 0; width: 1160px; height: 740px; transform-origin: 0 0;
+    background: var(--chassis); border: 1px solid rgba(255,255,255,0.13); border-radius: 8px; overflow: hidden;
+    box-shadow: 0 30px 80px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.05);
+    display: grid; grid-template-rows: 56px 434px 210px 40px;
+    user-select: none;
+  }
+
+  /* ---------------- shared control atoms ---------------- */
+  .seg {
+    display: inline-flex; align-items: stretch; padding: 2px; gap: 2px; height: 28px;
+    background: #07080b; border: 1px solid rgba(255,255,255,0.09); border-radius: 5px;
+  }
+  .seg button {
+    appearance: none; border: 1px solid transparent; background: transparent; border-radius: 3px;
+    padding: 0 10px; font-family: var(--sans); font-size: 11px; font-weight: 500; letter-spacing: 0.04em;
+    color: var(--ink-3); cursor: pointer; transition: color 90ms, background 90ms;
+  }
+  .seg button:hover { color: var(--ink-2); }
+  .seg button.on {
+    color: var(--ink-1); border-color: rgba(255,255,255,0.14);
+    background: linear-gradient(180deg, #242a36 0%, #171b24 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 1px 2px rgba(0,0,0,0.6);
+  }
+  .btn {
+    appearance: none; height: 28px; padding: 0 11px; border-radius: 5px; cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.10); background: linear-gradient(180deg, #181c24 0%, #11141a 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.07);
+    font-size: 11px; font-weight: 500; letter-spacing: 0.06em; color: var(--ink-2);
+    display: inline-flex; align-items: center; gap: 7px; transition: color 90ms, border-color 90ms;
+  }
+  .btn:hover { color: var(--ink-1); border-color: rgba(255,255,255,0.18); }
+  .btn.on { color: var(--cryo-hi); border-color: rgba(var(--cryo-rgb), 0.45); background: linear-gradient(180deg, rgba(var(--cryo-rgb),0.16), rgba(var(--cryo-rgb),0.06)); }
+  .btn.icon { width: 30px; padding: 0; justify-content: center; }
+  .btn svg { width: 14px; height: 14px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); }
+  .btn.on .dot, .tgl.on .dot { background: var(--cryo); box-shadow: 0 0 7px rgba(var(--cryo-rgb), 0.9); }
+  .grp { display: inline-flex; border: 1px solid rgba(255,255,255,0.10); border-radius: 5px; overflow: hidden; }
+  .grp .btn { border: 0; border-radius: 0; box-shadow: none; }
+  .grp .btn + .btn { border-left: 1px solid rgba(255,255,255,0.08); }
+
+  /* ---------------- header ---------------- */
+  .hdr {
+    position: relative; display: flex; align-items: center; justify-content: space-between; padding: 0 16px;
+    background: linear-gradient(180deg, #10131a 0%, #0c0e13 100%); border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .brand-logo { width: 32px; height: 32px; object-fit: contain; display: block; filter: drop-shadow(0 0 8px rgba(72, 190, 255, 0.35)); }
+  .brand span { font-size: 19px; font-weight: 600; letter-spacing: 0.04em; color: #f4f7fb; }
+  .hdr-c { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 8px; }
+  .preset {
+    height: 30px; width: 214px; display: flex; align-items: center; justify-content: space-between; padding: 0 4px;
+    background: #07080b; border: 1px solid rgba(255,255,255,0.10); border-radius: 5px;
+  }
+  .preset button { appearance: none; border: 0; background: transparent; color: var(--ink-3); width: 24px; height: 24px; border-radius: 3px; cursor: pointer; font-size: 14px; }
+  .preset button:hover { color: var(--ink-1); background: rgba(255,255,255,0.05); }
+  .preset span { font-family: var(--mono); font-size: 11.5px; font-weight: 500; letter-spacing: 0.05em; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+  .hdr-r { display: flex; align-items: center; gap: 10px; }
+  .lat { font-family: var(--mono); font-size: 11px; color: var(--ink-3); min-width: 50px; text-align: right; }
+
+  /* ---------------- stage ---------------- */
+  .stage { position: relative; background: var(--well); border-bottom: 1px solid var(--line); }
+  .stage canvas { position: absolute; inset: 0; width: 1160px; height: 434px; cursor: crosshair; }
+  .legend {
+    position: absolute; left: 18px; top: 13px; display: flex; gap: 16px; pointer-events: none;
+    font-size: 10.5px; font-weight: 500; letter-spacing: 0.08em; color: var(--ink-2);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 9px; height: 2px; border-radius: 1px; display: inline-block; }
+  .stage .util { position: absolute; right: 16px; top: 9px; height: 24px; }
+  .stage .util button { font-size: 10px; padding: 0 9px; }
+
+  /* ---------------- deck ---------------- */
+  .deck { display: grid; grid-template-columns: 314px 1fr 314px; background: var(--deck); }
+  .col { border-right: 1px solid var(--line); padding: 20px 20px; display: flex; flex-direction: column; justify-content: center; }
+  .col:last-child { border-right: 0; }
+
+  .knob { display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: ns-resize; touch-action: none; }
+  .knob .k-lbl { font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; color: var(--ink-2); }
+  .knob .k-val { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--ink-1); }
+  .knob.hero { gap: 4px; }
+  .knob.hero .k-lbl { font-size: 11px; font-weight: 400; letter-spacing: 0.12em; color: #c4cddb; }
+  .knob.hero .k-val { font-size: 13.5px; }
+  .knob canvas { display: block; }
+  .knob.off { opacity: 0.4; }
+
+  .c1-top { display: flex; align-items: center; gap: 22px; }
+  .c1-sel { display: flex; flex-direction: column; gap: 10px; }
+  .c1-sel .seg { height: 30px; width: 140px; }
+  .c1-sel .seg button { flex: 1; font-size: 11.5px; }
+
+  .grm { margin-top: 12px; }
+  .grm-top { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 500; letter-spacing: 0.08em; color: var(--ink-2); margin-bottom: 5px; }
+  .grm-top b { font-family: var(--mono); font-weight: 500; color: var(--ink-1); letter-spacing: 0; }
+  .grm-track { position: relative; height: 7px; border-radius: 4px; background: #040507; border: 1px solid rgba(255,255,255,0.07); box-shadow: inset 0 1px 2px rgba(0,0,0,0.8); }
+  .grm-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: linear-gradient(90deg, rgba(var(--cryo-rgb),0.35), var(--cryo)); }
+  .grm-tip { position: absolute; top: -2px; width: 2px; height: 9px; margin-left: -1px; border-radius: 1px; background: #fff; box-shadow: 0 0 6px rgba(200,236,255,0.9); }
+  .grm-ceil { position: absolute; top: -4px; bottom: -4px; width: 1px; background: rgba(255,255,255,0.55); }
+  .grm-hold { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(var(--cryo-rgb), 0.85); }
+  .grm-scale { position: relative; height: 14px; line-height: 14px; margin-top: 6px; font-family: var(--mono); font-size: 9.5px; color: var(--ink-3); }
+  .grm-scale span { position: absolute; transform: translateX(-50%); }
+  .grm-scale span:first-child { transform: none; }
+  .grm-scale span:last-child { transform: translateX(-100%); }
+
+  .c2-row { display: flex; justify-content: space-around; align-items: center; }
+
+  .c3-top { display: flex; align-items: center; gap: 7px; }
+  .c3-top .sp { flex: 1; }
+  .tgl { height: 26px; padding: 0 9px; font-size: 11px; white-space: nowrap; gap: 6px; }
+  .c3-top .seg { height: 26px; }
+  .c3-top .seg button { padding: 0 8px; font-family: var(--mono); font-size: 10.5px; }
+  .pb { position: relative; margin-top: 12px; height: 76px; border-radius: 5px; background: #050608; border: 1px solid rgba(255,255,255,0.08); box-shadow: inset 0 1px 3px rgba(0,0,0,0.7); overflow: hidden; }
+  .pb canvas { position: absolute; inset: 0; width: 272px; height: 74px; cursor: ew-resize; }
+  .rds { display: grid; grid-template-columns: 1fr 1fr; margin-top: 12px; }
+  .rd { display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: ns-resize; touch-action: none; }
+  .rd span { font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; color: var(--ink-2); }
+  .rd b { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--ink-1); }
+  .rd.off b { color: var(--ink-4); }
+
+  /* ---------------- footer ---------------- */
+  .ftr { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; background: #090a0d; border-top: 1px solid var(--line); position: relative; }
+  .ftr-l { display: flex; gap: 6px; }
+  .ftr .btn { height: 24px; font-size: 10.5px; padding: 0 10px; }
+  .ftr-c { position: absolute; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 500; letter-spacing: 0.2em; color: var(--ink-3); }
+  .ftr-r { display: flex; align-items: center; gap: 14px; }
+  .vsep { width: 1px; height: 16px; background: rgba(255,255,255,0.09); }
+  .fbar { display: flex; align-items: center; gap: 9px; cursor: ew-resize; touch-action: none; }
+  .fbar .fl { font-size: 10.5px; font-weight: 500; letter-spacing: 0.1em; color: var(--ink-3); }
+  .fbar .fv { font-family: var(--mono); font-size: 11.5px; font-weight: 500; color: var(--ink-1); min-width: 48px; }
+  .ftrack { position: relative; width: 72px; height: 6px; border-radius: 3px; background: #040507; border: 1px solid rgba(255,255,255,0.08); box-shadow: inset 0 1px 2px rgba(0,0,0,0.8); }
+  .ffill { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: linear-gradient(90deg, rgba(var(--cryo-rgb),0.35), var(--cryo)); }
+  .ftip { position: absolute; top: -3px; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: #fff; box-shadow: 0 0 6px rgba(200,236,255,0.9); }
+  .fzero { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: rgba(255,255,255,0.22); }
+  .fticks { position: absolute; left: 0; right: 0; top: 7px; height: 3px; background: repeating-linear-gradient(90deg, rgba(255,255,255,0.18) 0 1px, transparent 1px 17.75px); }
+  .leds { display: grid; grid-template-columns: repeat(12, 4px); grid-template-rows: 3px 3px; gap: 3px 2px; }
+  .leds i { display: block; background: rgba(255,255,255,0.09); border-radius: 1px; }
+  .leds i.l { background: var(--cryo); box-shadow: 0 0 4px rgba(var(--cryo-rgb),0.6); }
+  .leds i.w { background: #f2c14e; }
+  .leds i.c { background: #ff5a6a; }
+</style>
+</head>
+<body>
+
+<div class="proto">
+  <div><b>UMBRA V6 · PROTOTYPE</b> &nbsp;·&nbsp; Live DSP: UMBRA reference algorithm (STFT, 256-point analysis, plug-in display ballistics)</div>
+  <div class="proto-r">
+    <span>SOURCE</span>
+    <div class="seg" id="srcSeg">
+      <button data-src="vocal" class="on">Vocal</button>
+      <button data-src="cymbals">Cymbals</button>
+      <button data-src="acoustic">Acoustic</button>
+    </div>
+    <span>CONTOUR</span>
+    <div class="seg" id="contourSeg">
+      <button data-c="adaptive" class="on">Adaptive</button>
+      <button data-c="classic">Classic (V5)</button>
+    </div>
+    <button class="btn" id="transport" title="Space">❚❚ Stop transport</button>
+    <span class="fps" id="fps">— fps</span>
+  </div>
+</div>
+
+<div class="fit" id="fit">
+  <div class="plugin" id="plugin">
+
+    <!-- HEADER -->
+    <header class="hdr">
+      <div class="brand">
+        <img class="brand-logo" src="../logos/umbra-b2-borealis-128.png" alt="UMBRA logo" width="32" height="32">
+        <span>UMBRA</span>
+      </div>
+
+      <div class="hdr-c">
+        <div class="preset"><button id="prePrev">‹</button><span id="preName">INIT *</span><button id="preNext">›</button></div>
+        <div class="seg" id="abSeg"><button data-ab="A" class="on">A</button><button data-ab="B">B</button></div>
+        <button class="btn icon" id="saveBtn" title="Save preset">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25"><path d="M3 2.5h8l2.5 2.5v8.5H2.5V2.5z"/><path d="M5 2.5v3.5h5V2.5M5 13.5V9.5h6v4"/></svg>
+        </button>
+        <div class="grp">
+          <button class="btn icon" id="undoBtn" title="Undo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25"><path d="M5.5 4L2.5 7l3 3"/><path d="M2.8 7H10a3.5 3.5 0 010 7H7"/></svg></button>
+          <button class="btn icon" id="redoBtn" title="Redo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25"><path d="M10.5 4l3 3-3 3"/><path d="M13.2 7H6a3.5 3.5 0 000 7h3"/></svg></button>
+        </div>
+      </div>
+
+      <div class="hdr-r">
+        <span class="lat" id="lat">42.7 ms</span>
+        <div class="seg" data-choice="quality"><button data-v="0">LOW</button><button data-v="1">STD</button><button data-v="2">HIGH</button></div>
+        <button class="btn" data-toggle="sidechain" title="Detect on the sidechain input (no sidechain signal in this prototype)">SIDECHAIN</button>
+      </div>
+    </header>
+
+    <!-- OPTICAL STAGE -->
+    <section class="stage">
+      <canvas id="stageCv"></canvas>
+      <div class="legend">
+        <span><i style="background:#eef2f7"></i>OUTPUT</span>
+        <span><i style="background:#7c8596"></i>INPUT</span>
+        <span><i style="background:#48beff"></i>SHAPING</span>
+        <span><i style="background:rgba(72,190,255,0.55)"></i>RANGE</span>
+      </div>
+      <div class="seg util">
+        <button id="holdBtn" title="Peak hold (H)">HOLD</button>
+        <button id="freezeBtn" title="Freeze display (F)">FREEZE</button>
+      </div>
+    </section>
+
+    <!-- DECK -->
+    <section class="deck">
+      <div class="col c1">
+        <div class="c1-top">
+          <div class="knob hero" data-param="depth" data-size="76">
+            <div class="k-lbl">DEPTH</div><canvas></canvas><div class="k-val"></div>
+          </div>
+          <div class="c1-sel">
+            <div class="seg" data-choice="mode"><button data-v="0">SOFT</button><button data-v="1">HARD</button></div>
+            <div class="seg" data-choice="stereo"><button data-v="0">L/R</button><button data-v="1">M/S</button></div>
+          </div>
+        </div>
+        <div class="grm">
+          <div class="grm-top"><span>GR</span><b id="grVal">0.0 dB</b></div>
+          <div class="grm-track" title="Live gain reduction. The white notch is the Depth ceiling.">
+            <div class="grm-fill" id="grFill"></div>
+            <div class="grm-hold" id="grHold"></div>
+            <div class="grm-ceil" id="grCeil"></div>
+            <div class="grm-tip" id="grTip"></div>
+          </div>
+          <div class="grm-scale"><span style="left:0%">0</span><span style="left:20%">-3</span><span style="left:40%">-6</span><span style="left:60%">-12</span><span style="left:80%">-18</span><span style="left:100%">-24</span></div>
+        </div>
+      </div>
+
+      <div class="col c2">
+        <div class="c2-row">
+          <div class="knob" data-param="sharpness" data-size="64"><div class="k-lbl">SHARP</div><canvas></canvas><div class="k-val"></div></div>
+          <div class="knob" data-param="selectivity" data-size="64"><div class="k-lbl">SELECT</div><canvas></canvas><div class="k-val"></div></div>
+          <div class="knob" data-param="link" data-size="64"><div class="k-lbl">LINK</div><canvas></canvas><div class="k-val"></div></div>
+          <div class="knob" data-param="attack" data-size="64"><div class="k-lbl">ATTACK</div><canvas></canvas><div class="k-val"></div></div>
+          <div class="knob" data-param="release" data-size="64"><div class="k-lbl">RELEASE</div><canvas></canvas><div class="k-val"></div></div>
+        </div>
+      </div>
+
+      <div class="col c3">
+        <div class="c3-top">
+          <button class="btn tgl" data-toggle="lowOn"><i class="dot"></i>LOW CUT</button>
+          <button class="btn tgl" data-toggle="highOn"><i class="dot"></i>HIGH CUT</button>
+          <span class="sp"></span>
+          <div class="seg" data-choice="skirt" title="Focus skirt: 12 = 1 octave, 24 = ½ octave (current engine)"><button data-v="0">12</button><button data-v="1">24</button></div>
+        </div>
+        <div class="pb"><canvas id="pbCv"></canvas></div>
+        <div class="rds">
+          <div class="rd" data-param="focusLo" id="rdLo"><span>LOW</span><b></b></div>
+          <div class="rd" data-param="focusHi" id="rdHi"><span>HIGH</span><b></b></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FOOTER -->
+    <footer class="ftr">
+      <div class="ftr-l">
+        <button class="btn" data-toggle="bypass">BYPASS</button>
+        <button class="btn" data-toggle="delta">DELTA</button>
+      </div>
+      <div class="ftr-c">CHAINED UP AUDIO ✦</div>
+      <div class="ftr-r">
+        <div class="fbar" data-param="mix" data-kind="uni"><span class="fl">MIX</span><div class="ftrack"><div class="ffill"></div><div class="fticks"></div><div class="ftip"></div></div><span class="fv"></span></div>
+        <span class="vsep"></span>
+        <div class="fbar" data-param="output" data-kind="bi"><span class="fl">OUT</span><div class="ftrack"><div class="fzero"></div><div class="ffill"></div><div class="fticks"></div><div class="ftip"></div></div><span class="fv"></span></div>
+        <span class="vsep"></span>
+        <div class="leds" id="leds"></div>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* =====================================================================================
+   UMBRA V6 prototype.
+   DSP: a streaming port of docs/figures/umbra-ref.js / plugins/umbra/core/Suppressor.cpp
+   (detection -> robust log envelope -> excess over threshold -> soft-knee gain -> mask
+   widen + smooth -> per-bin attack/release), published as the plug-in's 256-point
+   AnalysisFrame. Display: SpectrumDisplay.cpp ballistics + ChainedUpSpectrum.h ERB smoothing.
+   ===================================================================================== */
+const FS = 48000, P = 256, MINHZ = 20, MAXHZ = 20000, W = 1160;
+const pointHz = (i) => MINHZ * Math.pow(MAXHZ / MINHZ, i / (P - 1));
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const powDb = (p) => 10 * Math.log10(p + 1e-20);
+const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const noteOf = (f) => { const m = Math.round(69 + 12 * Math.log2(f / 440)); return NOTES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); };
+const hzText = (f) => (f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + " kHz" : Math.round(f) + " Hz");
+function mulberry32(seed) { return function () { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+/* ------------------------------------------------------------------ parameters */
+const DEF = {
+  depth: 8, sharpness: 5, selectivity: 6, link: 100, attack: 5, release: 100,
+  focusLo: 200, focusHi: 18000, mix: 100, output: 0,
+  resOn: 1, mode: 0, stereo: 0, lowOn: 1, highOn: 1, skirt: 1, quality: 1, sidechain: 0, bypass: 0, delta: 0,
+};
+const RANGE = {
+  depth: { min: 0, max: 20, fmt: (v) => v.toFixed(1) + " dB" },
+  sharpness: { min: 0, max: 10, fmt: (v) => v.toFixed(2) },
+  selectivity: { min: 0, max: 10, fmt: (v) => v.toFixed(2) },
+  link: { min: 0, max: 100, fmt: (v) => Math.round(v) + "%" },
+  attack: { min: 1, max: 50, log: true, fmt: (v) => v.toFixed(1) + " ms" },
+  release: { min: 10, max: 500, log: true, fmt: (v) => Math.round(v) + " ms" },
+  focusLo: { min: 20, max: 20000, log: true, fmt: hzText },
+  focusHi: { min: 20, max: 20000, log: true, fmt: hzText },
+  mix: { min: 0, max: 100, fmt: (v) => Math.round(v) + "%" },
+  output: { min: -12, max: 12, fmt: (v) => (Math.abs(v) < 0.05 ? "0.0" : (v > 0 ? "+" : "") + v.toFixed(1)) + " dB" },
+};
+const S = Object.assign({}, DEF);
+const normOf = (k) => { const r = RANGE[k]; return r.log ? Math.log(S[k] / r.min) / Math.log(r.max / r.min) : (S[k] - r.min) / (r.max - r.min); };
+const valOf = (k, n) => { const r = RANGE[k]; n = clamp(n, 0, 1); return r.log ? r.min * Math.pow(r.max / r.min, n) : r.min + n * (r.max - r.min); };
+
+// resonance part of the real factory presets (UmbraPresets.h): depth, sharp, select, att, rel, mode, lo, hi
+const PRESETS = [
+  ["Init", [8, 5, 6, 5, 100, 0, 200, 18000]],
+  ["Gentle Tame", [4, 4, 5, 5, 120, 0, 200, 18000]],
+  ["Resonance Hunter", [10, 7, 8, 3, 80, 1, 150, 18000]],
+  ["Smooth Operator", [8, 2, 3, 15, 250, 0, 200, 18000]],
+  ["Vocal Smooth", [6, 5, 6, 4, 90, 0, 300, 12000]],
+  ["Harsh Vocal Fix", [9, 6, 7, 2, 70, 0, 1500, 10000]],
+  ["Snare Ring Control", [10, 8, 8, 2, 150, 1, 150, 2000]],
+  ["Overhead Smooth", [6, 5, 6, 4, 100, 0, 2000, 16000]],
+  ["Acoustic Body Balance", [5, 5, 6, 5, 110, 0, 150, 6000]],
+  ["Guitar Fizz Tamer", [8, 6, 7, 3, 90, 0, 3000, 12000]],
+  ["Master Harshness", [3, 5, 6, 5, 120, 0, 2000, 10000]],
+];
+let presetIdx = 0, modified = true; // starts as Init with the suppressor switched on
+
+/* ------------------------------------------------------------------ DSP helpers */
+function makeFFT(N) {
+  const levels = Math.log2(N) | 0, rev = new Uint32Array(N);
+  for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < levels; b++) r |= ((i >>> b) & 1) << (levels - 1 - b); rev[i] = r; }
+  const cos = new Float64Array(N / 2), sin = new Float64Array(N / 2);
+  for (let i = 0; i < N / 2; i++) { cos[i] = Math.cos((2 * Math.PI * i) / N); sin[i] = Math.sin((2 * Math.PI * i) / N); }
+  return function (re, im) {
+    for (let i = 0; i < N; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (let size = 2; size <= N; size <<= 1) {
+      const half = size >>> 1, step = N / size;
+      for (let i = 0; i < N; i += size)
+        for (let j = 0, k = 0; j < half; j++, k += step) {
+          const wr = cos[k], wi = -sin[k], a = i + j, b = a + half;
+          const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+        }
+    }
+  };
+}
+// biquad run twice so a looped buffer has no filter start-up seam
+function biquad(x, b0, b1, b2, a1, a2) {
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let pass = 0; pass < 2; pass++)
+    for (let i = 0; i < x.length; i++) {
+      const v = x[i], y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = v; y2 = y1; y1 = y;
+      if (pass === 1) x[i] = y;
+    }
+}
+function peaking(x, f0, g, Q) {
+  const A = Math.pow(10, g / 40), w = (2 * Math.PI * f0) / FS, al = Math.sin(w) / (2 * Q), a0 = 1 + al / A;
+  biquad(x, (1 + al * A) / a0, (-2 * Math.cos(w)) / a0, (1 - al * A) / a0, (-2 * Math.cos(w)) / a0, (1 - al / A) / a0);
+}
+function highpass(x, f0, Q = 0.707) {
+  const w = (2 * Math.PI * f0) / FS, al = Math.sin(w) / (2 * Q), cs = Math.cos(w), a0 = 1 + al;
+  biquad(x, (1 + cs) / 2 / a0, -(1 + cs) / a0, (1 + cs) / 2 / a0, (-2 * cs) / a0, (1 - al) / a0);
+}
+
+// window [lo, hi] per bin: widthOct octaves wide, never narrower than +-minHalf bins (umbra-ref win())
+function makeWin(K, widthOct, minHalf) {
+  const r = Math.pow(2, widthOct / 2), lo = new Int32Array(K + 1), hi = new Int32Array(K + 1);
+  for (let k = 1; k <= K; k++) {
+    let l = Math.floor(k / r), h = Math.ceil(k * r);
+    if (k - l < minHalf) l = k - minHalf;
+    if (h - k < minHalf) h = k + minHalf;
+    lo[k] = Math.max(1, l); hi[k] = Math.min(K, h);
+  }
+  return { lo, hi };
+}
+function logBox(src, out, K, w, prefix) {
+  prefix[0] = 0;
+  for (let k = 0; k <= K; k++) prefix[k + 1] = prefix[k] + src[k];
+  for (let k = 1; k <= K; k++) out[k] = (prefix[w.hi[k] + 1] - prefix[w.lo[k]]) / (w.hi[k] - w.lo[k] + 1);
+  out[0] = out[1];
+}
+// sliding-window minimum (lo/hi are monotonic, so a deque gives O(K))
+function logMin(src, out, K, w, dq) {
+  let head = 0, tail = 0, next = 1;
+  for (let k = 1; k <= K; k++) {
+    while (next <= w.hi[k]) { while (tail > head && src[dq[tail - 1]] >= src[next]) tail--; dq[tail++] = next++; }
+    while (dq[head] < w.lo[k]) head++;
+    out[k] = Math.min(0, src[dq[head]]);
+  }
+  out[0] = out[1];
+}
+// focus weight: strictly 0 outside [lo, hi] so cuts and glow stop dead at the applied range boundaries,
+// with a raised-cosine inward transition `sk` octaves wide (24 = steep 0.18 oct, 12 = gentle 0.42 oct)
+function focusWeight(f, lo, hi, sk) {
+  if (f <= 0) return 0;
+  if (lo > 0 && f <= lo) return 0;
+  if (hi < 1e9 && f >= hi) return 0;
+  let w = 1;
+  if (lo > 0) {
+    const dLo = Math.log2(f / lo);
+    if (dLo < sk) w *= 0.5 - 0.5 * Math.cos((Math.PI * dLo) / sk);
+  }
+  if (hi < 1e9) {
+    const dHi = Math.log2(hi / f);
+    if (dHi < sk) w *= 0.5 - 0.5 * Math.cos((Math.PI * dHi) / sk);
+  }
+  return w;
+}
+const effLo = () => (S.lowOn ? S.focusLo : 0);
+const effHi = () => (S.highOn ? S.focusHi : 1e9);
+const skirtOct = () => (S.skirt ? 0.18 : 0.42);
+
+/* ------------------------------------------------------------------ streaming engine */
+class Engine {
+  constructor() { this.src = null; this.srcPos = 0; this.level = -120; this.fresh = false; this.setQuality(S.quality); }
+  setQuality(q) {
+    const N = [1024, 2048, 4096][q], K = N / 2;
+    Object.assign(this, { N, H: N / 4, K, pos: 0, fft: makeFFT(N) });
+    this.win = new Float64Array(N);
+    let sum = 0;
+    for (let i = 0; i < N; i++) { this.win[i] = Math.sqrt(0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N)); sum += this.win[i]; }
+    this.norm = 1 / ((sum * 0.5) * (sum * 0.5)); // full-scale sine at a bin centre reads 0 dB
+    for (const n of ["fifo", "re", "im"]) this[n] = new Float64Array(N);
+    for (const n of ["Pd", "G", "env", "tgt", "focus", "aIn", "aOut", "aG", "aEx"]) this[n] = new Float64Array(K + 1);
+    this.prefix = new Float64Array(K + 2); this.dq = new Int32Array(K + 2);
+    const binHz = FS / N, ratio = Math.pow(MAXHZ / MINHZ, 0.5 / (P - 1));
+    this.pm = [];
+    for (let i = 0; i < P; i++) {
+      const f = pointHz(i), ka = f / ratio / binHz, kb = (f * ratio) / binHz;
+      if (kb - ka < 1) { const kc = Math.min(K - 1, f / binHz), k0 = Math.floor(kc); this.pm.push({ interp: true, k0, k1: k0 + 1, t: kc - k0 }); }
+      else { const k0 = clamp(Math.ceil(ka), 0, K); this.pm.push({ interp: false, k0, k1: clamp(Math.floor(kb), k0, K) }); }
+    }
+    this.out = { inputDb: new Float32Array(P), outputDb: new Float32Array(P), gainDb: new Float32Array(P), excessDb: new Float32Array(P) };
+    this.lvlSum = 0; this.lvlN = 0;
+    this.dirty = true;
+  }
+  mapping() {
+    const { N, H, K } = this, envOct = Math.pow(2, -S.sharpness / 3.3);
+    this.theta = 2 + 0.8 * S.selectivity; this.knee = S.mode ? 3 : 8; this.depth = S.depth;
+    this.envW = makeWin(K, envOct, Math.max(1, Math.round(250 * N / FS)));
+    this.maskW = makeWin(K, envOct / 3, 2);
+    const lo = effLo(), hi = effHi(), sk = skirtOct();
+    for (let k = 0; k <= K; k++) this.focus[k] = focusWeight((k * FS) / N, lo, hi, sk);
+    this.aDet = Math.exp(-H / (FS * 0.015));
+    this.aAtt = Math.exp(-H / (FS * S.attack / 1000));
+    this.aRel = Math.exp(-H / (FS * S.release / 1000));
+    this.enabled = S.resOn && !S.bypass;
+    this.dirty = false;
+  }
+  process(n) {
+    if (!this.src) return;
+    const src = this.src, L = src.length, gain = Math.pow(10, S.output / 20);
+    while (n > 0) {
+      const take = Math.min(n, this.H - this.pos), base = this.N - this.H + this.pos;
+      for (let i = 0; i < take; i++) {
+        const s = src[this.srcPos];
+        this.fifo[base + i] = s;
+        this.lvlSum += s * s * gain * gain;
+        if (++this.srcPos >= L) this.srcPos = 0;
+      }
+      this.lvlN += take; this.pos += take; n -= take;
+      if (this.pos === this.H) { this.frame(); this.pos = 0; }
+    }
+  }
+  frame() {
+    if (this.dirty) this.mapping();
+    const { N, H, K, re, im, win, fifo, Pd, G, env, tgt, prefix } = this;
+    for (let i = 0; i < N; i++) { re[i] = fifo[i] * win[i]; im[i] = 0; }
+    this.fft(re, im);
+    // 1. detection power, integrated over ~15 ms
+    for (let k = 0; k <= K; k++) { const p = re[k] * re[k] + im[k] * im[k]; Pd[k] = this.aDet * Pd[k] + (1 - this.aDet) * p; }
+    // 2-4. robust spectral envelope -> boosted excess energy -> target gain mask (computeTarget)
+    logBox(Pd, env, K, this.envW, prefix);
+    const cm = Math.pow(10, 0.6);
+    for (let k = 0; k <= K; k++) env[k] = Math.min(Pd[k], env[k] * cm);
+    logBox(env, tgt, K, this.envW, prefix);
+    for (let k = 0; k <= K; k++) {
+      const rawEx = Math.max(0, powDb(Pd[k]) - powDb(tgt[k]));
+      this.aEx[k] = rawEx * this.focus[k];
+      if (this.enabled) {
+        const ex = rawEx - this.theta;
+        tgt[k] = (ex > 0 ? -this.depth * (1 - Math.exp(-ex / this.knee)) : 0) * this.focus[k];
+      } else {
+        tgt[k] = 0;
+      }
+    }
+    if (this.enabled) {
+      logMin(tgt, env, K, this.maskW, this.dq);
+      logBox(env, tgt, K, this.maskW, prefix);
+      // re-apply focus mask after mask smoothing so widened cuts never spill outside [focusLo, focusHi]
+      for (let k = 0; k <= K; k++) tgt[k] *= this.focus[k] > 0 ? 1 : 0;
+    }
+    // 5. per-bin attack / release, analysis taps
+    for (let k = 0; k <= K; k++) {
+      const gs = tgt[k], gp = G[k], a = gs < gp ? this.aAtt : this.aRel;
+      let g = a * gp + (1 - a) * gs;
+      if (g > -1e-12) g = 0;
+      G[k] = g;
+      const lin = Math.pow(10, g / 20), pin = re[k] * re[k] + im[k] * im[k];
+      this.aIn[k] = pin; this.aOut[k] = pin * lin * lin; this.aG[k] = g;
+    }
+    fifo.copyWithin(0, H);
+    this.publish();
+  }
+  publish() {
+    const o = this.out;
+    for (let i = 0; i < P; i++) {
+      const m = this.pm[i];
+      let pin, g, ex;
+      if (m.interp) {
+        pin = lerp(this.aIn[m.k0], this.aIn[m.k1], m.t);
+        g = lerp(this.aG[m.k0], this.aG[m.k1], m.t);
+        ex = lerp(this.aEx[m.k0], this.aEx[m.k1], m.t);
+      } else {
+        pin = 0; g = 0; ex = 0;
+        for (let k = m.k0; k <= m.k1; k++) {
+          pin = Math.max(pin, this.aIn[k]);
+          g = Math.min(g, this.aG[k]);
+          ex = Math.max(ex, this.aEx[k]);
+        }
+      }
+      const inDb = powDb(pin * this.norm);
+      o.inputDb[i] = inDb;
+      o.outputDb[i] = inDb + g;
+      o.gainDb[i] = g;
+      o.excessDb[i] = ex;
+    }
+    if (this.lvlN > 0) { this.level = powDb(this.lvlSum / this.lvlN) + 3; this.lvlSum = 0; this.lvlN = 0; }
+    this.fresh = true;
+  }
+}
+
+/* ------------------------------------------------------------------ test material */
+function synthVocal() {
+  const dur = 6.4, n = Math.round(FS * dur), x = new Float32Array(n), rnd = mulberry32(11);
+  const V = { a: [[800, 2.4], [1150, 1.6], [2900, 1.0]], e: [[400, 2.0], [2000, 1.7], [2550, 1.2]], i: [[300, 2.0], [2300, 1.8], [3000, 1.3]],
+              o: [[450, 2.4], [800, 1.8], [2830, 0.9]], u: [[325, 2.2], [700, 1.4], [2530, 0.8]] };
+  const notes = [[196, "a"], [220, "o"], [247, "e"], [220, "a"], [196, "i"], [175, "o"], [196, "a"], [165, "u"]];
+  const seg = 0.8, maxH = 64, ph = new Float64Array(maxH + 1), amp = new Float64Array(maxH + 1);
+  let prev = notes[notes.length - 1][0];
+  notes.forEach(([f0t, vow], j) => {
+    const fm = V[vow];
+    for (let h = 1; h <= maxH; h++) {
+      const f = h * f0t;
+      amp[h] = 0.05 * Math.pow(h, -0.9) * (1 + fm.reduce((s, [fc, g]) => s + g * Math.exp(-0.5 * Math.pow(Math.log2(f / fc) / 0.26, 2)), 0));
+    }
+    const i0 = Math.round(j * seg * FS), i1 = Math.round((j + 1) * seg * FS);
+    for (let i = i0; i < i1; i++) {
+      const lt = (i - i0) / FS;
+      const env = sstep(0.02, 0.07, lt) * (1 - sstep(seg - 0.13, seg - 0.05, lt)) * (0.8 + 0.2 * Math.sin(Math.PI * lt / seg));
+      const f0 = (f0t + (prev - f0t) * Math.exp(-lt / 0.035)) * (1 + 0.011 * sstep(0.15, 0.35, lt) * Math.sin(2 * Math.PI * 5.3 * lt));
+      let s = 0;
+      for (let h = 1; h <= maxH; h++) {
+        ph[h] += (2 * Math.PI * h * f0) / FS;
+        if (h * f0 < 11000) s += amp[h] * Math.sin(ph[h]);
+      }
+      x[i] = s * env + 0.0022 * (rnd() * 2 - 1); // room tone / preamp hiss
+    }
+    prev = f0t;
+  });
+  peaking(x, 520, 7.5, 9);   // boxy / nasal ring
+  peaking(x, 3200, 9.5, 14); // ringy room mode / mic peak
+  // sibilants in three of the gaps
+  const sib = new Float32Array(n);
+  for (const t0 of [1.56, 3.96, 5.56]) {
+    for (let i = Math.round(t0 * FS); i < Math.round((t0 + 0.16) * FS); i++) {
+      const t = i / FS - t0; sib[i] = 0.06 * (rnd() * 2 - 1) * Math.min(1, t / 0.012, (0.16 - t) / 0.03);
+    }
+  }
+  highpass(sib, 4500); peaking(sib, 7400, 9, 1.0);
+  // a whistle that comes and goes (should be caught and released)
+  let wph = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / FS;
+    x[i] += sib[i];
+    if (t >= 2.1 && t < 4.7) { wph += (2 * Math.PI * 5820 * (1 + 0.0025 * Math.sin(2 * Math.PI * 5.8 * t))) / FS; x[i] += 0.011 * Math.sin(wph) * Math.min(1, (t - 2.1) / 0.03, (4.7 - t) / 0.03); }
+  }
+  return x;
+}
+function synthCymbals() {
+  const beat = 60 / 128, dur = beat * 8, n = Math.round(FS * dur), x = new Float32Array(n), hats = new Float32Array(n), rnd = mulberry32(5);
+  const add = (buf, start, len, fn) => { const i0 = Math.round(start * FS); for (let i = 0; i < Math.round(len * FS); i++) buf[(i0 + i) % n] += fn(i / FS); };
+  for (let k = 0; k < 16; k++) {
+    const acc = k % 2 ? 0.16 : 0.09, open = k === 7 || k === 15;
+    add(hats, k * beat / 2, open ? 0.9 : 0.12, (t) => acc * (rnd() * 2 - 1) * Math.exp(-t / (open ? 0.22 : 0.032)));
+  }
+  const partials = [[3420, 0.010], [5130, 0.008], [6890, 0.007], [8210, 0.012], [9640, 0.006], [11320, 0.008], [12890, 0.005]];
+  for (const b of [0, 4]) add(x, b * beat, 1.8, (t) => partials.reduce((s, [f, a]) => s + a * Math.sin(2 * Math.PI * f * t + f) * Math.exp(-t / (1.3 - f / 16000)), 0) + 0.02 * (rnd() * 2 - 1) * Math.exp(-t / 0.6));
+  highpass(hats, 6500);
+  for (let b = 0; b < 8; b++) {
+    add(x, b * beat, 0.45, (t) => { const ph = 2 * Math.PI * (50 * t + 70 * 0.045 * (1 - Math.exp(-t / 0.045))); return 0.32 * Math.sin(ph) * Math.exp(-t / 0.22); });
+    if (b % 2) add(x, b * beat, 0.35, (t) => 0.10 * (rnd() * 2 - 1) * Math.exp(-t / 0.10) + 0.10 * Math.sin(2 * Math.PI * 228 * t) * Math.exp(-t / 0.11));
+  }
+  for (let i = 0; i < n; i++) x[i] += hats[i];
+  peaking(x, 8210, 8, 12); peaking(x, 11320, 7.5, 11); peaking(x, 228, 6.5, 8);
+  return x;
+}
+function synthAcoustic() {
+  const dur = 6, n = Math.round(FS * dur), x = new Float32Array(n), rnd = mulberry32(3);
+  const chords = [[98, 123.47, 146.83, 196, 246.94, 392], [130.81, 164.81, 196, 261.63, 329.63, 392],
+                  [146.83, 220, 293.66, 369.99, 440, 587.33], [82.41, 123.47, 164.81, 196, 246.94, 329.63]];
+  chords.forEach((ch, c) => {
+    for (const [off, amp, dir] of [[0, 0.22, 1], [0.75, 0.13, -1]]) {
+      const order = dir > 0 ? ch : ch.slice().reverse();
+      order.forEach((f, s) => {
+        const L = Math.round(FS / f), buf = new Float64Array(L);
+        let lp = 0;
+        for (let i = 0; i < L; i++) { lp = 0.6 * lp + 0.4 * (rnd() * 2 - 1); buf[i] = lp; }
+        const i0 = Math.round((c * 1.5 + off + s * 0.012) * FS), len = Math.round(1.7 * FS);
+        let idx = 0;
+        for (let i = 0; i < len; i++) {
+          const y = buf[idx], nx = (idx + 1) % L;
+          buf[idx] = 0.5 * (y + buf[nx]) * 0.9965;
+          idx = nx;
+          x[(i0 + i) % n] += y * amp * Math.min(1, i / 40);
+        }
+      });
+    }
+  });
+  for (let i = 0; i < n; i++) x[i] += 0.0016 * (rnd() * 2 - 1); // room tone
+  peaking(x, 100, 5, 2); peaking(x, 205, 10, 6); peaking(x, 2400, 7, 7); peaking(x, 4700, 6, 9);
+  return x;
+}
+// level the material so its loudest analysis bin sits near -16 dB on the display scale
+function calibrate(x) {
+  const N = 2048, fft = makeFFT(N), re = new Float64Array(N), im = new Float64Array(N);
+  let sum = 0; const w = new Float64Array(N);
+  for (let i = 0; i < N; i++) { w[i] = Math.sqrt(0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N)); sum += w[i]; }
+  const norm = 1 / ((sum * 0.5) ** 2);
+  let peak = -200;
+  for (let f = 0; f < 48; f++) {
+    const s0 = Math.floor((f / 48) * (x.length - N));
+    for (let i = 0; i < N; i++) { re[i] = x[s0 + i] * w[i]; im[i] = 0; }
+    fft(re, im);
+    for (let k = 8; k < N / 2 - 64; k++) peak = Math.max(peak, powDb((re[k] * re[k] + im[k] * im[k]) * norm));
+  }
+  const g = Math.pow(10, (-16 - peak) / 20);
+  for (let i = 0; i < x.length; i++) x[i] *= g;
+  return x;
+}
+const SOURCES = { vocal: synthVocal, cymbals: synthCymbals, acoustic: synthAcoustic };
+const srcCache = {};
+function source(name) { return srcCache[name] || (srcCache[name] = calibrate(SOURCES[name]())); }
+
+/* ------------------------------------------------------------------ display model (SpectrumDisplay.cpp) */
+const D = {
+  specIn: new Float32Array(P).fill(-120), specOut: new Float32Array(P).fill(-120), gr: new Float32Array(P), ex: new Float32Array(P),
+  have: false, hold: new Float32Array(P).fill(-120), holdT: new Float32Array(P),
+  smIn: new Float32Array(P), smOut: new Float32Array(P), smGr: new Float32Array(P), smEx: new Float32Array(P), smHold: new Float32Array(P),
+  lvl: -120, grShown: 0, grHold: 0, grHoldT: 0,
+};
+function smoothERB(dst, src, n, base) {
+  for (let i = 0; i < n; i++) {
+    const u = i / (n - 1), rad = base * (0.72 + 0.78 * u), r = Math.ceil(rad * 2.2);
+    let sum = 0, ws = 0;
+    for (let k = -r; k <= r; k++) { const j = clamp(i + k, 0, n - 1), t = k / rad, w = Math.exp(-0.5 * t * t); sum += src[j] * w; ws += w; }
+    dst[i] = sum / ws;
+  }
+}
+function displayTick(dt, frame) {
+  const ease = (tau) => 1 - Math.exp(-dt / tau);
+  if (frame) {
+    const up = D.have ? ease(0.025) : 1, down = D.have ? ease(0.14) : 1, gIn = D.have ? ease(0.02) : 1, gOut = D.have ? ease(0.12) : 1;
+    for (let i = 0; i < P; i++) {
+      const fi = frame.inputDb[i], fo = frame.outputDb[i], fg = frame.gainDb[i], fe = frame.excessDb[i];
+      D.specIn[i] += (fi - D.specIn[i]) * (fi > D.specIn[i] ? up : down);
+      D.specOut[i] += (fo - D.specOut[i]) * (fo > D.specOut[i] ? up : down);
+      D.gr[i] += (fg - D.gr[i]) * (fg < D.gr[i] ? gIn : gOut);
+      D.ex[i] += (fe - D.ex[i]) * (fe > D.ex[i] ? gIn : gOut);
+    }
+    D.have = true;
+  } else if (D.have) {
+    const fall = 48 * dt, rel = ease(0.15);
+    for (let i = 0; i < P; i++) { D.specIn[i] -= fall; D.specOut[i] -= fall; D.gr[i] -= D.gr[i] * rel; D.ex[i] -= D.ex[i] * rel; }
+  }
+  // peak hold (PeakHold: 0.7 s hold, 18 dB/s fall) on what the output line shows
+  const res = S.resOn && !S.bypass;
+  for (let i = 0; i < P; i++) {
+    const v = res ? Math.min(D.specIn[i], D.specOut[i]) : D.specIn[i];
+    if (v >= D.hold[i]) { D.hold[i] = v; D.holdT[i] = 0.7; }
+    else if (D.holdT[i] > 0) D.holdT[i] -= dt;
+    else D.hold[i] = Math.max(v, D.hold[i] - 18 * dt);
+  }
+}
+
+/* ------------------------------------------------------------------ canvas helpers */
+let SCALE = 1;
+function fitCanvas(cv, w, h) {
+  const r = (window.devicePixelRatio || 1) * SCALE, bw = Math.round(w * r), bh = Math.round(h * r);
+  if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+  cv.style.width = w + "px"; cv.style.height = h + "px";
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  return ctx;
+}
+function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+// Catmull-Rom through every point (cua::spec::addSmooth)
+function smoothPath(ctx, xs, ys, n, startNew = true) {
+  if (startNew) ctx.moveTo(xs[0], ys[0]); else ctx.lineTo(xs[0], ys[0]);
+  const k = 1 / 6;
+  for (let i = 0; i < n - 1; i++) {
+    const i0 = Math.max(0, i - 1), i3 = Math.min(n - 1, i + 2);
+    ctx.bezierCurveTo(xs[i] + (xs[i + 1] - xs[i0]) * k, ys[i] + (ys[i + 1] - ys[i0]) * k,
+                      xs[i + 1] - (xs[i3] - xs[i]) * k, ys[i + 1] - (ys[i3] - ys[i]) * k, xs[i + 1], ys[i + 1]);
+  }
+}
+
+/* ------------------------------------------------------------------ stage geometry */
+const ST = { w: W, h: 434 };
+const PL = { x: 48, y: 44, w: W - 48 - 44, h: 434 - 44 - 30 };
+const xForFreq = (f) => PL.x + (Math.log(f / MINHZ) / Math.log(MAXHZ / MINHZ)) * PL.w;
+const freqForX = (x) => MINHZ * Math.pow(MAXHZ / MINHZ, clamp((x - PL.x) / PL.w, 0, 1));
+const SPEC_TOP = -6, SPEC_BOT = -78, GR_RANGE = 24;
+const yForSpec = (db) => PL.y + PL.h - ((clamp(db, SPEC_BOT, SPEC_TOP) - SPEC_BOT) / (SPEC_TOP - SPEC_BOT)) * PL.h;
+const yForGr = (db) => PL.y + (clamp(-db, 0, GR_RANGE) / GR_RANGE) * PL.h * 0.5;
+const PX = new Float32Array(P);
+for (let i = 0; i < P; i++) PX[i] = xForFreq(pointHz(i));
+
+const stageCv = document.getElementById("stageCv");
+let staticLayer = null;
+function buildStatic() {
+  staticLayer = document.createElement("canvas");
+  const ctx = fitCanvas(staticLayer, ST.w, ST.h);
+  ctx.clearRect(0, 0, ST.w, ST.h);
+  // one grid, two scales: spectrum lines every 12 dB from -18 coincide cleanly with GR -6/-12/-18/-24
+  for (let k = 0; k < 6; k++) {
+    const y = Math.round(yForSpec(-18 - 12 * k)) + 0.5;
+    ctx.fillStyle = k === 2 ? "rgba(255,255,255,0.055)" : "rgba(255,255,255,0.032)";
+    ctx.fillRect(PL.x, y - 0.5, PL.w, 1);
+  }
+  for (const f of [30, 40, 60, 70, 80, 90, 300, 400, 600, 700, 800, 900, 3000, 4000, 6000, 7000, 8000, 9000]) { ctx.fillStyle = "rgba(255,255,255,0.026)"; ctx.fillRect(Math.round(xForFreq(f)), PL.y, 1, PL.h); }
+  ctx.font = '400 10.5px "IBM Plex Mono", monospace'; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
+    const x = Math.round(xForFreq(f));
+    ctx.fillStyle = "rgba(255,255,255,0.058)"; ctx.fillRect(x, PL.y, 1, PL.h);
+    ctx.fillStyle = "#6a7383"; ctx.fillText(f >= 1000 ? f / 1000 + "k" : String(f), x + 0.5, PL.y + PL.h + 19);
+  }
+  for (const d of [10, 100, 1000, 10000]) for (let m = 1; m < 10; m++) {
+    const f = d * m; if (f < 20 || f > 20000) continue;
+    const len = m === 1 ? 5 : m === 5 ? 3.5 : 2;
+    ctx.fillStyle = m === 1 ? "rgba(255,255,255,0.24)" : m === 5 ? "rgba(255,255,255,0.15)" : "rgba(255,255,255,0.08)";
+    ctx.fillRect(Math.round(xForFreq(f)), PL.y + PL.h - len, 1, len);
+  }
+  ctx.textAlign = "right"; ctx.fillStyle = "#6a7383";
+  ctx.fillText("GR", PL.x - 10, PL.y + 4);
+  for (const g of [-6, -12, -18, -24]) ctx.fillText(String(g), PL.x - 10, yForGr(g) + 4);
+  ctx.textAlign = "left"; ctx.fillStyle = "#454c59";
+  for (const db of [-18, -30, -54, -66]) ctx.fillText(String(db), PL.x + PL.w + 9, yForSpec(db) + 4);
+}
+
+// glow strips: one column of the "light curtain", stretched per pixel column
+function strip(stops) {
+  const c = document.createElement("canvas"); c.width = 1; c.height = 256;
+  const x = c.getContext("2d"), g = x.createLinearGradient(0, 0, 0, 256);
+  stops.forEach(([o, col]) => g.addColorStop(o, col));
+  x.fillStyle = g; x.fillRect(0, 0, 1, 256);
+  return c;
+}
+const POCKET = strip([[0, "rgba(44,132,235,0.22)"], [0.38, "rgba(66,180,255,0.58)"], [0.78, "rgba(132,220,255,0.88)"], [1, "rgba(232,248,255,0.98)"]]);
+const BLEED = strip([[0, "rgba(124,216,255,0.68)"], [0.22, "rgba(72,190,255,0.38)"], [0.55, "rgba(44,132,238,0.14)"], [1, "rgba(30,96,215,0)"]]);
+const BOOST_FILL = strip([[0, "rgba(216,245,255,0.88)"], [0.28, "rgba(96,204,255,0.52)"], [0.68, "rgba(56,154,245,0.18)"], [1, "rgba(38,110,220,0)"]]);
+
+/* ------------------------------------------------------------------ stage rendering */
+let contourMode = "adaptive", holdOn = false, frozen = false, playing = true;
+const hover = { on: false, x: 0, y: 0 }, drag = { handle: -1 };
+const marker = { idx: -1, x: 0, a: 0, val: 0 };
+const ACT = new Float32Array(P), Y_IN = new Float32Array(P), Y_OUT = new Float32Array(P), Y_GR = new Float32Array(P), Y_HOLD = new Float32Array(P);
+
+// activity 0..1 from real downward gain reduction (strictly 0 outside active range)
+const grActivity = (g) => clamp(-g / 4.5, 0, 1);
+function activityStroke(ctx, arr, colourFn) {
+  const g = ctx.createLinearGradient(PL.x, 0, PL.x + PL.w, 0);
+  for (let i = 0; i < P; i += 2) g.addColorStop(clamp((PX[i] - PL.x) / PL.w, 0, 1), colourFn(arr[i]));
+  return g;
+}
+const litColour = (a) => {
+  const t = sstep(0.0, 1.0, a), r = lerp(72, 240, t * t), gg = lerp(192, 250, t * t), b = 255;
+  return `rgba(${r | 0},${gg | 0},${b | 0},${sstep(0.03, 0.28, a).toFixed(3)})`;
+};
+const coreColour = (a) => `rgba(255,255,255,${(0.98 * sstep(0.30, 0.82, a)).toFixed(3)})`;
+const glowColour = (a) => `rgba(72,190,255,${(0.46 * sstep(0.05, 0.65, a)).toFixed(3)})`;
+
+function drawStage() {
+  const ctx = fitCanvas(stageCv, ST.w, ST.h);
+  ctx.clearRect(0, 0, ST.w, ST.h);
+  if (staticLayer) ctx.drawImage(staticLayer, 0, 0, ST.w, ST.h);
+  const res = S.resOn && !S.bypass;
+  const xLo = (res && S.lowOn) ? clamp(xForFreq(S.focusLo), PL.x, PL.x + PL.w) : PL.x;
+  const xHi = (res && S.highOn) ? clamp(xForFreq(S.focusHi), PL.x, PL.x + PL.w) : PL.x + PL.w;
+  const outBoost = res && S.output > 0.05 ? S.output : 0;
+
+  smoothERB(D.smIn, D.specIn, P, 1.45);
+  smoothERB(D.smOut, D.specOut, P, 1.45);
+  smoothERB(D.smGr, D.gr, P, 1.25);
+  if (holdOn) smoothERB(D.smHold, D.hold, P, 1.45);
+  for (let i = 0; i < P; i++) {
+    const f = pointHz(i);
+    const inRange = (!S.lowOn || f >= S.focusLo) && (!S.highOn || f <= S.focusHi);
+    const inDb = D.smIn[i];
+    const gDb = (res && inRange) ? D.smGr[i] : 0;
+    const yIn = yForSpec(inDb);
+    // Bottom OUTPUT waveform carves visibly DOWNWARD below INPUT wherever resonance is suppressed
+    // (2.35x visual suppression depth so active cuts carve unmistakable downward pockets/troughs like UMBRA's reference display)
+    const cutDispDb = gDb < 0 ? gDb * 2.35 : 0;
+    const outDb = inDb + cutDispDb + (inRange && outBoost > 0 ? outBoost : 0);
+    Y_IN[i] = yIn;
+    Y_OUT[i] = yForSpec(outDb);
+    Y_GR[i] = yForGr(gDb);
+    const ga = (res && inRange) ? grActivity(gDb) : 0;
+    const boostA = (res && inRange && outDb > inDb + 0.15) ? clamp((outDb - inDb) / 5.0, 0, 1) * sstep(-68, -32, inDb) : 0;
+    ACT[i] = Math.max(ga, boostA);
+    if (holdOn) Y_HOLD[i] = yForSpec(D.smHold[i]);
+  }
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(PL.x, PL.y, PL.w, PL.h); ctx.clip();
+
+  // focus range: crisp obsidian veil strictly outside [xLo, xHi] so excluded zones clearly recede
+  if (res) {
+    ctx.fillStyle = "rgba(1,2,4,0.58)";
+    if (xLo > PL.x) ctx.fillRect(PL.x, PL.y, xLo - PL.x, PL.h);
+    if (xHi < PL.x + PL.w) ctx.fillRect(xHi, PL.y, PL.x + PL.w - xHi, PL.h);
+  }
+
+  // input body (quiet slate across entire plot)
+  ctx.beginPath(); ctx.moveTo(PX[0], PL.y + PL.h); smoothPath(ctx, PX, Y_IN, P, false); ctx.lineTo(PX[P - 1], PL.y + PL.h); ctx.closePath();
+  const body = ctx.createLinearGradient(0, PL.y + PL.h * 0.18, 0, PL.y + PL.h);
+  body.addColorStop(0, "rgba(150,165,190,0.11)"); body.addColorStop(0.6, "rgba(120,135,160,0.045)"); body.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = body; ctx.fill();
+
+  if (contourMode === "classic") {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(xLo, PL.y, Math.max(0, xHi - xLo), PL.h); ctx.clip();
+    drawPocketGlow(ctx, false, xLo, xHi);
+    ctx.restore();
+    ctx.beginPath(); smoothPath(ctx, PX, Y_OUT, P); ctx.strokeStyle = "rgba(240,244,250,0.95)"; ctx.lineWidth = 1.8; ctx.stroke();
+    if (res) { ctx.beginPath(); smoothPath(ctx, PX, Y_GR, P); ctx.strokeStyle = "rgba(200,236,255,0.9)"; ctx.lineWidth = 1.4; ctx.stroke(); }
+  } else {
+    // 1. calm unlit base contours across the full plot (outside range stays strictly matte slate-silver)
+    ctx.beginPath(); smoothPath(ctx, PX, Y_IN, P);
+    ctx.strokeStyle = "rgba(154,166,186,0.34)"; ctx.lineWidth = 1.05; ctx.stroke();
+
+    ctx.beginPath(); smoothPath(ctx, PX, Y_GR, P);
+    ctx.strokeStyle = res ? "rgba(148,160,180,0.28)" : "rgba(148,160,180,0.16)"; ctx.lineWidth = 1.1; ctx.stroke();
+
+    ctx.beginPath(); smoothPath(ctx, PX, Y_OUT, P);
+    ctx.strokeStyle = res ? "rgba(162,174,192,0.58)" : "rgba(214,222,234,0.85)"; ctx.lineWidth = 1.35; ctx.stroke();
+
+    // 2. ALL glow effects strictly clipped to the active range [xLo, xHi] — zero glow bleed outside LOW CUT / HIGH CUT
+    if (res && xHi > xLo) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(xLo, PL.y, xHi - xLo, PL.h); ctx.clip();
+
+      // crisp un-suppressed INPUT crest line over carved cuts so downward dip is immediately legible
+      ctx.beginPath(); smoothPath(ctx, PX, Y_IN, P);
+      ctx.strokeStyle = activityStroke(ctx, ACT, (a) => `rgba(205,216,232,${(0.62 * sstep(0.05, 0.45, a)).toFixed(3)})`);
+      ctx.lineWidth = 1.2; ctx.stroke();
+
+      // downward carved suppression pocket glow + downward waterfall bleed beneath suppressed OUTPUT
+      drawPocketGlow(ctx, true, xLo, xHi);
+
+      // GR curtain hanging downward from 0 dB at the top (strictly inside active range)
+      ctx.beginPath(); ctx.moveTo(xLo, PL.y); smoothPath(ctx, PX, Y_GR, P, false); ctx.lineTo(xHi, PL.y); ctx.closePath();
+      const cg = ctx.createLinearGradient(0, PL.y, 0, yForGr(-14));
+      cg.addColorStop(0, "rgba(72,190,255,0.03)"); cg.addColorStop(0.55, "rgba(72,190,255,0.16)"); cg.addColorStop(1, "rgba(155,228,255,0.38)");
+      ctx.fillStyle = cg; ctx.fill();
+
+      // luminous cryo halo + white-outline specular reflection on active GR and suppressed downward OUTPUT contours
+      strokeGlowPasses(ctx, Y_GR, ACT, 1.15);
+      strokeGlowPasses(ctx, Y_OUT, ACT, 1.6);
+
+      ctx.restore();
+    }
+  }
+
+  if (holdOn) {
+    ctx.beginPath(); smoothPath(ctx, PX, Y_HOLD, P);
+    ctx.setLineDash([2, 3]); ctx.strokeStyle = "rgba(225,235,248,0.38)"; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.restore();
+
+  drawFocusHandles(ctx, res);
+  if (res) drawMarker(ctx);
+  if (hover.on && drag.handle < 0) drawHover(ctx, res);
+  if (frozen) { ctx.font = '500 10px "IBM Plex Mono", monospace'; ctx.fillStyle = "rgba(200,236,255,0.7)"; ctx.textAlign = "right"; ctx.fillText("FROZEN", PL.x + PL.w - 6, PL.y + 14); }
+}
+function strokeGlowPasses(ctx, ys, arr, width) {
+  ctx.beginPath(); smoothPath(ctx, PX, ys, P);
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  ctx.strokeStyle = activityStroke(ctx, arr, glowColour); ctx.lineWidth = 8.5; ctx.stroke();
+  ctx.strokeStyle = activityStroke(ctx, arr, litColour); ctx.lineWidth = width + 0.65; ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = activityStroke(ctx, arr, coreColour); ctx.lineWidth = 1.25; ctx.stroke();
+}
+function drawPocketGlow(ctx, bleed, xLo, xHi) {
+  ctx.save();
+  // clip strictly below Y_IN during suppression so glow ONLY goes DOWNWARD (never above the input peak!)
+  ctx.globalCompositeOperation = "lighter";
+  const startX = Math.max(Math.floor(PL.x), Math.floor(xLo));
+  const endX = Math.min(Math.ceil(PL.x + PL.w), Math.ceil(xHi));
+  let c = 0;
+  for (let x = startX; x < endX; x++) {
+    const fx = x + 0.5;
+    if (fx < xLo || fx > xHi) continue;
+    while (c < P - 2 && PX[c + 1] < fx) c++;
+    const t = clamp((fx - PX[c]) / (PX[c + 1] - PX[c]), 0, 1);
+    const yi = lerp(Y_IN[c], Y_IN[c + 1], t);
+    const yo = lerp(Y_OUT[c], Y_OUT[c + 1], t);
+    const grDb = lerp(D.smGr[c], D.smGr[c + 1], t);
+    const ga = grActivity(grDb);
+    const drop = yo - yi; // positive = suppressed downward below INPUT, negative = boosted upward above INPUT
+
+    // 1. Active resonance suppression: carved pocket flowing DOWNWARD from INPUT to OUTPUT + downward waterfall glow
+    if (drop > 0.5) {
+      const s = Math.max(sstep(0.5, 22, drop), ga);
+      ctx.globalAlpha = clamp(s * 0.96, 0, 1);
+      ctx.drawImage(POCKET, 0, 0, 1, 256, x, yi, 1, drop);
+      if (bleed) {
+        const tail = 10 + ga * 28 + drop * 0.55;
+        ctx.globalAlpha = clamp(s * 0.84, 0, 1);
+        ctx.drawImage(BLEED, 0, 0, 1, 256, x, yo, 1, Math.min(tail, PL.y + PL.h - yo));
+      }
+    } else if (drop < -0.5) {
+      // 2. Positive output boost (only when OUT > 0 lifts OUTPUT above INPUT)
+      const lift = -drop;
+      ctx.globalAlpha = clamp(0.45 + lift / 26, 0, 1);
+      ctx.drawImage(BOOST_FILL, 0, 0, 1, 256, x, yo, 1, lift + 14);
+    }
+  }
+  ctx.restore();
+}
+function drawFocusHandles(ctx, res) {
+  if (!res) return;
+  const xs = [S.lowOn ? xForFreq(S.focusLo) : null, S.highOn ? xForFreq(S.focusHi) : null];
+  xs.forEach((x, i) => {
+    if (x === null || x < PL.x - 1 || x > PL.x + PL.w + 1) return;
+    const hot = drag.handle === i || (hover.on && Math.abs(hover.x - x) < 8);
+    ctx.fillStyle = `rgba(72,190,255,${hot ? 0.9 : 0.55})`;
+    ctx.fillRect(Math.round(x), PL.y, 1.2, PL.h);
+    const hy = PL.y + PL.h - 14;
+    ctx.beginPath(); ctx.arc(x + 0.6, hy, hot ? 6.5 : 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#050608"; ctx.fill(); ctx.lineWidth = 1.8; ctx.strokeStyle = hot ? "#c4ecff" : "#48beff"; ctx.stroke();
+  });
+}
+function pill(ctx, text, x, y, align) {
+  ctx.font = '500 11px "IBM Plex Mono", monospace';
+  const w = ctx.measureText(text).width + 18, h = 22;
+  let px = align === "right" ? x - w : align === "center" ? x - w / 2 : x;
+  px = clamp(px, PL.x + 4, PL.x + PL.w - w - 4);
+  rrect(ctx, px, y, w, h, 4);
+  ctx.fillStyle = "rgba(9,11,15,0.92)"; ctx.fill(); ctx.strokeStyle = "rgba(255,255,255,0.15)"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = "#e9eef6"; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText(text, px + 9, y + h / 2 + 0.5); ctx.textBaseline = "alphabetic";
+}
+function sampleAt(arr, x) { let c = 0; while (c < P - 2 && PX[c + 1] < x) c++; const t = clamp((x - PX[c]) / (PX[c + 1] - PX[c]), 0, 1); return lerp(arr[c], arr[c + 1], t); }
+function drawMarker(ctx) {
+  // follow the deepest cut strictly inside the active range
+  const inRange = (i) => { const f = pointHz(i); return (!S.lowOn || f >= S.focusLo) && (!S.highOn || f <= S.focusHi); };
+  if (marker.idx >= 0 && !inRange(marker.idx)) marker.idx = -1;
+  if (marker.idx >= 0) {
+    let li = marker.idx;
+    for (let i = Math.max(0, marker.idx - 3); i <= Math.min(P - 1, marker.idx + 3); i++) if (inRange(i) && D.smGr[i] < D.smGr[li]) li = i;
+    marker.idx = li;
+  }
+  let best = 0, bi = -1;
+  for (let i = 0; i < P; i++) if (inRange(i) && D.smGr[i] < best) { best = D.smGr[i]; bi = i; }
+  const cur = marker.idx >= 0 ? D.smGr[marker.idx] : 0;
+  if (bi >= 0 && (marker.idx < 0 || best < cur - 1.0 || cur > -0.6)) marker.idx = bi;
+  const want = marker.idx >= 0 && D.smGr[marker.idx] < -0.8 && !hover.on ? 1 : 0;
+  marker.a += (want - marker.a) * 0.18;
+  if (marker.idx < 0 || marker.a < 0.02) return;
+  const tx = PX[marker.idx];
+  marker.x = Math.abs(tx - marker.x) > 16 ? tx : marker.x + (tx - marker.x) * 0.35;
+  const x = marker.x, g = D.smGr[marker.idx], yg = sampleAt(Y_GR, x), yo = sampleAt(Y_OUT, x);
+  ctx.save(); ctx.globalAlpha = marker.a;
+  ctx.setLineDash([2, 3]); ctx.strokeStyle = "rgba(200,236,255,0.38)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x + 0.5, yg + 6); ctx.lineTo(x + 0.5, yo - 4); ctx.stroke(); ctx.setLineDash([]);
+  ctx.beginPath(); ctx.arc(x, yg, 7, 0, Math.PI * 2); ctx.fillStyle = "rgba(72,190,255,0.22)"; ctx.fill();
+  ctx.beginPath(); ctx.arc(x, yg, 3.6, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+  const f = freqForX(x);
+  const xHiLim = S.highOn ? xForFreq(S.focusHi) : PL.x + PL.w;
+  const al = (x + 95 > xHiLim || x > PL.x + PL.w * 0.75) ? "right" : "center";
+  pill(ctx, `${hzText(f)} · ${noteOf(f)} · ${g.toFixed(1)} dB`, al === "right" ? x - 8 : x, yg + 14, al);
+  ctx.restore();
+}
+function drawHover(ctx, res) {
+  const x = clamp(hover.x, PL.x, PL.x + PL.w), f = freqForX(x);
+  const yi = sampleAt(Y_IN, x), yo = sampleAt(Y_OUT, x), inDb = sampleAt(D.smIn, x), g = res ? sampleAt(D.smGr, x) : 0;
+  ctx.fillStyle = "rgba(255,255,255,0.14)"; ctx.fillRect(Math.round(x), PL.y, 1, PL.h);
+  ctx.beginPath(); ctx.arc(x, yo, 3.5, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+  if (res && g < -0.2) { ctx.beginPath(); ctx.arc(x, yi, 2.5, 0, Math.PI * 2); ctx.fillStyle = "rgba(170,182,200,0.9)"; ctx.fill(); }
+  const txt = `${hzText(f)} · ${noteOf(f)} · IN ${inDb.toFixed(1)} dB` + (res ? ` · CUT ${g.toFixed(1)} dB` : "");
+  pill(ctx, txt, x + 12, PL.y + 8, x > PL.x + PL.w * 0.62 ? "right" : "left");
+}
+
+// stage pointer: hover inspector + drag the focus lines
+function stagePos(e) { const r = stageCv.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * ST.w, y: ((e.clientY - r.top) / r.height) * ST.h }; }
+stageCv.addEventListener("pointermove", (e) => {
+  const p = stagePos(e); hover.on = true; hover.x = p.x; hover.y = p.y;
+  if (drag.handle >= 0) {
+    const key = drag.handle === 0 ? "focusLo" : "focusHi";
+    let f = freqForX(p.x);
+    f = drag.handle === 0 ? clamp(f, 20, S.focusHi / 1.26) : clamp(f, S.focusLo * 1.26, 20000);
+    setParam(key, f, false);
+  } else {
+    const near = handleNear(p.x);
+    stageCv.style.cursor = near >= 0 ? "ew-resize" : "crosshair";
+  }
+});
+stageCv.addEventListener("pointerleave", () => { if (drag.handle < 0) hover.on = false; });
+function handleNear(x) {
+  if (!(S.resOn && !S.bypass)) return -1;
+  if (S.lowOn && Math.abs(x - xForFreq(S.focusLo)) < 8) return 0;
+  if (S.highOn && Math.abs(x - xForFreq(S.focusHi)) < 8) return 1;
+  return -1;
+}
+stageCv.addEventListener("pointerdown", (e) => { const p = stagePos(e), h = handleNear(p.x); if (h >= 0) { drag.handle = h; stageCv.setPointerCapture(e.pointerId); } });
+stageCv.addEventListener("pointerup", () => { if (drag.handle >= 0) { drag.handle = -1; commit(); } });
+stageCv.addEventListener("dblclick", (e) => { const h = handleNear(stagePos(e).x); if (h >= 0) setParam(h ? "focusHi" : "focusLo", DEF[h ? "focusHi" : "focusLo"]); });
+
+/* ------------------------------------------------------------------ knobs */
+function drawKnob(el) {
+  const key = el.dataset.param, size = Number(el.dataset.size), hero = el.classList.contains("hero");
+  const ctx = fitCanvas(el.querySelector("canvas"), size, size), n = normOf(key);
+  ctx.clearRect(0, 0, size, size);
+  const cx = size / 2, cy = size / 2, a0 = Math.PI * 0.75, a1 = Math.PI * 2.25, ac = a0 + n * (a1 - a0);
+  const rArc = size * 0.415, rCap = size * 0.30;
+  const nt = hero ? 25 : 13, major = hero ? 6 : 3;
+  for (let i = 0; i < nt; i++) {
+    const a = a0 + (i / (nt - 1)) * (a1 - a0), mj = i % major === 0, r0 = size * 0.465, r1 = size * (mj ? 0.5 : 0.488);
+    ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.strokeStyle = mj ? "rgba(255,255,255,0.30)" : "rgba(255,255,255,0.12)"; ctx.lineWidth = 1; ctx.stroke();
+  }
+  ctx.lineCap = "round";
+  ctx.beginPath(); ctx.arc(cx, cy, rArc, a0, a1); ctx.strokeStyle = "rgba(255,255,255,0.075)"; ctx.lineWidth = size * 0.034; ctx.stroke();
+  if (n > 0.004) {
+    ctx.beginPath(); ctx.arc(cx, cy, rArc, a0, ac); ctx.strokeStyle = "rgba(72,190,255,0.16)"; ctx.lineWidth = size * 0.095; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, rArc, a0, ac); ctx.strokeStyle = "#48beff"; ctx.lineWidth = size * 0.034; ctx.stroke();
+  }
+  // bezel + soft drop shadow
+  ctx.beginPath(); ctx.arc(cx, cy + size * 0.02, rCap + size * 0.045, 0, Math.PI * 2); ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fill();
+  ctx.beginPath(); ctx.arc(cx, cy, rCap + size * 0.03, 0, Math.PI * 2); ctx.fillStyle = "#07080b"; ctx.fill();
+  // anodised cap
+  const base = ctx.createRadialGradient(cx - rCap * 0.3, cy - rCap * 0.45, rCap * 0.05, cx, cy, rCap);
+  base.addColorStop(0, "#3a404c"); base.addColorStop(0.55, "#1d2129"); base.addColorStop(1, "#101217");
+  ctx.beginPath(); ctx.arc(cx, cy, rCap, 0, Math.PI * 2); ctx.fillStyle = base; ctx.fill();
+  if (ctx.createConicGradient) { // brushed sheen
+    const cg = ctx.createConicGradient(-Math.PI / 4, cx, cy);
+    [[0, 0.13], [0.125, -0.12], [0.25, 0.05], [0.375, -0.16], [0.5, 0.12], [0.625, -0.12], [0.75, 0.04], [0.875, -0.16], [1, 0.13]]
+      .forEach(([o, v]) => cg.addColorStop(o, v > 0 ? `rgba(255,255,255,${v})` : `rgba(0,0,0,${-v})`));
+    ctx.fillStyle = cg; ctx.fill();
+  }
+  for (let r = rCap * 0.25; r < rCap * 0.95; r += rCap * 0.13) { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.strokeStyle = "rgba(255,255,255,0.022)"; ctx.lineWidth = 1; ctx.stroke(); }
+  const rim = ctx.createLinearGradient(0, cy - rCap, 0, cy + rCap);
+  rim.addColorStop(0, "rgba(255,255,255,0.32)"); rim.addColorStop(0.5, "rgba(255,255,255,0.06)"); rim.addColorStop(1, "rgba(0,0,0,0.6)");
+  ctx.beginPath(); ctx.arc(cx, cy, rCap - 0.5, 0, Math.PI * 2); ctx.strokeStyle = rim; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx + Math.cos(ac) * rCap * 0.3, cy + Math.sin(ac) * rCap * 0.3); ctx.lineTo(cx + Math.cos(ac) * rCap * 0.86, cy + Math.sin(ac) * rCap * 0.86);
+  ctx.strokeStyle = "#f4f8fc"; ctx.lineWidth = size * 0.034; ctx.stroke();
+  el.querySelector(".k-val").textContent = RANGE[key].fmt(S[key]);
+}
+document.querySelectorAll(".knob").forEach((el) => {
+  const key = el.dataset.param;
+  el.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    let lastY = e.clientY;
+    const move = (ev) => { const dy = lastY - ev.clientY; lastY = ev.clientY; setParam(key, valOf(key, normOf(key) + dy / (ev.shiftKey ? 700 : 200) / SCALE), false); };
+    const up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); commit(); };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerup", up);
+  });
+  el.addEventListener("wheel", (e) => { e.preventDefault(); setParam(key, valOf(key, normOf(key) - Math.sign(e.deltaY) * (e.shiftKey ? 0.004 : 0.02))); }, { passive: false });
+  el.addEventListener("dblclick", () => setParam(key, DEF[key]));
+});
+
+/* ------------------------------------------------------------------ range: passband display + readouts */
+const pbCv = document.getElementById("pbCv"), PB = { w: 272, h: 74 };
+const pbX = (f) => 6 + (Math.log(f / MINHZ) / Math.log(MAXHZ / MINHZ)) * (PB.w - 12);
+const pbF = (x) => MINHZ * Math.pow(MAXHZ / MINHZ, clamp((x - 6) / (PB.w - 12), 0, 1));
+function drawPassband() {
+  const ctx = fitCanvas(pbCv, PB.w, PB.h);
+  ctx.clearRect(0, 0, PB.w, PB.h);
+  for (const f of [100, 1000, 10000]) { ctx.fillStyle = "rgba(255,255,255,0.05)"; ctx.fillRect(Math.round(pbX(f)), 0, 1, PB.h); }
+  const top = 14, bot = PB.h - 6, lo = effLo(), hi = effHi(), sk = skirtOct(), on = S.resOn && !S.bypass;
+  const xLo = S.lowOn ? pbX(S.focusLo) : 6, xHi = S.highOn ? pbX(S.focusHi) : PB.w - 6;
+  const xs = [], ys = [];
+  for (let i = 0; i <= 140; i++) { const x = 6 + (i / 140) * (PB.w - 12); xs.push(x); ys.push(bot - focusWeight(pbF(x), lo, hi, sk) * (bot - top)); }
+  // unlit baseline outside range
+  ctx.beginPath(); xs.forEach((x, i) => (i ? ctx.lineTo(x, ys[i]) : ctx.moveTo(x, ys[i])));
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(130,142,160,0.42)"; ctx.lineWidth = 1.25; ctx.stroke();
+  // glowing passband fill + white-outlined cryo glow strictly clipped to [xLo, xHi]
+  ctx.save();
+  ctx.beginPath(); ctx.rect(xLo, 0, Math.max(0, xHi - xLo), PB.h); ctx.clip();
+  ctx.beginPath(); ctx.moveTo(xs[0], bot + 6); xs.forEach((x, i) => ctx.lineTo(x, ys[i])); ctx.lineTo(xs[xs.length - 1], bot + 6); ctx.closePath();
+  const fg = ctx.createLinearGradient(0, top, 0, bot);
+  fg.addColorStop(0, `rgba(72,190,255,${on ? 0.30 : 0.08})`); fg.addColorStop(1, "rgba(72,190,255,0.02)");
+  ctx.fillStyle = fg; ctx.fill();
+  ctx.beginPath(); xs.forEach((x, i) => (i ? ctx.lineTo(x, ys[i]) : ctx.moveTo(x, ys[i])));
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = `rgba(72,190,255,${on ? 0.36 : 0.1})`; ctx.lineWidth = 5.5; ctx.stroke();
+  ctx.strokeStyle = on ? "rgba(240,248,255,0.96)" : "rgba(150,160,175,0.6)"; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.restore();
+  [[S.lowOn, S.focusLo], [S.highOn, S.focusHi]].forEach(([en, f]) => {
+    if (!en) return;
+    const x = pbX(f);
+    ctx.beginPath(); ctx.arc(x, bot - (bot - top) * 0.5, 4, 0, Math.PI * 2); ctx.fillStyle = "#050608"; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = on ? "#48beff" : "#5a6270"; ctx.stroke();
+  });
+}
+let pbDrag = -1;
+pbCv.addEventListener("pointerdown", (e) => {
+  const r = pbCv.getBoundingClientRect(), x = ((e.clientX - r.left) / r.width) * PB.w;
+  const dl = S.lowOn ? Math.abs(x - pbX(S.focusLo)) : 1e9, dh = S.highOn ? Math.abs(x - pbX(S.focusHi)) : 1e9;
+  if (dl === 1e9 && dh === 1e9) return;
+  pbDrag = dl <= dh ? 0 : 1; pbCv.setPointerCapture(e.pointerId);
+});
+pbCv.addEventListener("pointermove", (e) => {
+  if (pbDrag < 0) return;
+  const r = pbCv.getBoundingClientRect(), f = pbF(((e.clientX - r.left) / r.width) * PB.w);
+  if (pbDrag === 0) setParam("focusLo", clamp(f, 20, S.focusHi / 1.26), false); else setParam("focusHi", clamp(f, S.focusLo * 1.26, 20000), false);
+});
+pbCv.addEventListener("pointerup", () => { if (pbDrag >= 0) { pbDrag = -1; commit(); } });
+document.querySelectorAll(".rd").forEach((el) => {
+  const key = el.dataset.param;
+  el.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); el.setPointerCapture(e.pointerId); let lastY = e.clientY;
+    const move = (ev) => { const dy = lastY - ev.clientY; lastY = ev.clientY; let v = valOf(key, normOf(key) + dy / (ev.shiftKey ? 900 : 260) / SCALE); v = key === "focusLo" ? Math.min(v, S.focusHi / 1.26) : Math.max(v, S.focusLo * 1.26); setParam(key, v, false); };
+    const up = () => { el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); commit(); };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerup", up);
+  });
+  el.addEventListener("dblclick", () => setParam(key, DEF[key]));
+});
+
+/* ------------------------------------------------------------------ footer bars */
+document.querySelectorAll(".fbar").forEach((el) => {
+  const key = el.dataset.param, track = el.querySelector(".ftrack");
+  const set = (e) => { const r = track.getBoundingClientRect(); setParam(key, valOf(key, (e.clientX - r.left) / r.width), false); };
+  el.addEventListener("pointerdown", (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); set(e); const up = () => { el.removeEventListener("pointermove", set); el.removeEventListener("pointerup", up); commit(); }; el.addEventListener("pointermove", set); el.addEventListener("pointerup", up); });
+  el.addEventListener("dblclick", () => setParam(key, DEF[key]));
+});
+function syncBars() {
+  document.querySelectorAll(".fbar").forEach((el) => {
+    const key = el.dataset.param, n = normOf(key), fill = el.querySelector(".ffill"), tip = el.querySelector(".ftip");
+    if (el.dataset.kind === "bi") { const c = 0.5; fill.style.left = Math.min(c, n) * 100 + "%"; fill.style.width = Math.abs(n - c) * 100 + "%"; }
+    else { fill.style.left = "0"; fill.style.width = n * 100 + "%"; }
+    tip.style.left = n * 100 + "%";
+    el.querySelector(".fv").textContent = RANGE[key].fmt(S[key]);
+  });
+}
+const ledsEl = document.getElementById("leds");
+for (let i = 0; i < 24; i++) ledsEl.appendChild(document.createElement("i"));
+
+/* ------------------------------------------------------------------ choices, toggles, header */
+function syncChoices() {
+  document.querySelectorAll("[data-choice]").forEach((seg) => seg.querySelectorAll("button").forEach((b) => b.classList.toggle("on", Number(b.dataset.v) === S[seg.dataset.choice])));
+  document.querySelectorAll("[data-toggle]").forEach((b) => b.classList.toggle("on", !!S[b.dataset.toggle]));
+  document.getElementById("lat").textContent = ((1000 * [1024, 2048, 4096][S.quality]) / FS).toFixed(1) + " ms";
+  const res = S.resOn && !S.bypass;
+  document.querySelectorAll(".knob").forEach((k) => k.classList.toggle("off", !res));
+  document.getElementById("rdLo").classList.toggle("off", !S.lowOn);
+  document.getElementById("rdHi").classList.toggle("off", !S.highOn);
+}
+document.querySelectorAll("[data-choice]").forEach((seg) => seg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+  const key = seg.dataset.choice;
+  if (S[key] === Number(b.dataset.v)) return;
+  S[key] = Number(b.dataset.v);
+  if (key === "quality") { engine.setQuality(S.quality); engine.src = source(curSrc); } // FFT size: not automatable, not in undo
+  changed(key !== "quality"); commit();
+})));
+document.querySelectorAll("[data-toggle]").forEach((b) => b.addEventListener("click", () => { S[b.dataset.toggle] = S[b.dataset.toggle] ? 0 : 1; changed(true); commit(); }));
+
+function setParam(key, v, doCommit = true) {
+  const r = RANGE[key]; v = clamp(v, r.min, r.max);
+  if (S[key] === v) return;
+  S[key] = v; changed(true);
+  if (doCommit) commit();
+}
+function changed(markModified) {
+  engine.dirty = true;
+  if (markModified) modified = true;
+  refreshUI();
+}
+function refreshUI() {
+  document.querySelectorAll(".knob").forEach(drawKnob);
+  document.querySelectorAll(".rd").forEach((el) => (el.querySelector("b").textContent = hzText(S[el.dataset.param])));
+  syncBars(); syncChoices(); drawPassband();
+  document.getElementById("preName").textContent = PRESETS[presetIdx][0].toUpperCase() + (modified ? " *" : "");
+  document.getElementById("grCeil").style.left = grPos(-S.depth) * 100 + "%";
+}
+
+// undo / redo / A-B (snapshots of everything except quality, which isn't a preset value)
+const snap = () => { const o = Object.assign({}, S); delete o.quality; return JSON.stringify(o); };
+const undoStack = [snap()], redoStack = [];
+function commit() { const s = snap(); if (undoStack[undoStack.length - 1] !== s) { undoStack.push(s); redoStack.length = 0; } }
+function restore(s) { Object.assign(S, JSON.parse(s)); changed(false); }
+document.getElementById("undoBtn").onclick = () => { if (undoStack.length > 1) { redoStack.push(undoStack.pop()); restore(undoStack[undoStack.length - 1]); modified = true; refreshUI(); } };
+document.getElementById("redoBtn").onclick = () => { if (redoStack.length) { const s = redoStack.pop(); undoStack.push(s); restore(s); modified = true; refreshUI(); } };
+const ab = { cur: "A", A: null, B: null };
+document.querySelectorAll("[data-ab]").forEach((b) => b.addEventListener("click", () => {
+  const to = b.dataset.ab; if (to === ab.cur) return;
+  ab[ab.cur] = snap(); if (!ab[to]) ab[to] = ab[ab.cur];
+  restore(ab[to]); ab.cur = to;
+  document.querySelectorAll("[data-ab]").forEach((x) => x.classList.toggle("on", x.dataset.ab === to));
+  commit();
+}));
+function loadPreset(i) {
+  presetIdx = (i + PRESETS.length) % PRESETS.length;
+  const [d, sh, se, at, re, mo, lo, hi] = PRESETS[presetIdx][1];
+  Object.assign(S, { resOn: 1, depth: d, sharpness: sh, selectivity: se, attack: at, release: re, mode: mo, focusLo: lo, focusHi: hi, lowOn: 1, highOn: 1, stereo: 0, link: 100 });
+  modified = false; changed(false); commit();
+}
+document.getElementById("prePrev").onclick = () => loadPreset(presetIdx - 1);
+document.getElementById("preNext").onclick = () => loadPreset(presetIdx + 1);
+document.getElementById("saveBtn").onclick = (e) => { modified = false; refreshUI(); e.currentTarget.classList.add("on"); setTimeout(() => document.getElementById("saveBtn").classList.remove("on"), 400); };
+
+// GR meter: piecewise scale so 0 / -3 / -6 / -12 / -18 / -24 sit evenly (detail where it matters)
+const GR_SEG = [0, 3, 6, 12, 18, 24];
+function grPos(db) { const v = clamp(-db, 0, 24); let i = 0; while (i < 4 && v > GR_SEG[i + 1]) i++; return (i + (v - GR_SEG[i]) / (GR_SEG[i + 1] - GR_SEG[i])) / 5; }
+
+/* ------------------------------------------------------------------ prototype bar */
+let curSrc = "vocal";
+document.querySelectorAll("#srcSeg button").forEach((b) => b.addEventListener("click", () => {
+  curSrc = b.dataset.src; engine.src = source(curSrc); engine.srcPos = 0;
+  document.querySelectorAll("#srcSeg button").forEach((x) => x.classList.toggle("on", x === b));
+}));
+document.querySelectorAll("#contourSeg button").forEach((b) => b.addEventListener("click", () => {
+  contourMode = b.dataset.c; document.querySelectorAll("#contourSeg button").forEach((x) => x.classList.toggle("on", x === b));
+}));
+const transportBtn = document.getElementById("transport");
+function setPlaying(p) { playing = p; transportBtn.textContent = p ? "❚❚ Stop transport" : "▶ Play transport"; }
+transportBtn.onclick = () => setPlaying(!playing);
+const holdBtn = document.getElementById("holdBtn"), freezeBtn = document.getElementById("freezeBtn");
+holdBtn.onclick = () => { holdOn = !holdOn; holdBtn.classList.toggle("on", holdOn); if (holdOn) D.hold.fill(-120); };
+freezeBtn.onclick = () => { frozen = !frozen; freezeBtn.classList.toggle("on", frozen); };
+window.addEventListener("keydown", (e) => {
+  if (e.code === "Space") { e.preventDefault(); setPlaying(!playing); }
+  if (e.key === "f" || e.key === "F") freezeBtn.click();
+  if (e.key === "h" || e.key === "H") holdBtn.click();
+});
+
+/* ------------------------------------------------------------------ fit + main loop */
+const fitEl = document.getElementById("fit"), pluginEl = document.getElementById("plugin");
+function fit() {
+  const avW = Math.max(320, window.innerWidth - 24), avH = window.innerHeight - 70;
+  SCALE = Math.min(avW / 1160, avH > 420 ? avH / 740 : 9, 1.35);
+  pluginEl.style.transform = `scale(${SCALE})`;
+  fitEl.style.width = 1160 * SCALE + "px"; fitEl.style.height = 740 * SCALE + "px";
+  buildStatic(); refreshUI();
+}
+window.addEventListener("resize", fit);
+
+// deep links: ?src=cymbals&t=2.6&contour=classic&hold=1&quality=2&lo=600&hi=8000
+const Q = new URLSearchParams(location.search);
+if (SOURCES[Q.get("src")]) curSrc = Q.get("src");
+if (Q.get("quality")) S.quality = clamp(Number(Q.get("quality")) | 0, 0, 2);
+if (Q.get("lo")) S.focusLo = clamp(Number(Q.get("lo")), 20, 18000);
+if (Q.get("hi")) S.focusHi = clamp(Number(Q.get("hi")), S.focusLo * 1.26, 20000);
+if (Q.get("out")) S.output = clamp(Number(Q.get("out")), -12, 12);
+const engine = new Engine();
+engine.src = source(curSrc);
+engine.srcPos = Math.floor(clamp(Number(Q.get("t")) || 0, 0, 60) * FS) % engine.src.length;
+if (Q.get("t")) { const pre = Math.round(0.6 * FS); engine.srcPos = (engine.srcPos - pre + engine.src.length) % engine.src.length; engine.process(pre); }
+document.querySelectorAll("#srcSeg button").forEach((x) => x.classList.toggle("on", x.dataset.src === curSrc));
+if (Q.get("contour") === "classic") document.querySelector('#contourSeg [data-c="classic"]').click();
+if (Q.get("hold") === "1") holdBtn.click();
+let last = performance.now(), fpsAcc = 0, fpsN = 0;
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing) engine.process(Math.round(dt * FS));
+  if (!frozen) {
+    const fr = playing && engine.fresh ? engine.out : null;
+    engine.fresh = false;
+    displayTick(dt, fr);
+    // meters
+    const res = S.resOn && !S.bypass;
+    let mc = 0; if (res) for (let i = 0; i < P; i++) mc = Math.min(mc, D.gr[i]);
+    D.grShown = mc;
+    if (mc <= D.grHold) { D.grHold = mc; D.grHoldT = 1.0; } else if ((D.grHoldT -= dt) <= 0) D.grHold = Math.min(0, D.grHold + 8 * dt);
+    const lv = playing ? engine.level : -120;
+    D.lvl += (lv - D.lvl) * (lv > D.lvl ? 1 - Math.exp(-dt / 0.01) : 1 - Math.exp(-dt / 0.3));
+  }
+  drawStage();
+  const gp = grPos(D.grShown);
+  document.getElementById("grFill").style.width = gp * 100 + "%";
+  document.getElementById("grTip").style.left = gp * 100 + "%";
+  document.getElementById("grHold").style.left = grPos(D.grHold) * 100 + "%";
+  document.getElementById("grVal").textContent = (Math.abs(D.grShown) < 0.05 ? "0.0" : D.grShown.toFixed(1)) + " dB";
+  const lit = Math.round(clamp((D.lvl + 48) / 48, 0, 1) * 12), lit2 = Math.round(clamp((D.lvl - 0.8 + 48) / 48, 0, 1) * 12);
+  [...ledsEl.children].forEach((el, i) => { const c = i % 12, on = c < (i < 12 ? lit : lit2); el.className = on ? (c >= 11 ? "c" : c >= 9 ? "w" : "l") : ""; });
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc > 0.5) { document.getElementById("fps").textContent = Math.round(fpsN / fpsAcc) + " fps"; fpsAcc = 0; fpsN = 0; }
+  requestAnimationFrame(loop);
+}
+fit();
+const isShot = Q.get("shot") === "1";
+if (isShot) {
+  for (let i = 0; i < 40; i++) {
+    engine.process(Math.round(0.016 * FS));
+    const fr = engine.fresh ? engine.out : null;
+    engine.fresh = false;
+    displayTick(0.016, fr);
+  }
+  const res = S.resOn && !S.bypass;
+  let mc = 0; if (res) for (let i = 0; i < P; i++) mc = Math.min(mc, D.gr[i]);
+  D.grShown = mc; D.grHold = mc; D.lvl = engine.level;
+  const gp = grPos(D.grShown);
+  document.getElementById("grFill").style.width = gp * 100 + "%";
+  document.getElementById("grTip").style.left = gp * 100 + "%";
+  document.getElementById("grHold").style.left = gp * 100 + "%";
+  document.getElementById("grVal").textContent = (Math.abs(D.grShown) < 0.05 ? "0.0" : D.grShown.toFixed(1)) + " dB";
+  const lit = Math.round(clamp((D.lvl + 48) / 48, 0, 1) * 12), lit2 = Math.round(clamp((D.lvl - 0.8 + 48) / 48, 0, 1) * 12);
+  [...ledsEl.children].forEach((el, i) => { const c = i % 12, on = c < (i < 12 ? lit : lit2); el.className = on ? (c >= 11 ? "c" : c >= 9 ? "w" : "l") : ""; });
+  marker.a = 1;
+  drawStage();
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { buildStatic(); refreshUI(); marker.a = 1; drawStage(); });
+} else {
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { buildStatic(); refreshUI(); });
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
