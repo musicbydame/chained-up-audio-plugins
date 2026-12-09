@@ -15,8 +15,8 @@ float grPos(float db) {
     while (i < 4 && v > seg[i + 1]) ++i;
     return ((float) i + (v - seg[i]) / (seg[i + 1] - seg[i])) / 5.0f;
 }
-const Rectangle<float> kGrTrack { 21, 658, 273, 7 };
 float raw(UmbraAudioProcessor& p, const char* id) { return p.apvts.getRawParameterValue(id)->load(); }
+const v6::RangeIds kRange { ParamIDs::focusLoOn, ParamIDs::focusLo, ParamIDs::focusHiOn, ParamIDs::focusHi };
 } // namespace
 
 // ---------------------------------------------------------------------------------- panel
@@ -24,9 +24,14 @@ float raw(UmbraAudioProcessor& p, const char* id) { return p.apvts.getRawParamet
 UmbraPanel::UmbraPanel(UmbraAudioProcessor& p)
     : proc(p),
       header("UMBRA", v6::loadImage(CuaV6Data::umbrab2borealis128_png, CuaV6Data::umbrab2borealis128_pngSize), p.presetManager(), p.apvts, p.undo),
-      display(p), passband(p), loRead(p, false), hiRead(p, true), leds(p.outLevel) {
+      display(p), passband(p.apvts, kRange, &p.undo), loRead(p.apvts, kRange, false, &p.undo), hiRead(p.apvts, kRange, true, &p.undo), leds(p.outLevel) {
     auto& s = proc.apvts;
     auto* u = &proc.undo;
+    passband.weight = [this](double f, double lo, double hi) {
+        return umbra::rangeWeight(f, lo, hi, roundToInt(raw(proc, ParamIDs::skirt)) == 0 ? 0.42 : 0.18);
+    };
+    passband.active = [this] { return raw(proc, ParamIDs::resOn) > 0.5f && raw(proc, ParamIDs::bypass) < 0.5f; };
+    for (auto* id : { ParamIDs::skirt, ParamIDs::resOn, ParamIDs::bypass }) passband.repaintOn(s, id);
 
     quality.attach(s, ParamIDs::quality, nullptr); // FFT size: not automatable, not in presets or A/B
     quality.setTooltip("FFT size. Changes the plug-in latency, so it is not automatable.");
@@ -136,63 +141,16 @@ void UmbraPanel::frame(float dt) {
 
 void UmbraPanel::paint(Graphics& g) {
     v6::chassis(g, getLocalBounds().toFloat());
-    // .deck: background, column dividers
-    const Rectangle<float> deck(1, 491, 1158, 210);
-    g.setColour(col::deck);
-    g.fillRect(deck);
-    g.setColour(col::line);
-    g.fillRect(314.0f, 491.0f, 1.0f, 210.0f);
-    g.fillRect(844.0f, 491.0f, 1.0f, 210.0f);
+    v6::deckBg(g, { 314, 844 });
     paintGrMeter(g);
 }
 
 void UmbraPanel::paintGrMeter(Graphics& g) const {
-    const auto f = v6::sans(10.5f, 500, 0.08f);
-    v6::text(g, "GR", { 21, 639, 40, 14 }, f, col::ink2, Justification::centredLeft);
-    v6::text(g, grText, { 194, 639, 100, 14 }, v6::mono(10.5f, 500), col::ink1, Justification::centredRight);
-    const auto tr = kGrTrack;
-    g.setColour(Colour(0xff040507));
-    g.fillRoundedRectangle(tr, 4);
-    {
-        Graphics::ScopedSaveState ss(g);
-        Path p; p.addRoundedRectangle(tr, 4);
-        g.reduceClipRegion(p);
-        g.setGradientFill(ColourGradient(col::black(0.8f), 0, tr.getY(), col::black(0), 0, tr.getY() + 3, false));
-        g.fillRect(tr);
-    }
-    g.setColour(col::white(0.07f));
-    g.drawRoundedRectangle(tr.reduced(0.5f), 3.5f, 1);
-    const auto in = tr.reduced(1); // 271 x 5
-    const float gf = jmax(0.0f, grFill);
-    if (gf > 0) {
-        const Rectangle<float> fill(in.getX(), in.getY(), gf * in.getWidth(), in.getHeight());
-        g.setGradientFill(ColourGradient(col::cryoA(0.35f), fill.getX(), 0, col::cryo, fill.getRight(), 0, false));
-        g.fillRoundedRectangle(fill, jmin(4.0f, fill.getWidth() / 2));
-    }
-    g.setColour(col::cryoA(0.85f));
-    g.fillRect(in.getX() + jmax(0.0f, grHoldPos) * in.getWidth(), in.getY(), 1.0f, in.getHeight());
-    g.setColour(col::white(0.55f));
-    g.fillRect(in.getX() + jmax(0.0f, grCeil) * in.getWidth(), in.getY() - 4, 1.0f, in.getHeight() + 8);
-    const Rectangle<float> tip(in.getX() + gf * in.getWidth() - 1, in.getY() - 2, 2, 9);
-    g.setColour(col::rgba(200, 236, 255, 0.25f));
-    g.fillRoundedRectangle(tip.expanded(2.5f), 3);
-    g.setColour(Colours::white);
-    g.fillRoundedRectangle(tip, 1);
-    // scale: first left-aligned, last right-aligned, the rest centred on their mark
-    const auto sf = v6::mono(9.5f);
-    const char* labels[] = { "0", "-3", "-6", "-12", "-18", "-24" };
-    for (int i = 0; i < 6; ++i) {
-        const float x = tr.getX() + tr.getWidth() * (float) i / 5.0f;
-        const auto j = i == 0 ? Justification::centredLeft : i == 5 ? Justification::centredRight : Justification::centred;
-        const Rectangle<float> r = i == 0 ? Rectangle<float>(x, 671, 30, 14) : i == 5 ? Rectangle<float>(x - 30, 671, 30, 14) : Rectangle<float>(x - 15, 671, 30, 14);
-        v6::text(g, labels[i], r, sf, col::ink3, j);
-    }
+    v6::meterBar(g, { 21, 639, 273, 46 }, "GR", grText, grFill, grHoldPos, grCeil, { "0", "-3", "-6", "-12", "-18", "-24" });
 }
 
 void UmbraPanel::paintOverChildren(Graphics& g) {
-    // .plugin border, over everything it frames
-    g.setColour(col::white(0.13f));
-    g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 7.5f, 1.0f);
+    v6::panelBorder(g, getLocalBounds().toFloat());
 }
 
 void UmbraPanel::resized() {

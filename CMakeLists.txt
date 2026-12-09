@@ -366,7 +366,11 @@ if(CHAINEDUP_BUILD_PLUGINS)
     assets/fonts/plex/IBMPlexSans-Regular.ttf assets/fonts/plex/IBMPlexSans-Medium.ttf
     assets/fonts/plex/IBMPlexSans-SemiBold.ttf assets/fonts/plex/IBMPlexMono-Regular.ttf
     assets/fonts/plex/IBMPlexMono-Medium.ttf
-    plugins/umbra/assets/umbra-b2-borealis-128.png)
+    plugins/umbra/assets/umbra-b2-borealis-128.png
+    assets/icons/v6/chronoz-96.png assets/icons/v6/eclipze-96.png assets/icons/v6/fuzion-96.png
+    assets/icons/v6/implozion-96.png assets/icons/v6/pryzm-96.png assets/icons/v6/quazar-96.png
+    assets/icons/v6/seizmic-96.png assets/icons/v6/starburzt-96.png assets/icons/v6/tranzit-96.png
+    assets/icons/v6/vaultz-96.png)
   set_target_properties(cua_v6_data PROPERTIES POSITION_INDEPENDENT_CODE ON)
   set(CHAINEDUP_V6_SOURCES shared/ChainedUpV6.cpp)
 
@@ -1001,4 +1005,16 @@ if(CHAINEDUP_BUILD_PLUGINS)
     vaultz_core
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
+
+  # Studio V6 for every plug-in: the shared components, fonts and header marks
+  foreach(t Tranzit TranzitSnapshot Fuzion FuzionSnapshot Eclipze EclipzeSnapshot Quazar QuazarSnapshot
+            Implozion ImplozionSnapshot Pryzm PryzmSnapshot Starburzt StarburztSnapshot Seizmic SeizmicFxVst3
+            SeizmicSnapshot Chronoz ChronozSnapshot Vaultz VaultzSnapshot)
+    target_sources(${t} PRIVATE ${CHAINEDUP_V6_SOURCES})
+    target_link_libraries(${t} PRIVATE cua_v6_data)
+  endforeach()
+  if(TARGET SeizmicFxAu)
+    target_sources(SeizmicFxAu PRIVATE ${CHAINEDUP_V6_SOURCES})
+    target_link_libraries(SeizmicFxAu PRIVATE cua_v6_data)
+  endif()
 endif()

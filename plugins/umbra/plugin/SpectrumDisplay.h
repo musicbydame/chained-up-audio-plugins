@@ -37,11 +37,9 @@ private:
     void tick();
     void timerCallback() override;
     void paintStatic(juce::Graphics&) const;
-    void paintPocketGlow(juce::Graphics&, float xLo, float xHi);
     void strokeGlowPasses(juce::Graphics&, const float* ys, float width);
     void paintMarker(juce::Graphics&);
     void paintHover(juce::Graphics&, bool res);
-    void pill(juce::Graphics&, const juce::String&, float x, float y, int align, float alpha = 1.0f) const;
     int handleNear(float x) const;
     bool res() const;
     float sampleAt(const float* arr, float x) const;
@@ -63,45 +61,15 @@ private:
 
     cua::spec::RedrawGate gate;
     cua::AdaptiveRate rate;
-    juce::Image staticLayer, glow;
+    juce::Image staticLayer;
     float staticScale = 0;
-    juce::Rectangle<int> glowDirty;
+    cua::v6::PocketGlow pocket;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };
 
 // The deck's range graph (.pb): focusWeight across 20 Hz - 20 kHz, drag either edge.
-class PassbandGraph : public juce::Component {
-public:
-    explicit PassbandGraph(UmbraAudioProcessor&);
-    void paint(juce::Graphics&) override;
-    void mouseDown(const juce::MouseEvent&) override;
-    void mouseDrag(const juce::MouseEvent&) override;
-    void mouseUp(const juce::MouseEvent&) override;
 
-private:
-    UmbraAudioProcessor& proc;
-    cua::v6::Binding lo, hi, loOn, hiOn, skirt, resOn, bypass;
-    int dragging = -1;
-};
-
-// LOW / HIGH readout (.rd): vertical drag (260 px full travel, Shift 900), double-click resets.
-class RangeReadout : public juce::Component, public juce::SettableTooltipClient {
-public:
-    RangeReadout(UmbraAudioProcessor&, bool high);
-    void paint(juce::Graphics&) override;
-    void mouseDown(const juce::MouseEvent&) override;
-    void mouseDrag(const juce::MouseEvent&) override;
-    void mouseUp(const juce::MouseEvent&) override { b.end(); }
-    void mouseDoubleClick(const juce::MouseEvent&) override { b.reset(); }
-
-private:
-    UmbraAudioProcessor& proc;
-    bool high;
-    cua::v6::Binding b, on, other;
-    float dragNorm = 0, lastTotal = 0;
-};
 
 namespace umbra_ui {
-juce::String hzText(double f);
 juce::String noteOf(double f);
 }

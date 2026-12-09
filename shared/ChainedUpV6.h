@@ -54,10 +54,52 @@ void dot(juce::Graphics&, juce::Point<float> centre, bool on);                  
 void chassis(juce::Graphics&, juce::Rectangle<float> panel);                             // .plugin
 void headerBg(juce::Graphics&, juce::Rectangle<float>);                                  // .hdr
 void footerBg(juce::Graphics&, juce::Rectangle<float>);                                  // .ftr
+// .deck: the 210 px row between stage and footer, with 1 px column dividers at the given x
+void deckBg(juce::Graphics&, std::initializer_list<float> dividers);
+void panelBorder(juce::Graphics&, juce::Rectangle<float> panel); // .plugin border, paint over children
 void legend(juce::Graphics&, float x, float y, std::initializer_list<std::pair<juce::Colour, const char*>>); // .legend
 // A knob face (canvas of drawKnob) for a value 0..1 at `size` px; hero: 25 ticks, majors every 6.
 void knobFace(juce::Graphics&, juce::Point<float> topLeft, float size, float norm, bool hero);
-juce::Path icon(const char* svgPathData); // 16 x 16 viewBox
+juce::Path icon(const char* svgPathData);
+
+// .grm: label and value over a 7 px track (fill 0..1 from the left), scale labels evenly under it.
+// box is 273 x 46 in UMBRA. hold / ceiling: 0..1 marks, < 0 for none.
+void meterBar(juce::Graphics&, juce::Rectangle<float> box, const juce::String& label, const juce::String& value, float fill,
+              float hold, float ceiling, const juce::StringArray& scale);
+
+// .stage on a 20 Hz..20 kHz log axis: minor / major frequency lines, labels under the plot,
+// decade ticks on its floor. Horizontal lines and side scales are each display's own (stageLine,
+// stageScale). Draw into a cached static layer.
+void stageFreqGrid(juce::Graphics&, juce::Rectangle<float> plot, const std::function<float(double)>& xOf);
+void stageLine(juce::Graphics&, juce::Rectangle<float> plot, float y, bool major);
+// mono 10.5 scale text; dim for the right-hand (secondary) scale; baseline at y + 4 like the canvas
+void stageScale(juce::Graphics&, const juce::String&, float x, float y, juce::Justification, bool dim = false);
+// The lit curve (strokeGlowPasses): wide cryo halo, cyan-white body, white core. With act (0..1 at
+// each of the n points xs) each pass fades in along the curve where the display is working;
+// without, the whole curve is lit.
+void strokeGlow(juce::Graphics&, const juce::Path&, float width, juce::Rectangle<float> plot = {}, const float* xs = nullptr,
+                const float* act = nullptr, int n = 0);
+juce::Colour glowHaloColour(float act);
+juce::Colour glowLitColour(float act);
+juce::Colour glowCoreColour(float act);
+juce::ColourGradient activityGradient(juce::Rectangle<float> plot, const float* xs, const float* act, int n, juce::Colour (*fn)(float));
+// .pill readout (marker / hover): mono 11, at y; align > 0 ends at x, 0 centres, < 0 starts at x;
+// kept inside the plot.
+void pill(juce::Graphics&, juce::Rectangle<float> plot, const juce::String&, float x, float y, int align, float alpha = 1.0f);
+// drawPocketGlow(): per 1 px column between xLo and xHi, a gradient from the input down to a cut
+// output (pocket) and a waterfall below it (bleed), or a lift above a boosted one. Rendered into a
+// bitmap at device resolution, only the touched rows cleared, drawn once. px / yIn / yOut are the
+// n curve points in plot coordinates; gainDb (< 0 cut) brightens the pocket.
+class PocketGlow {
+public:
+    void paint(juce::Graphics&, juce::Rectangle<float> plot, const float* px, const float* yIn, const float* yOut,
+               const float* gainDb, int n, float xLo, float xHi);
+private:
+    juce::Image img;
+    juce::Rectangle<int> dirty;
+};
+// Catmull-Rom through the points, as lines (4 per span): CoreGraphics strokes these far faster.
+void smoothLines(juce::Path&, const float* xs, const float* ys, int n, bool startNew = true); // 16 x 16 viewBox
 extern const char* const kIconSave;
 extern const char* const kIconUndo;
 extern const char* const kIconRedo;
@@ -136,6 +178,7 @@ public:
     Knob(juce::String label, float size, bool hero = false);
     void attach(APVTS&, const juce::String& id, juce::UndoManager*);
     std::function<juce::String()> valueText; // override the parameter's text
+    void setLabel(const juce::String& l) { if (l != label) { label = l; repaint(); } }
     float preferredHeight() const;           // label + gap + face + gap + value
     void paint(juce::Graphics&) override;
     void mouseDown(const juce::MouseEvent&) override;
@@ -189,7 +232,7 @@ private:
 // A / B compare: two snapshots of every parameter presets touch (so never quality, bypass...).
 class ABSlots {
 public:
-    ABSlots(APVTS&, cua::PresetManager&, juce::UndoManager*);
+    ABSlots(APVTS&, cua::PresetManager&);
     int current() const { return cur; }
     void select(int slot);
 
@@ -197,7 +240,6 @@ private:
     std::vector<std::pair<juce::String, float>> capture() const;
     APVTS& apvts;
     cua::PresetManager& presets;
-    juce::UndoManager* undo;
     std::vector<std::pair<juce::String, float>> slots[2];
     int cur = 0;
 };
@@ -227,6 +269,7 @@ private:
 class Header : public juce::Component {
 public:
     Header(juce::String name, juce::Image logo, cua::PresetManager&, APVTS&, juce::UndoManager&);
+    bool logoGlow = true; // the Borealis mark glows; a plug-in's own icon tile does not
     std::vector<juce::Component*> right; // left to right, ending 16 px from the edge, 10 px apart
     std::vector<float> rightWidths;      // same order; 0 = the component's current width
     void paint(juce::Graphics&) override;
@@ -236,7 +279,7 @@ public:
 private:
     juce::Rectangle<float> grp;
     juce::String name;
-    juce::Image logo, logoGlow;
+    juce::Image logo, glowImage;
     float glowScale = 0;
     PresetBox preset;
     ABSlots ab;
@@ -264,6 +307,45 @@ public:
     void paint(juce::Graphics& g) override { text(g, txt, getLocalBounds().toFloat(), mono(11), col::ink3, juce::Justification::centredRight); }
 private:
     juce::String txt;
+};
+
+// Low / high range edges, each with an on switch (UMBRA's focus, STARBURZT's multiband range).
+struct RangeIds { juce::String loOn, lo, hiOn, hi; };
+inline constexpr float kMinEdgeRatio = 1.26f; // the two edges never get closer than this (prototype)
+juce::String hzText(double f);                 // "200 Hz", "1.25 kHz", "18.0 kHz"
+
+// .pb: 274 x 76, the range's weight curve; drag the nearest edge.
+class PassbandGraph : public juce::Component {
+public:
+    PassbandGraph(APVTS&, RangeIds, juce::UndoManager*);
+    std::function<double(double f, double lo, double hi)> weight; // 0..1; lo 0 / hi 1e9 = that edge off
+    std::function<bool()> active;                                  // lit while it processes
+    void repaintOn(APVTS&, const juce::String& id);                // other parameters it draws
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+
+private:
+    Binding lo, hi, loOn, hiOn;
+    std::vector<std::unique_ptr<Binding>> watched;
+    int dragging = -1;
+};
+
+// .rd: LOW / HIGH label over the frequency; drag (260 px, Shift 900), double-click resets.
+class RangeReadout : public juce::Component, public juce::SettableTooltipClient {
+public:
+    RangeReadout(APVTS&, RangeIds, bool high, juce::UndoManager*);
+    void paint(juce::Graphics&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override { b.end(); }
+    void mouseDoubleClick(const juce::MouseEvent&) override { b.reset(); }
+
+private:
+    bool high;
+    Binding b, on, other;
+    float dragNorm = 0, lastTotal = 0;
 };
 
 // The Borealis / plug-in mark for the header, from an embedded PNG.

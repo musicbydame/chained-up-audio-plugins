@@ -40,48 +40,14 @@ void smoothPath(Path& p, const float* xs, const float* ys, int n, bool startNew 
     }
 }
 
-// one column of the "light curtain": the prototype's 1 x 256 gradient strips, as premultiplied floats
-struct Strip {
-    float c[256][4];
-    Strip(std::initializer_list<std::array<float, 5>> stops) {
-        std::vector<std::array<float, 5>> s(stops);
-        for (int i = 0; i < 256; ++i) {
-            const float t = ((float) i + 0.5f) / 256.0f;
-            size_t k = 0;
-            while (k + 2 < s.size() && t > s[k + 1][0]) ++k;
-            const float e = clampf((t - s[k][0]) / (s[k + 1][0] - s[k][0]), 0, 1);
-            const float a = lerpf(s[k][4], s[k + 1][4], e);
-            for (int ch = 0; ch < 3; ++ch) c[i][ch] = lerpf(s[k][ch + 1], s[k + 1][ch + 1], e) / 255.0f * a;
-            c[i][3] = a;
-        }
-    }
-};
-const Strip& pocketStrip() { static Strip s { { 0, 44, 132, 235, 0.22f }, { 0.38f, 66, 180, 255, 0.58f }, { 0.78f, 132, 220, 255, 0.88f }, { 1, 232, 248, 255, 0.98f } }; return s; }
-const Strip& bleedStrip() { static Strip s { { 0, 124, 216, 255, 0.68f }, { 0.22f, 72, 190, 255, 0.38f }, { 0.55f, 44, 132, 238, 0.14f }, { 1, 30, 96, 215, 0 } }; return s; }
-const Strip& boostStrip() { static Strip s { { 0, 216, 245, 255, 0.88f }, { 0.28f, 96, 204, 255, 0.52f }, { 0.68f, 56, 154, 245, 0.18f }, { 1, 38, 110, 220, 0 } }; return s; }
-
-Colour litColour(float a) {
-    const float t = sstep(0, 1, a);
-    return Colour((uint8) lerpf(72, 240, t * t), (uint8) lerpf(192, 250, t * t), (uint8) 255, sstep(0.03f, 0.28f, a));
-}
-Colour coreColour(float a) { return Colours::white.withAlpha(0.98f * sstep(0.30f, 0.82f, a)); }
-Colour glowColour(float a) { return col::cryoA(0.46f * sstep(0.05f, 0.65f, a)); }
 Colour crestColour(float a) { return col::rgba(205, 216, 232, 0.62f * sstep(0.05f, 0.45f, a)); }
 
-ColourGradient activityStroke(const float* act, Colour (*fn)(float)) {
-    ColourGradient g(fn(act[0]), PL.getX(), 0, fn(act[SpectrumDisplay::P - 2]), PL.getRight(), 0, false);
-    for (int i = 2; i < SpectrumDisplay::P - 2; i += 2)
-        g.addColour(clampf((PX().x[i] - PL.getX()) / PL.getWidth(), 0, 1), fn(act[i]));
-    return g;
-}
+ColourGradient activityStroke(const float* act, Colour (*fn)(float)) { return v6::activityGradient(PL, PX().x, act, SpectrumDisplay::P, fn); }
 
 float raw(UmbraAudioProcessor& p, const char* id) { return p.apvts.getRawParameterValue(id)->load(); }
 } // namespace
 
 namespace umbra_ui {
-String hzText(double f) {
-    return f >= 1000.0 ? String(f / 1000.0, f >= 10000.0 ? 1 : 2) + " kHz" : String(roundToInt(f)) + " Hz";
-}
 String noteOf(double f) {
     static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     const int m = roundToInt(69 + 12 * std::log2(f / 440.0));
@@ -89,7 +55,7 @@ String noteOf(double f) {
 }
 } // namespace umbra_ui
 
-using umbra_ui::hzText;
+using v6::hzText;
 
 // ---------------------------------------------------------------------------------------- display
 
@@ -253,39 +219,11 @@ void SpectrumDisplay::paintStatic(Graphics& g) const {
     g.setColour(col::line);
     g.fillRect(0.0f, (float) getHeight() - 1.0f, (float) getWidth(), 1.0f); // .stage border-bottom
     // one grid, two scales: spectrum lines every 12 dB from -18 coincide with GR -6/-12/-18/-24
-    for (int k = 0; k < 6; ++k) {
-        const float y = std::round(yForSpec(-18.0f - 12.0f * (float) k)) + 0.5f;
-        g.setColour(col::white(k == 2 ? 0.055f : 0.032f));
-        g.fillRect(PL.getX(), y - 0.5f, PL.getWidth(), 1.0f);
-    }
-    g.setColour(col::white(0.026f));
-    for (double f : { 30, 40, 60, 70, 80, 90, 300, 400, 600, 700, 800, 900, 3000, 4000, 6000, 7000, 8000, 9000 })
-        g.fillRect(std::round(xForFreq(f)), PL.getY(), 1.0f, PL.getHeight());
-    const auto f105 = v6::mono(10.5f);
-    for (double f : { 50, 100, 200, 500, 1000, 2000, 5000, 10000 }) {
-        const float x = std::round(xForFreq(f));
-        g.setColour(col::white(0.058f));
-        g.fillRect(x, PL.getY(), 1.0f, PL.getHeight());
-        const String t = f >= 1000 ? String((int) (f / 1000)) + "k" : String((int) f);
-        // fillText at baseline PL.bottom + 19, centred on x + 0.5
-        g.setFont(f105);
-        g.setColour(Colour(0xff6a7383));
-        g.drawSingleLineText(t, roundToInt(x + 0.5f), roundToInt(PL.getBottom() + 19), Justification::horizontallyCentred);
-    }
-    for (int d : { 10, 100, 1000, 10000 })
-        for (int m = 1; m < 10; ++m) {
-            const int f = d * m;
-            if (f < 20 || f > 20000) continue;
-            const float len = m == 1 ? 5.0f : m == 5 ? 3.5f : 2.0f;
-            g.setColour(col::white(m == 1 ? 0.24f : m == 5 ? 0.15f : 0.08f));
-            g.fillRect(std::round(xForFreq(f)), PL.getBottom() - len, 1.0f, len);
-        }
-    g.setFont(f105);
-    g.setColour(Colour(0xff6a7383));
-    g.drawSingleLineText("GR", roundToInt(PL.getX() - 10), roundToInt(PL.getY() + 4), Justification::right);
-    for (int gdb : { -6, -12, -18, -24 }) g.drawSingleLineText(String(gdb), roundToInt(PL.getX() - 10), roundToInt(yForGr((float) gdb) + 4), Justification::right);
-    g.setColour(Colour(0xff454c59));
-    for (int db : { -18, -30, -54, -66 }) g.drawSingleLineText(String(db), roundToInt(PL.getRight() + 9), roundToInt(yForSpec((float) db) + 4));
+    for (int k = 0; k < 6; ++k) v6::stageLine(g, PL, yForSpec(-18.0f - 12.0f * (float) k), k == 2);
+    v6::stageFreqGrid(g, PL, [](double f) { return xForFreq(f); });
+    v6::stageScale(g, "GR", PL.getX() - 10, PL.getY(), Justification::right);
+    for (int gdb : { -6, -12, -18, -24 }) v6::stageScale(g, String(gdb), PL.getX() - 10, yForGr((float) gdb), Justification::right);
+    for (int db : { -18, -30, -54, -66 }) v6::stageScale(g, String(db), PL.getRight() + 9, yForSpec((float) db), Justification::left, true);
     v6::legend(g, 18, 13, { { Colour(0xffeef2f7), "OUTPUT" }, { Colour(0xff7c8596), "INPUT" }, { col::cryo, "SHAPING" }, { col::cryoA(0.55f), "RANGE" } });
 }
 
@@ -350,7 +288,7 @@ void SpectrumDisplay::paint(Graphics& g) {
                 g.setGradientFill(activityStroke(act, crestColour));
                 g.strokePath(p, PathStrokeType(1.2f));
             }
-            paintPocketGlow(g, xLo, xHi);
+            pocket.paint(g, PL, PX().x, yIn, yOut, smGr, P, xLo, xHi);
             {   // GR curtain hanging from 0 dB
                 Path c;
                 c.startNewSubPath(xLo, PL.getY());
@@ -403,104 +341,12 @@ void SpectrumDisplay::paint(Graphics& g) {
 }
 
 void SpectrumDisplay::strokeGlowPasses(Graphics& g, const float* ys, float width) {
-    // the same Catmull-Rom, pre-flattened (4 lines per span): CoreGraphics offsetting 255 cubics for
-    // three wide strokes was most of the UI thread
     Path p;
-    const float* xs = PX().x;
-    p.preallocateSpace(3 * 4 * P);
-    p.startNewSubPath(xs[0], ys[0]);
-    for (int i = 0; i < P - 1; ++i) {
-        const int i0 = jmax(0, i - 1), i3 = jmin(P - 1, i + 2);
-        const float x1 = xs[i] + (xs[i + 1] - xs[i0]) / 6, y1 = ys[i] + (ys[i + 1] - ys[i0]) / 6;
-        const float x2 = xs[i + 1] - (xs[i3] - xs[i]) / 6, y2 = ys[i + 1] - (ys[i3] - ys[i]) / 6;
-        for (int s = 1; s <= 4; ++s) {
-            const float t = s / 4.0f, u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
-            p.lineTo(a * xs[i] + b * x1 + c * x2 + d * xs[i + 1], a * ys[i] + b * y1 + c * y2 + d * ys[i + 1]);
-        }
-    }
-    const PathStrokeType::JointStyle j = PathStrokeType::curved;
-    // the prototype adds these two ("lighter"); over a near-black well plain blending matches closely
-    g.setGradientFill(activityStroke(act, glowColour));
-    g.strokePath(p, PathStrokeType(8.5f, j, PathStrokeType::rounded));
-    g.setGradientFill(activityStroke(act, litColour));
-    g.strokePath(p, PathStrokeType(width + 0.65f, j, PathStrokeType::rounded));
-    g.setGradientFill(activityStroke(act, coreColour));
-    g.strokePath(p, PathStrokeType(1.25f, j, PathStrokeType::rounded));
+    v6::smoothLines(p, PX().x, ys, P);
+    v6::strokeGlow(g, p, width, PL, PX().x, act, P);
 }
 
-// drawPocketGlow(): per 1 px column, a gradient from the input down to the cut output (pocket),
-// then a waterfall below it (bleed), or a lift above it for an output boost. Rendered into one
-// bitmap at device resolution and drawn once.
-void SpectrumDisplay::paintPocketGlow(Graphics& g, float xLo, float xHi) {
-    const float sc = jlimit(1.0f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
-    const int W = roundToInt(PL.getWidth() * sc) + 2, H = roundToInt(PL.getHeight() * sc) + 2;
-    if (glow.getWidth() != W || glow.getHeight() != H) { glow = Image(Image::ARGB, W, H, true); glowDirty = {}; }
-    Image::BitmapData bd(glow, Image::BitmapData::readWrite);
-    if (!glowDirty.isEmpty())
-        for (int y = glowDirty.getY(); y < glowDirty.getBottom(); ++y)
-            std::memset(bd.getPixelPointer(glowDirty.getX(), y), 0, (size_t) glowDirty.getWidth() * (size_t) bd.pixelStride);
-    Rectangle<int> drawn;
-    const auto& px = PX().x;
-    auto column = [&](int x0, int x1, float yA, float len, const Strip& st, float alpha) {
-        // device rows covering [yA, yA + len), the strip stretched over them (canvas drawImage)
-        if (len <= 0.0f || alpha <= 0.0f) return;
-        const float top = (yA - PL.getY()) * sc, bot = (yA + len - PL.getY()) * sc;
-        const int r0 = jmax(0, (int) std::floor(top)), r1 = jmin(H, (int) std::ceil(bot));
-        for (int ry = r0; ry < r1; ++ry) {
-            const float cov = jmin((float) ry + 1.0f, bot) - jmax((float) ry, top); // edge antialiasing
-            if (cov <= 0) continue;
-            const float t = ((float) ry + 0.5f - top) / (bot - top);
-            const auto& c = st.c[jlimit(0, 255, (int) (t * 256.0f))];
-            const float a = alpha * cov;
-            for (int rx = x0; rx < x1; ++rx) {
-                auto* p = reinterpret_cast<PixelARGB*>(bd.getPixelPointer(rx, ry));
-                p->setARGB((uint8) jmin(255.0f, c[3] * a * 255.0f + p->getAlpha()), (uint8) jmin(255.0f, c[0] * a * 255.0f + p->getRed()),
-                           (uint8) jmin(255.0f, c[1] * a * 255.0f + p->getGreen()), (uint8) jmin(255.0f, c[2] * a * 255.0f + p->getBlue()));
-            }
-        }
-        drawn = drawn.getUnion({ x0, r0, x1 - x0, r1 - r0 });
-    };
-    const int startX = jmax((int) std::floor(PL.getX()), (int) std::floor(xLo));
-    const int endX = jmin((int) std::ceil(PL.getRight()), (int) std::ceil(xHi));
-    int c = 0;
-    for (int x = startX; x < endX; ++x) {
-        const float fx = (float) x + 0.5f;
-        if (fx < xLo || fx > xHi) continue;
-        while (c < P - 2 && px[c + 1] < fx) ++c;
-        const float t = clampf((fx - px[c]) / (px[c + 1] - px[c]), 0, 1);
-        const float yi = lerpf(yIn[c], yIn[c + 1], t), yo = lerpf(yOut[c], yOut[c + 1], t);
-        const float ga = grActivity(lerpf(smGr[c], smGr[c + 1], t));
-        const float drop = yo - yi;
-        const int x0 = jmax(0, roundToInt(((float) x - PL.getX()) * sc)), x1 = jmin(W, roundToInt(((float) x + 1 - PL.getX()) * sc));
-        if (drop > 0.5f) {
-            const float s = jmax(sstep(0.5f, 22, drop), ga);
-            column(x0, x1, yi, drop, pocketStrip(), clampf(s * 0.96f, 0, 1));
-            const float tail = 10 + ga * 28 + drop * 0.55f;
-            column(x0, x1, yo, jmin(tail, PL.getBottom() - yo), bleedStrip(), clampf(s * 0.84f, 0, 1));
-        } else if (drop < -0.5f) {
-            const float lift = -drop;
-            column(x0, x1, yo, lift + 14, boostStrip(), clampf(0.45f + lift / 26, 0, 1));
-        }
-    }
-    glowDirty = drawn;
-    if (drawn.isEmpty()) return;
-    g.setImageResamplingQuality(Graphics::lowResamplingQuality);
-    g.drawImageTransformed(glow.getClippedImage(drawn),
-                           AffineTransform::translation((float) drawn.getX(), (float) drawn.getY()).scaled(1.0f / sc).translated(PL.getX(), PL.getY()));
-}
 
-void SpectrumDisplay::pill(Graphics& g, const String& t, float x, float y, int align, float alpha) const {
-    const auto f = v6::mono(11, 500);
-    const float w = v6::textWidth(f, t) + 18, h = 22;
-    float bx = align > 0 ? x - w : align == 0 ? x - w / 2 : x;
-    bx = clampf(bx, PL.getX() + 4, PL.getRight() - w - 4);
-    const Rectangle<float> r(bx, y, w, h);
-    g.setColour(col::rgba(9, 11, 15, 0.92f * alpha));
-    g.fillRoundedRectangle(r, 4);
-    g.setColour(col::white(0.15f * alpha));
-    g.drawRoundedRectangle(r, 4, 1);
-    v6::text(g, t, r.withTrimmedLeft(9).translated(0, 0.5f), f, Colour(0xffe9eef6).withMultipliedAlpha(alpha), Justification::centredLeft);
-}
 
 void SpectrumDisplay::paintMarker(Graphics& g) {
     if (marker.idx < 0 || marker.a < 0.02f) return;
@@ -520,7 +366,7 @@ void SpectrumDisplay::paintMarker(Graphics& g) {
     const bool highOn = raw(proc, ParamIDs::focusHiOn) > 0.5f;
     const float xHiLim = highOn ? xForFreq(raw(proc, ParamIDs::focusHi)) : PL.getRight();
     const bool right = x + 95 > xHiLim || x > PL.getX() + PL.getWidth() * 0.75f;
-    pill(g, hzText(f) + String::fromUTF8(" \xc2\xb7 ") + umbra_ui::noteOf(f) + String::fromUTF8(" \xc2\xb7 ") + String(gdb, 1) + " dB",
+    v6::pill(g, PL, hzText(f) + String::fromUTF8(" \xc2\xb7 ") + umbra_ui::noteOf(f) + String::fromUTF8(" \xc2\xb7 ") + String(gdb, 1) + " dB",
          right ? x - 8 : x, yg + 14, right ? 1 : 0, marker.a);
 }
 
@@ -539,7 +385,7 @@ void SpectrumDisplay::paintHover(Graphics& g, bool r) {
     const String dotSep = String::fromUTF8(" \xc2\xb7 ");
     String t = hzText(f) + dotSep + umbra_ui::noteOf(f) + dotSep + "IN " + String(inDb, 1) + " dB";
     if (r) t << dotSep << "CUT " << String(gdb, 1) << " dB";
-    pill(g, t, x + 12, PL.getY() + 8, x > PL.getX() + PL.getWidth() * 0.62f ? 1 : -1);
+    v6::pill(g, PL, t, x + 12, PL.getY() + 8, x > PL.getX() + PL.getWidth() * 0.62f ? 1 : -1);
 }
 
 // ------------------------------------------------------------------------------------------ mouse
@@ -567,8 +413,8 @@ void SpectrumDisplay::mouseDrag(const MouseEvent& e) {
     hover = { true, e.position.x, e.position.y };
     if (dragHandle < 0) return;
     double f = freqForX(e.position.x);
-    if (dragHandle == 0) f = jlimit(20.0, (double) raw(proc, ParamIDs::focusHi) / 1.26, f);
-    else f = jlimit((double) raw(proc, ParamIDs::focusLo) * 1.26, 20000.0, f);
+    if (dragHandle == 0) f = jlimit(20.0, (double) raw(proc, ParamIDs::focusHi) / v6::kMinEdgeRatio, f);
+    else f = jlimit((double) raw(proc, ParamIDs::focusLo) * v6::kMinEdgeRatio, 20000.0, f);
     auto& b = dragHandle == 0 ? lo : hi;
     b.setNorm(b.param->convertTo0to1((float) f));
 }
@@ -582,131 +428,4 @@ void SpectrumDisplay::mouseUp(const MouseEvent& e) {
 void SpectrumDisplay::mouseDoubleClick(const MouseEvent& e) {
     const int h = handleNear(e.position.x);
     if (h >= 0) (h == 0 ? lo : hi).reset();
-}
-
-// ---------------------------------------------------------------------------------- passband graph
-
-namespace {
-constexpr float kPbW = 272, kPbH = 74;
-float pbX(double f) { return 6 + (float) (std::log(f / kMinHz) / std::log(kMaxHz / kMinHz)) * (kPbW - 12); }
-double pbF(float x) { return kMinHz * std::pow(kMaxHz / kMinHz, (double) clampf((x - 6) / (kPbW - 12), 0, 1)); }
-} // namespace
-
-PassbandGraph::PassbandGraph(UmbraAudioProcessor& p) : proc(p) {
-    auto rp = [this] { repaint(); };
-    lo.bind(p.apvts, ParamIDs::focusLo, rp, &p.undo);
-    hi.bind(p.apvts, ParamIDs::focusHi, rp, &p.undo);
-    loOn.bind(p.apvts, ParamIDs::focusLoOn, rp, &p.undo);
-    hiOn.bind(p.apvts, ParamIDs::focusHiOn, rp, &p.undo);
-    skirt.bind(p.apvts, ParamIDs::skirt, rp, &p.undo);
-    resOn.bind(p.apvts, ParamIDs::resOn, rp, &p.undo);
-    bypass.bind(p.apvts, ParamIDs::bypass, rp, &p.undo);
-    setMouseCursor(MouseCursor::LeftRightResizeCursor);
-}
-
-void PassbandGraph::paint(Graphics& g) {
-    // .pb: 274 x 76 box, the 272 x 74 canvas inside its border
-    const auto box = getLocalBounds().toFloat();
-    g.setColour(col::well);
-    g.fillRoundedRectangle(box, 5);
-    {
-        Graphics::ScopedSaveState ss(g);
-        Path clip; clip.addRoundedRectangle(box, 5);
-        g.reduceClipRegion(clip);
-        g.setGradientFill(ColourGradient(col::black(0.7f), 0, 0, col::black(0), 0, 4, false)); // inset 0 1px 3px
-        g.fillRect(box);
-    }
-    g.setColour(col::white(0.08f));
-    g.drawRoundedRectangle(box.reduced(0.5f), 4.5f, 1);
-    g.reduceClipRegion(Rectangle<int>(1, 1, (int) kPbW, (int) kPbH));
-    g.addTransform(AffineTransform::translation(1, 1));
-
-    g.setColour(col::white(0.05f));
-    for (double f : { 100.0, 1000.0, 10000.0 }) g.fillRect(std::round(pbX(f)), 0.0f, 1.0f, kPbH);
-    const bool lowOn = loOn.value() > 0.5f, highOn = hiOn.value() > 0.5f;
-    const float top = 14, bot = kPbH - 6;
-    const double fLo = lowOn ? lo.value() : 0.0, fHi = highOn ? hi.value() : 1e9;
-    const double sk = roundToInt(skirt.value()) == 0 ? 0.42 : 0.18;
-    const bool on = resOn.value() > 0.5f && bypass.value() < 0.5f;
-    const float xLo = lowOn ? pbX(lo.value()) : 6, xHi = highOn ? pbX(hi.value()) : kPbW - 6;
-    Path line;
-    float xs[141], ys[141];
-    for (int i = 0; i <= 140; ++i) {
-        xs[i] = 6 + (float) i / 140 * (kPbW - 12);
-        ys[i] = bot - (float) umbra::rangeWeight(pbF(xs[i]), fLo, fHi, sk) * (bot - top);
-        if (i == 0) line.startNewSubPath(xs[i], ys[i]); else line.lineTo(xs[i], ys[i]);
-    }
-    const PathStrokeType::JointStyle round = PathStrokeType::curved;
-    g.setColour(col::rgba(130, 142, 160, 0.42f));
-    g.strokePath(line, PathStrokeType(1.25f, round));
-    {
-    Graphics::ScopedSaveState ss(g);
-    g.reduceClipRegion(Rectangle<float>(xLo, 0, jmax(0.0f, xHi - xLo), kPbH).toNearestIntEdges());
-    Path fill;
-    fill.startNewSubPath(xs[0], bot + 6);
-    for (int i = 0; i <= 140; ++i) fill.lineTo(xs[i], ys[i]);
-    fill.lineTo(xs[140], bot + 6);
-    fill.closeSubPath();
-    g.setGradientFill(ColourGradient(col::cryoA(on ? 0.30f : 0.08f), 0, top, col::cryoA(0.02f), 0, bot, false));
-    g.fillPath(fill);
-    g.setColour(col::cryoA(on ? 0.36f : 0.1f));
-    g.strokePath(line, PathStrokeType(5.5f, round));
-    g.setColour(on ? col::rgba(240, 248, 255, 0.96f) : col::rgba(150, 160, 175, 0.6f));
-    g.strokePath(line, PathStrokeType(1.5f, round));
-    }
-    for (auto [en, f] : { std::pair { lowOn, (double) lo.value() }, std::pair { highOn, (double) hi.value() } }) {
-        if (!en) continue;
-        const auto c = Rectangle<float>(8, 8).withCentre({ pbX(f), bot - (bot - top) * 0.5f });
-        g.setColour(col::well);
-        g.fillEllipse(c);
-        g.setColour(on ? col::cryo : Colour(0xff5a6270));
-        g.drawEllipse(c, 1.5f);
-    }
-}
-
-void PassbandGraph::mouseDown(const MouseEvent& e) {
-    const float x = e.position.x - 1;
-    const float dl = loOn.value() > 0.5f ? std::abs(x - pbX(lo.value())) : 1e9f, dh = hiOn.value() > 0.5f ? std::abs(x - pbX(hi.value())) : 1e9f;
-    if (dl == 1e9f && dh == 1e9f) return;
-    dragging = dl <= dh ? 0 : 1;
-    (dragging == 0 ? lo : hi).begin();
-}
-
-void PassbandGraph::mouseDrag(const MouseEvent& e) {
-    if (dragging < 0) return;
-    const double f = pbF(e.position.x - 1);
-    if (dragging == 0) lo.setNorm(lo.param->convertTo0to1((float) jlimit(20.0, (double) hi.value() / 1.26, f)));
-    else hi.setNorm(hi.param->convertTo0to1((float) jlimit((double) lo.value() * 1.26, 20000.0, f)));
-}
-
-void PassbandGraph::mouseUp(const MouseEvent&) {
-    if (dragging >= 0) (dragging == 0 ? lo : hi).end();
-    dragging = -1;
-}
-
-// ------------------------------------------------------------------------------------- readouts
-
-RangeReadout::RangeReadout(UmbraAudioProcessor& p, bool h) : proc(p), high(h) {
-    auto rp = [this] { repaint(); };
-    b.bind(p.apvts, h ? ParamIDs::focusHi : ParamIDs::focusLo, rp, &p.undo);
-    on.bind(p.apvts, h ? ParamIDs::focusHiOn : ParamIDs::focusLoOn, rp, &p.undo);
-    other.bind(p.apvts, h ? ParamIDs::focusLo : ParamIDs::focusHi, nullptr, &p.undo);
-    setMouseCursor(MouseCursor::UpDownResizeCursor);
-}
-
-void RangeReadout::paint(Graphics& g) {
-    const float w = (float) getWidth();
-    v6::text(g, high ? "HIGH" : "LOW", { 0, 0, w, 14 }, v6::sans(10.5f, 500, 0.1f), col::ink2);
-    v6::text(g, hzText(b.value()), { 0, 16, w, 15 }, v6::mono(12, 500), on.value() > 0.5f ? col::ink1 : col::ink4);
-}
-
-void RangeReadout::mouseDown(const MouseEvent&) { dragNorm = b.norm(); lastTotal = 0; b.begin(); }
-
-void RangeReadout::mouseDrag(const MouseEvent& e) {
-    const float total = -(float) e.getDistanceFromDragStartY();
-    dragNorm = clampf(dragNorm + (total - lastTotal) / (e.mods.isShiftDown() ? 900.0f : 260.0f), 0, 1);
-    lastTotal = total;
-    float v = b.param->convertFrom0to1(dragNorm);
-    v = high ? jmax(v, other.value() * 1.26f) : jmin(v, other.value() / 1.26f);
-    b.setNorm(b.param->convertTo0to1(v));
 }

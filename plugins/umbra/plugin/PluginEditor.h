@@ -45,8 +45,8 @@ private:
     // deck right
     cua::v6::Button loCutOn { "LOW CUT", { 11, 9, 26, 6, true } }, hiCutOn { "HIGH CUT", { 11, 9, 26, 6, true } };
     cua::v6::Seg skirt { { "12", "24" }, { 10.5f, 8, 26, true } };
-    PassbandGraph passband;
-    RangeReadout loRead, hiRead;
+    cua::v6::PassbandGraph passband;
+    cua::v6::RangeReadout loRead, hiRead;
 
     // footer
     cua::v6::Button bypass { "BYPASS", { 10.5f, 10, 24 } }, delta { "DELTA", { 10.5f, 10, 24 } };
