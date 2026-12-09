@@ -2,9 +2,9 @@
 
 Desktop plugin manager, selective installer, and offline Ed25519 license hub for the **Chained Up Audio** suite on macOS — built with **Tauri 2** (Rust + React/TypeScript).
 
-## Current Suite Version (`v2.0.4`)
+## Current Suite Version (`v2.0.5`)
 
-All plugins in the suite are tracked at **`v2.0.4`** across both `hub/catalog.json` and the per-plugin `CHAINEDUP_VERSION_*` variables in `../CMakeLists.txt`:
+All plugins in the suite are tracked at **`v2.0.5`** across both `hub/catalog.json` and the per-plugin `CHAINEDUP_VERSION_*` variables in `../CMakeLists.txt`:
 
 | Product | Bundle ID | AU Type / SubType | Role | License Product ID |
 |---|---|---|---|---|

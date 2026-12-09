@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Chained Up Audio Hub",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "identifier": "com.chainedupaudio.hub",
   "build": {
     "beforeDevCommand": "npm run dev",
