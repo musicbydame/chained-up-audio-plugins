@@ -102,21 +102,28 @@ class SpectroImage {
 public:
     SpectroImage(int columns, int rows) : cols(columns), numRows(rows), cells((size_t) (columns * rows)) {}
 
-    void push(const float* db, int n, float dbMin = -92.0f, float dbMax = -10.0f) {
-        if (cols <= 1 || numRows <= 0 || n <= 0 || db == nullptr || dbMax <= dbMin) return;
+    // Returns false when the picture can't have changed: a blank row (silence) scrolled into an
+    // already blank image, so a stopped host's display can skip the redraw.
+    bool push(const float* db, int n, float dbMin = -92.0f, float dbMax = -10.0f) {
+        if (cols <= 1 || numRows <= 0 || n <= 0 || db == nullptr || dbMax <= dbMin) return false;
         head = (head + 1) % numRows;
         auto* dst = cells.data() + (size_t) head * (size_t) cols;
         const float invSpan = 1.0f / (dbMax - dbMin);
         const float scale = (float) (n - 1) / (float) (cols - 1);
+        bool blank = true;
         for (int i = 0; i < cols; ++i) {
             const int k = juce::jlimit(0, n - 1, (int) ((float) i * scale));
             const float d = std::isfinite(db[k]) ? db[k] : dbMin;
             const float v = juce::jlimit(0.0f, 1.0f, (d - dbMin) * invSpan);
             dst[i] = (juce::uint8) (std::pow(v, 1.55f) * 255.0f);
+            blank = blank && dst[i] == 0;
         }
-        dirty = true;
+        const bool changed = !blank || blankRows < numRows;
+        blankRows = blank ? juce::jmin(blankRows + 1, numRows) : 0;
+        dirty = dirty || changed;
+        return changed;
     }
-    void clear() { std::fill(cells.begin(), cells.end(), (juce::uint8) 0); dirty = true; }
+    void clear() { std::fill(cells.begin(), cells.end(), (juce::uint8) 0); blankRows = numRows; dirty = true; }
 
     const juce::Image& image() {
         if (img.isNull()) img = juce::Image(juce::Image::ARGB, cols, numRows, true);
@@ -134,7 +141,7 @@ public:
     }
 
 private:
-    int cols, numRows, head = 0, gen = -1;
+    int cols, numRows, head = 0, gen = -1, blankRows = 0; // blankRows: newest rows in a row that are blank
     bool dirty = true;
     std::vector<juce::uint8> cells;
     juce::Image img;

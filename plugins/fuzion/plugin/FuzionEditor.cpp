@@ -38,7 +38,18 @@ void FzScope::tick(double now) {
         if (n < room) break;
     }
     filled = jmin(kCap, filled + got);
+    // A host that is stopped still sends blocks, so frames keep arriving. Once every frame in view
+    // is the same (silence, gains settled), scrolling draws the identical picture.
+    static_assert(sizeof(fuzion::ScopeFrame) == 11 * sizeof(float));
+    for (int i = jmin(got, kCap); i > 0; --i) {
+        const auto* a = &ring[(size_t) ((head - i + kCap) % kCap)].subMin;
+        const auto* b = &ring[(size_t) ((head - i - 1 + kCap) % kCap)].subMin;
+        bool same = true;
+        for (int j = 0; j < 11 && same; ++j) same = std::abs(a[j] - b[j]) < 1e-5f;
+        stillRun = same ? jmin(stillRun + 1, kCap) : 0;
+    }
     const auto& m = proc.meters();
+    const float oldCohIn = cohIn, oldCohOut = cohOut;
     auto ease = [&](float& shown, float v) { shown = v < 0.0f ? v : (shown < 0.0f ? v : shown + (v - shown) * k(0.2f)); };
     ease(cohIn, m.cohesionIn.load());
     ease(cohOut, m.cohesionOut.load());
@@ -55,8 +66,10 @@ void FzScope::tick(double now) {
     const float oldScale = scale;
     scale = scale <= 0.0f ? want : scale + (want - scale) * k(want < scale ? 0.06f : 0.55f);
     const bool specMoved = updateSpectrum(dt);
-    // no new audio and zoom settled: keep the last picture without burning CPU
-    if (got > 0 || specMoved || dt < 0.0f || std::abs(scale - oldScale) > 1e-3f * scale)
+    // nothing visibly new and zoom settled: keep the last picture without burning CPU
+    const bool wavesMoved = got > 0 && stillRun < frames;
+    const bool cohMoved = std::abs(cohIn - oldCohIn) > 1e-3f || std::abs(cohOut - oldCohOut) > 1e-3f;
+    if (wavesMoved || specMoved || cohMoved || dt < 0.0f || std::abs(scale - oldScale) > 1e-3f * scale)
         repaint();
 }
 
@@ -73,10 +86,11 @@ bool FzScope::updateSpectrum(float dt) {
     const long long oldest = now - Tap::kSize + fftN + hop;
     if (specPos < 0 || specPos < oldest || specPos > now) specPos = jmax(oldest, now - (long long) kSpecRows * hop);
     float row[kSpecPts];
+    bool moved = false;
     for (int added = 0; specPos + hop <= now && added < kSpecRows; ++added) {
         specPos += hop;
         analyzer.analyse(tap.out.data(), Tap::kMask, specPos, fs, row);
-        spectro.push(row, kSpecPts);
+        moved = spectro.push(row, kSpecPts) || moved;
     }
     analyzer.analyse(tap.sub.data(), Tap::kMask, now, fs, tSub);
     analyzer.analyse(tap.top.data(), Tap::kMask, now, fs, tTop);
@@ -86,7 +100,10 @@ bool FzScope::updateSpectrum(float dt) {
     cua::easeSpectrum(sTop, tTop, kSpecPts, jmax(dt, 0.0f), jump);
     cua::easeSpectrum(sOut, tOut, kSpecPts, jmax(dt, 0.0f), jump);
     specReady = true;
-    return true;
+    // lines: a visible step is 0.05 dB; below the plot floor (-96 dB) everything looks the same
+    specGate.begin();
+    for (const float* s : { sSub, sTop, sOut }) specGate.track(s, kSpecPts, 0.05f, -97.0f);
+    return specGate.end() || moved || jump;
 }
 
 void FzScope::paint(Graphics& g) {

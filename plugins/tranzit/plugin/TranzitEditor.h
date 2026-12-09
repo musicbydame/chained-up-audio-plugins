@@ -153,6 +153,10 @@ private:
     Grab grab = Grab::None, hover = Grab::None;
     int grabIndex = -1, hoverIndex = -1;
     cua::ChromeCache bgCache;
+    // redraw only when something drawn changed: a stopped host still sends identical frames
+    tranzit::ScopeFrame lastFrame;
+    double lastMotion = 0.0; // when the engine's frames last changed (seconds)
+    cua::spec::RedrawGate gate;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };
 

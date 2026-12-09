@@ -25,12 +25,13 @@ private:
     void paintSpectrum(juce::Graphics&, juce::Rectangle<float> lane);
     void paintGains(juce::Graphics&, juce::Rectangle<float> lane);
     void paintCohesion(juce::Graphics&, juce::Rectangle<float> box);
-    bool updateSpectrum(float dt); // true when new audio was analysed
+    bool updateSpectrum(float dt); // true when the spectrum or spectrogram visibly moved
     int framesShown() const;
 
     FuzionAudioProcessor& proc;
     std::vector<fuzion::ScopeFrame> ring = std::vector<fuzion::ScopeFrame>(kCap);
     int head = 0, filled = 0;
+    int stillRun = 0; // newest frames in a row identical to the one before (silence, settled gains)
     float scale = 0.0f; // eased vertical zoom
     float cohIn = -1.0f, cohOut = -1.0f;
     double lastTick = 0.0;
@@ -42,6 +43,7 @@ private:
     float tSub[kSpecPts] {}, tTop[kSpecPts] {}, tOut[kSpecPts] {}, sSub[kSpecPts] {}, sTop[kSpecPts] {}, sOut[kSpecPts] {};
     long long specPos = -1, lastWritten = -1;
     bool specReady = false;
+    cua::spec::RedrawGate specGate;
     cua::VBlank60 vblank { this, [this](double t) { tick(t); } };
 };
 

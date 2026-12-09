@@ -85,9 +85,19 @@ void TranzitScope::setView(View v) {
 
 void TranzitScope::tick() {
     float inPk = -120, outPk = -120, kickPk = -120, cutPk = 0;
+    // ppq only shows in the timeline (its write head); the engine's clock runs while the host is stopped
+    auto same = [timeline = view == View::Timeline](const tranzit::ScopeFrame& a, const tranzit::ScopeFrame& b) {
+        const float x[] = { a.inMin - b.inMin, a.inMax - b.inMax, a.outMin - b.outMin, a.outMax - b.outMax, a.kickMin - b.kickMin,
+                            a.kickMax - b.kickMax, a.cutDb - b.cutDb, a.bpm - b.bpm, a.bassHz - b.bassHz, a.curvePhase - b.curvePhase,
+                            a.kickDetDb - b.kickDetDb };
+        for (float d : x) if (std::abs(d) > 1e-5f) return false;
+        return !timeline || a.ppq == b.ppq;
+    };
+    bool framesMoved = false;
     for (int n; (n = proc.popScope(scratch.data(), (int) scratch.size())) > 0;) {
         for (int i = 0; i < n; ++i) {
             const auto& f = scratch[(size_t) i];
+            if (!same(f, lastFrame)) { framesMoved = true; lastFrame = f; }
             add(f);
             inPk = jmax(inPk, levelDb(f.inMin, f.inMax));
             outPk = jmax(outPk, levelDb(f.outMin, f.outMax));
@@ -128,7 +138,33 @@ void TranzitScope::tick() {
     };
     zoom(kickScale, kickPeak, 0.95f);
     zoom(bassScale, bassPeak, 0.8f); // a little smaller than the kick, so the kick reads around it
-    repaint();
+
+    // Identical frames land in the same bins (the playhead isn't moving), so the curve and
+    // timeline views only change with new frames. The meter history (3 s) and the spectrogram
+    // (~1.5 s) keep scrolling a while after the last change.
+    if (framesMoved) lastMotion = nowZ;
+    const double still = nowZ - lastMotion;
+    double params = 0.0;
+    int k = 0;
+    for (auto* prm : proc.getParameters()) params += (double) prm->getValue() * (double) ++k;
+    const float meters[] = { mIn.level, mIn.peak, mOut.level, mOut.peak, mKick.level, mKick.peak, mCut.level, mCut.peak };
+    static_assert(sizeof(tranzit::CurvePoint) == 3 * sizeof(float));
+    gate.begin();
+    gate.track(meters, 8, 0.05f, -100.0f);
+    gate.track(&kickScale, 1, 1e-3f * kickScale);
+    gate.track(&bassScale, 1, 1e-3f * bassScale);
+    gate.track(&shape.pts[0].t, 3 * shape.count, 1e-5f);
+    gate.value(shape.count);
+    gate.value(params);
+    gate.value(Cua::generation());
+    gate.value((int) view);
+    gate.value(hoverPos.x); // the spectrum view's crosshair follows the mouse
+    gate.value(hoverPos.y);
+    if (view == View::Spectrum)
+        for (const float* a : { spectrum.in, spectrum.out, spectrum.kick, spectrum.peak, spectrum.cut })
+            gate.track(a, TzSpectrum::kPoints, 0.05f, -97.0f);
+    const bool scrolling = (view == View::Meter && still < 3.2) || (view == View::Spectrum && still < 2.0);
+    if (gate.end() || framesMoved || scrolling) repaint();
 }
 
 namespace {
