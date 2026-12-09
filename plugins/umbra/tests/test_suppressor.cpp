@@ -294,6 +294,38 @@ TEST(sidechain_drives_detection) {
     }
 }
 
+TEST(range_edges_fade_inward_and_nothing_cuts_outside) {
+    for (double sk : { 0.18, 0.42 }) {
+        CHECK(rangeWeight(1000, 1000, 8000, sk) == 0.0);
+        CHECK(rangeWeight(8000, 1000, 8000, sk) == 0.0);
+        CHECK(rangeWeight(990, 1000, 8000, sk) == 0.0);
+        CHECK(std::abs(rangeWeight(1000 * std::pow(2.0, sk / 2), 1000, 8000, sk) - 0.5) < 1e-9);
+        CHECK(rangeWeight(1000 * std::pow(2.0, sk), 1000, 8000, sk) == 1.0);
+        CHECK(rangeWeight(5, 0, 1e9, sk) == 1.0); // both edges off
+    }
+    // resonances just outside each edge: the widened, smoothed mask must not reach them
+    const double fs = 48000;
+    auto x = pinkNoise((size_t) (fs * 3), 51);
+    peaking(x, fs, 900, 18, 12);
+    peaking(x, fs, 9000, 18, 12);
+    for (float sk : { 0.18f, 0.42f }) {
+        Suppressor s;
+        s.prepare(fs, 1, Quality::Standard);
+        auto p = defaults();
+        p.depth = 20; p.focusLoHz = 1000; p.focusHiHz = 8000; p.skirtOct = sk;
+        s.setParams(p);
+        s.reset();
+        auto probe = probeGain(s, x, 0.5, fs);
+        double worst = 0;
+        for (int i = 0; i < AnalysisFrame::kPoints; ++i) {
+            const double f = AnalysisFrame::pointHz(i);
+            if (f < 1000 * std::pow(2.0, -1.0 / 64) || f > 8000 * std::pow(2.0, 1.0 / 64)) worst = std::min(worst, probe.at(i));
+        }
+        NOTE("skirt %.2f oct: deepest cut outside the range %.3f dB", sk, worst);
+        CHECK_MSG(worst > -0.05, "skirt %.2f: %.2f dB cut outside the range", sk, worst);
+    }
+}
+
 // ---- equivalence with the JS reference model (M0 acceptance: C++ and JS agree to -90 dB) ----
 
 #ifdef UMBRA_JSC
@@ -316,7 +348,9 @@ TEST(matches_js_reference_model) {
     SuppressorParams wide = defaults();
     wide.depth = 20; wide.sharpness = 0; wide.selectivity = 0; wide.attackMs = 50; wide.releaseMs = 10;
     wide.focusLoHz = 20; wide.focusHiHz = 20000;
-    const Cfg cfgs[] = { { "default", defaults() }, { "hard", hard }, { "wide", wide } };
+    SuppressorParams gentle = defaults();
+    gentle.depth = 10; gentle.selectivity = 4; gentle.focusLoHz = 2500; gentle.focusHiHz = 7000; gentle.skirtOct = 0.42f;
+    const Cfg cfgs[] = { { "default", defaults() }, { "hard", hard }, { "gentle", gentle }, { "wide", wide } };
     for (const auto& c : cfgs) {
         std::vector<float> x;
         std::vector<double> yRef;

@@ -117,8 +117,8 @@ void Suppressor::updateMapping() {
         computeWindows(envWin_.data(), K_, mp_.envOct, envHalf);
         computeWindows(maskWin_.data(), K_, mp_.maskOct, 2);
     }
-    if (first || p.focusLoHz != mappedFrom_.focusLoHz || p.focusHiHz != mappedFrom_.focusHiHz) {
-        for (int k = 0; k <= K_; ++k) focus_[(size_t) k] = focusWeight(k * fs_ / N_, mp_.fLo, mp_.fHi);
+    if (first || p.focusLoHz != mappedFrom_.focusLoHz || p.focusHiHz != mappedFrom_.focusHiHz || p.skirtOct != mappedFrom_.skirtOct) {
+        for (int k = 0; k <= K_; ++k) focus_[(size_t) k] = rangeWeight(k * fs_ / N_, mp_.fLo, mp_.fHi, mp_.skirt);
     }
     aDet_ = std::exp(-H_ / (fs_ * MappedParams::detTau));
     aAtt_ = std::exp(-H_ / (fs_ * mp_.attack));
@@ -195,11 +195,13 @@ void Suppressor::computeTarget(Channel& ch) {
     }
     logMin(x.targetGain.data(), x.envelope.data(), K, maskWin_.data(), deque_.data());
     logBox(x.envelope.data(), x.targetGain.data(), K, maskWin_.data(), prefix_.data());
+    // re-apply the range after mask smoothing so widened cuts never spill past the edges
+    for (int k = 0; k <= K; ++k) if (focus_[(size_t) k] <= 0.0) x.targetGain[(size_t) k] = 0.0;
 }
 
 void Suppressor::processFrame() {
     if (mappingDirty_ || !(params_.sharpness == mappedFrom_.sharpness && params_.focusLoHz == mappedFrom_.focusLoHz
-                           && params_.focusHiHz == mappedFrom_.focusHiHz && params_.attackMs == mappedFrom_.attackMs
+                           && params_.focusHiHz == mappedFrom_.focusHiHz && params_.skirtOct == mappedFrom_.skirtOct && params_.attackMs == mappedFrom_.attackMs
                            && params_.releaseMs == mappedFrom_.releaseMs && params_.depth == mappedFrom_.depth
                            && params_.selectivity == mappedFrom_.selectivity && params_.mode == mappedFrom_.mode))
         updateMapping();

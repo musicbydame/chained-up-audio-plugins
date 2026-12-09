@@ -111,6 +111,7 @@
       knee: p.mode === "hard" ? 3 : 8,                  // dB, transfer-curve knee
       attack: p.attack / 1000, release: p.release / 1000,
       fLo: p.focusLo, fHi: p.focusHi,
+      skirt: p.skirt != null ? p.skirt : 0.18,          // octaves of inward fade at each range edge
       envMinHz: 500,                                    // envelope never narrower than this (full width)
       detTau: 0.015,                                    // detection integration time, s
       clipMargin: 6,                                    // dB, robust-envelope clip margin
@@ -153,15 +154,16 @@
     out[0] = out[1];
   }
 
-  // Focus weighting: 1 inside [fLo, fHi], raised-cosine skirts half an octave wide outside.
-  function focusWeight(f, fLo, fHi) {
-    const sk = 0.5;
+  // Focus weighting: exactly 0 at and outside [fLo, fHi] (fLo <= 0 / fHi >= 1e9 switch an edge
+  // off), with a raised-cosine transition sk octaves wide running inward from each edge.
+  function focusWeight(f, fLo, fHi, sk = 0.18) {
     if (f <= 0) return 0;
-    const below = Math.log2(fLo / f), above = Math.log2(f / fHi);
-    const d = Math.max(below, above);
-    if (d <= 0) return 1;
-    if (d >= sk) return 0;
-    return 0.5 + 0.5 * Math.cos((Math.PI * d) / sk);
+    if (fLo > 0 && f <= fLo) return 0;
+    if (fHi < 1e9 && f >= fHi) return 0;
+    let w = 1;
+    if (fLo > 0) { const d = Math.log2(f / fLo); if (d < sk) w *= 0.5 - 0.5 * Math.cos((Math.PI * d) / sk); }
+    if (fHi < 1e9) { const d = Math.log2(fHi / f); if (d < sk) w *= 0.5 - 0.5 * Math.cos((Math.PI * d) / sk); }
+    return w;
   }
 
   // ---------- the processor ----------
@@ -180,7 +182,7 @@
     const Gt = new Float64Array(K + 1), Gm = new Float64Array(K + 1), Gs = new Float64Array(K + 1), G = new Float64Array(K + 1);
     const envHalf = Math.max(1, Math.round((P.envMinHz / 2) * N / fs));
     const pre = new Float64Array(K + 2), W = new Float64Array(K + 1);
-    for (let k = 0; k <= K; k++) W[k] = focusWeight((k * fs) / N, P.fLo, P.fHi);
+    for (let k = 0; k <= K; k++) W[k] = focusWeight((k * fs) / N, P.fLo, P.fHi, P.skirt);
     const aDet = Math.exp(-Hop / (fs * P.detTau));
     const aAtt = Math.exp(-Hop / (fs * P.attack)), aRel = Math.exp(-Hop / (fs * P.release));
     const keep = opts.keep || {};
@@ -211,6 +213,7 @@
       //    cut is a bell rather than a one-bin notch, and keeps its depth
       logMin(Gt, Gm, K, P.maskOct, 2);
       logBox(Gm, Gs, K, P.maskOct, pre, 2);
+      for (let k = 0; k <= K; k++) if (W[k] <= 0) Gs[k] = 0; // cuts never spill past the range edges
       // 5. per-bin attack/release in time
       for (let k = 0; k <= K; k++) {
         const a = Gs[k] < G[k] ? aAtt : aRel;

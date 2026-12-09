@@ -28,6 +28,7 @@ inline constexpr const char* link = "link";
 inline constexpr const char* sidechain = "sidechain";
 inline constexpr const char* quality = "quality";
 inline constexpr const char* bypass = "bypass";
+inline constexpr const char* skirt = "focus_skirt"; // V6: range edge steepness, 0 = "12", 1 = "24"
 } // namespace ParamIDs
 
 class UmbraAudioProcessor : public juce::AudioProcessor, private juce::Timer {
@@ -86,7 +87,7 @@ private:
     juce::CriticalSection latencyReportLock; // only prepareToPlay and the message thread
 
     umbra::Suppressor suppressor;
-    std::atomic<float>* p[19] {};
+    std::atomic<float>* p[20] {};
     juce::AudioParameterBool* bypassParam = nullptr;
     std::unique_ptr<cua::PresetManager> presets; // after apvts, so it goes first
 

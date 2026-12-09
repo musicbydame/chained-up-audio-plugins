@@ -8,12 +8,12 @@ using namespace umbra;
 namespace {
 
 enum GlobalParam { pResOn, pDepth, pSharp, pSel, pAtt, pRel, pMode, pFLo, pFHi, pMix, pDelta, pOut, pStereo, pLink, pSc, pQuality, pBypass,
-                   pFLoOn, pFHiOn, pCount };
+                   pFLoOn, pFHiOn, pSkirt, pCount };
 const char* const kGlobalIds[pCount] = { ParamIDs::resOn, ParamIDs::depth, ParamIDs::sharpness, ParamIDs::selectivity,
                                          ParamIDs::attack, ParamIDs::release, ParamIDs::mode, ParamIDs::focusLo,
                                          ParamIDs::focusHi, ParamIDs::mix, ParamIDs::delta, ParamIDs::output,
                                          ParamIDs::stereo, ParamIDs::link, ParamIDs::sidechain, ParamIDs::quality,
-                                         ParamIDs::bypass, ParamIDs::focusLoOn, ParamIDs::focusHiOn };
+                                         ParamIDs::bypass, ParamIDs::focusLoOn, ParamIDs::focusHiOn, ParamIDs::skirt };
 
 juce::NormalisableRange<float> logRange(float lo, float hi) {
     return { lo, hi,
@@ -68,6 +68,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout UmbraAudioProcessor::createL
     res->addChild(freqParam(ParamIDs::focusLo, "Focus Low", 200.0f));
     res->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::focusHiOn, 1 }, "High Cut On", true));
     res->addChild(freqParam(ParamIDs::focusHi, "Focus High", 18000.0f));
+    res->addChild(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { ParamIDs::skirt, 1 }, "Focus Skirt",
+                                                               juce::StringArray { "12", "24" }, 1));
     res->addChild(floatParam(ParamIDs::mix, "Mix", { 0.0f, 100.0f, 0.1f }, 100.0f, "%", 0));
     res->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::delta, 1 }, "Delta", false));
     res->addChild(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID { ParamIDs::stereo, 1 }, "Stereo",
@@ -151,9 +153,10 @@ SuppressorParams UmbraAudioProcessor::readSuppressor() const {
     s.attackMs = p[pAtt]->load();
     s.releaseMs = p[pRel]->load();
     s.mode = juce::roundToInt(p[pMode]->load()) == 1 ? Mode::Hard : Mode::Soft;
-    // a switched-off edge opens the range all the way (focusWeight is 1 between the two)
-    s.focusLoHz = p[pFLoOn]->load() > 0.5f ? p[pFLo]->load() : 1.0f;
-    s.focusHiHz = p[pFHiOn]->load() > 0.5f ? p[pFHi]->load() : 1.0e6f;
+    // a switched-off edge opens the range all the way (rangeWeight treats 0 / 1e9 as off)
+    s.focusLoHz = p[pFLoOn]->load() > 0.5f ? p[pFLo]->load() : 0.0f;
+    s.focusHiHz = p[pFHiOn]->load() > 0.5f ? p[pFHi]->load() : 1.0e9f;
+    s.skirtOct = juce::roundToInt(p[pSkirt]->load()) == 0 ? 0.42f : 0.18f;
     s.mix = p[pMix]->load() / 100.0f;
     s.delta = p[pDelta]->load() > 0.5f;
     s.outputDb = p[pOut]->load();

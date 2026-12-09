@@ -19,7 +19,8 @@ struct SuppressorParams {
     float releaseMs   = 100.0f;   // 10..500
     Mode  mode        = Mode::Soft;
     float focusLoHz   = 200.0f;
-    float focusHiHz   = 18000.0f;
+    float focusHiHz   = 18000.0f; // <= 0 / >= 1e9: that edge is off
+    float skirtOct    = 0.18f;    // inward fade at each range edge: 0.18 ("24"), 0.42 ("12")
     float mix         = 1.0f;     // 0..1
     bool  delta       = false;
     float outputDb    = 0.0f;     // -12..12
@@ -31,7 +32,7 @@ struct SuppressorParams {
 // Internal values derived from the user-facing controls. Mirrors mapParams() in
 // docs/figures/umbra-ref.js exactly.
 struct MappedParams {
-    double depth, envOct, maskOct, theta, knee, attack, release, fLo, fHi;
+    double depth, envOct, maskOct, theta, knee, attack, release, fLo, fHi, skirt;
     static constexpr double envMinHz   = 500.0;  // envelope never narrower than this (full width)
     static constexpr double detTau     = 0.015;  // detection integration time, s
     static constexpr double clipMargin = 6.0;    // dB, robust-envelope clip margin
@@ -48,7 +49,27 @@ inline MappedParams mapParams(const SuppressorParams& p) {
     m.release = (double) p.releaseMs / 1000.0;
     m.fLo     = p.focusLoHz;
     m.fHi     = p.focusHiHz;
+    m.skirt   = p.skirtOct;
     return m;
+}
+
+// Focus weight (focusWeight() in umbra-ref.js): exactly 0 at and outside [lo, hi], with a
+// raised-cosine fade `sk` octaves wide running inward from each edge. lo <= 0 or hi >= 1e9
+// switches that edge off.
+inline double rangeWeight(double f, double lo, double hi, double sk) {
+    if (f <= 0.0) return 0.0;
+    if (lo > 0.0 && f <= lo) return 0.0;
+    if (hi < 1e9 && f >= hi) return 0.0;
+    double w = 1.0;
+    if (lo > 0.0) {
+        const double d = std::log2(f / lo);
+        if (d < sk) w *= 0.5 - 0.5 * std::cos(M_PI * d / sk);
+    }
+    if (hi < 1e9) {
+        const double d = std::log2(hi / f);
+        if (d < sk) w *= 0.5 - 0.5 * std::cos(M_PI * d / sk);
+    }
+    return w;
 }
 
 // FFT size for a quality setting. Doubles at 88.2/96 kHz and quadruples at 176.4/192 kHz so
