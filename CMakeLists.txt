@@ -360,6 +360,16 @@ if(CHAINEDUP_BUILD_PLUGINS)
     list(APPEND CHAINEDUP_FORMATS AU)
   endif()
 
+  # ---------------------------------------------------------------- Studio V6 (shared/ChainedUpV6)
+  # IBM Plex (SIL OFL, assets/fonts/plex) and the header marks, embedded for every V6 editor
+  juce_add_binary_data(cua_v6_data HEADER_NAME CuaV6Data.h NAMESPACE CuaV6Data SOURCES
+    assets/fonts/plex/IBMPlexSans-Regular.ttf assets/fonts/plex/IBMPlexSans-Medium.ttf
+    assets/fonts/plex/IBMPlexSans-SemiBold.ttf assets/fonts/plex/IBMPlexMono-Regular.ttf
+    assets/fonts/plex/IBMPlexMono-Medium.ttf
+    plugins/umbra/assets/umbra-b2-borealis-128.png)
+  set_target_properties(cua_v6_data PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  set(CHAINEDUP_V6_SOURCES shared/ChainedUpV6.cpp)
+
   # ---------------------------------------------------------------- UMBRA plug-in
   juce_add_plugin(Umbra
     VERSION ${CHAINEDUP_VERSION_UMBRA}
@@ -384,7 +394,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     plugins/umbra/plugin/PluginEditor.cpp
     plugins/umbra/plugin/SpectrumDisplay.cpp
     shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
-    shared/ChainedUpPresets.cpp)
+    shared/ChainedUpPresets.cpp ${CHAINEDUP_V6_SOURCES})
   target_sources(Umbra PRIVATE ${UMBRA_UI_SOURCES})
   target_include_directories(Umbra PRIVATE ${CHAINEDUP_SHARED_DIR})
   target_compile_definitions(Umbra PUBLIC
@@ -396,6 +406,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
   target_link_libraries(Umbra
     PRIVATE
       umbra_core
+      cua_v6_data
       juce::juce_audio_utils
     PUBLIC
       juce::juce_recommended_config_flags
@@ -412,6 +423,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     JUCE_USE_CURL=0)
   target_link_libraries(UmbraSnapshot PRIVATE
     umbra_core
+    cua_v6_data
     juce::juce_audio_utils
     juce::juce_opengl # CUA_OPENGL=1: GPU-rendering experiment in --fps; the plug-in itself does not use it
     juce::juce_recommended_config_flags)
@@ -422,7 +434,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     target_sources(UmbraStateTests PRIVATE plugins/umbra/tests/test_state.cpp shared/testing/main.cpp ${UMBRA_UI_SOURCES})
     target_include_directories(UmbraStateTests PRIVATE ${CHAINEDUP_SHARED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/shared/testing)
     target_compile_definitions(UmbraStateTests PRIVATE JucePlugin_Name="UMBRA" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-    target_link_libraries(UmbraStateTests PRIVATE umbra_core juce::juce_audio_utils juce::juce_recommended_config_flags)
+    target_link_libraries(UmbraStateTests PRIVATE umbra_core cua_v6_data juce::juce_audio_utils juce::juce_recommended_config_flags)
     add_test(NAME umbra_state_tests COMMAND UmbraStateTests)
   endif()
 

@@ -39,6 +39,10 @@ public:
     juce::String name() const { const juce::SpinLock::ScopedLockType l(nameLock); return currentName; }
     int factoryIndex() const { return currentFactory.load(); } // -1 for a user preset
     bool edited() const { return isEdited.load(); }
+    bool excludes(const juce::String& id) const { return isExcluded(id); }
+    // Sets the listed values (excluded ones skipped, unlisted ones kept) without changing the preset
+    // name or its "*": A/B compare.
+    void restoreSnapshot(const std::vector<std::pair<juce::String, float>>& values);
 
     // Serialize preset metadata into the host snapshot and restore it from the supplied tree.
     void storeInto(juce::ValueTree& state) const;

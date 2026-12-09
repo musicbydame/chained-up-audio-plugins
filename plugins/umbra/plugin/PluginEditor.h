@@ -1,71 +1,60 @@
 #pragma once
+// UMBRA V6: design-system/prototype/umbra.html, plus the resonance on/off toggle (owner's request).
 
 #include "ChainedUpLicense.h"
-#include "ChainedUpWidgets.h"
-#include "ChainedUpPresets.h"
-#include "LookAndFeel.h"
+#include "ChainedUpV6.h"
 #include "PluginProcessor.h"
 #include "SpectrumDisplay.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-using APVTS = juce::AudioProcessorValueTreeState;
-
-using Knob = cua::ui::Knob;
-using Toggle = cua::ui::Toggle;
-using Choice = cua::ui::Choice;
-using Field = cua::ui::Field;
-
-// The whole UI. It has a design size; the editor scales it uniformly by the tighter axis and the
-// layout absorbs the spare room on the other axis (the graph takes it).
-class UmbraPanel : public juce::Component, private juce::Timer {
+class UmbraPanel : public juce::Component {
 public:
-    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
+    static constexpr int kWidth = cua::v6::kW, kHeight = cua::v6::kH;
 
     explicit UmbraPanel(UmbraAudioProcessor&);
     ~UmbraPanel() override;
 
     void paint(juce::Graphics&) override;
+    void paintOverChildren(juce::Graphics&) override;
     void resized() override;
+    bool keyPressed(const juce::KeyPress&) override;
 
 private:
-    void tick(); // once per screen refresh (vblank), so the meters run at the display rate
-    void timerCallback() override; // fallback when vblank callbacks are not arriving
+    void frame(float dt);
+    void paintGrMeter(juce::Graphics&) const;
 
     UmbraAudioProcessor& proc;
-    UmbraLookAndFeel lnf;
-    cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
+    cua::v6::Header header;
+    cua::v6::Footer footer;
     SpectrumDisplay display;
-    cua::PresetBar presetBar;
 
-    // resonance module
-    Toggle resOn { "on", true };
-    Choice mode { "mode", { "Soft", "Hard" } };
-    Choice stereo { "stereo", { "L/R", "M/S", "Mid", "Side" } };
-    Knob depth { "depth", true }, sharpness { "sharp" }, selectivity { "select" }, link { "link" },
-         attack { "attack" }, release { "release" };
+    // header right
+    cua::v6::LatencyLabel latency;
+    cua::v6::Seg quality { { "LOW", "STD", "HIGH" }, {} };
+    cua::v6::Button sidechain { "SIDECHAIN", {} };
 
-    // header
-    juce::String latencyText;
-    Choice quality { "quality", { "Low-latency", "Standard", "High" } };
-    Toggle sidechain { "sidechain" };
+    // deck left
+    cua::v6::Knob depth { "DEPTH", 76, true };
+    cua::v6::Seg mode { { "SOFT", "HARD" }, { 11.5f, 10, 30 } };
+    cua::v6::Seg stereo { { "L/R", "M/S" }, { 11.5f, 10, 30 } };
+    // deck middle
+    cua::v6::Button resOn { "RESONANCE", { 11, 9, 26, 6, true } };
+    cua::v6::Knob sharpness { "SHARP", 64 }, selectivity { "SELECT", 64 }, link { "LINK", 64 }, attack { "ATTACK", 64 }, release { "RELEASE", 64 };
+    // deck right
+    cua::v6::Button loCutOn { "LOW CUT", { 11, 9, 26, 6, true } }, hiCutOn { "HIGH CUT", { 11, 9, 26, 6, true } };
+    cua::v6::Seg skirt { { "12", "24" }, { 10.5f, 8, 26, true } };
+    PassbandGraph passband;
+    RangeReadout loRead, hiRead;
 
     // footer
-    Toggle bypass { "bypass" }, delta { "delta" };
-    Field mix { "mix" }, output { "out" };
-    cua::OutputLeds leds;
+    cua::v6::Button bypass { "BYPASS", { 10.5f, 10, 24 } }, delta { "DELTA", { 10.5f, 10, 24 } };
+    cua::v6::FooterBar mix { "MIX", false }, output { "OUT", true };
+    cua::v6::Leds leds;
 
-    // multiband module: each range edge is a switch and a frequency
-    Toggle loCutOn { "low cut" }, hiCutOn { "high cut" };
-    Knob loCut { "low freq" }, hiCut { "high freq" };
-
-    juce::Rectangle<int> aperture, cutMeter, latencyArea;
-
-    // live readout (smoothed in tick)
-    float cutShown = 0.0f, cutDrawn = 1.0f;
-    double lastTickMs = 0.0;
-    cua::VBlank60 vblank { this, [this](double) { tick(); } };
+    float grFill = -1, grHoldPos = -1, grCeil = -1; // drawn GR meter state
+    juce::String grText;
 };
 
 class UmbraAudioProcessorEditor : public juce::AudioProcessorEditor {

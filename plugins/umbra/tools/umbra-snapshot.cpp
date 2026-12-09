@@ -9,6 +9,9 @@
 //   --bench     time 240 repaints of the spectrum display at 2x (retina) and report ms/frame
 //   --live S    open the editor in a real window for S seconds while audio runs, printing the
 //               process memory footprint each second (to check for growth / leaks)
+//   --wav F --t S  play F (e.g. the prototype's exported test audio) so the captured frame ends
+//               where umbra.html?shot=1&t=S ends (S + 0.64 s), instead of the built-in tone
+//   --lo HZ / --hi HZ / --out DB / --bypass / --hold   settings for side-by-side checks
 //   --fps S     open the editor in a real window for S seconds with audio playing in real time and
 //               report the frames drawn and the UI thread's CPU (--silent: play silence instead).
 //               CUA_OPENGL=1 renders through JUCE's OpenGL context instead (measured Dec 2026: 3-5x
@@ -50,6 +53,9 @@ int main(int argc, char** argv) {
     int width = 0, height = 0, live = 0, preset = -1;
     double fps = 0.0;
     juce::String switchTo;
+    juce::File wavFile;
+    double wavT = 0, loHz = 0, hiHz = 0, outDb = 0;
+    bool hold = false, bypassOn = false, haveOut = false;
     std::vector<juce::AudioBuffer<float>> recorded;
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
@@ -62,6 +68,13 @@ int main(int argc, char** argv) {
         else if (a == "--live" && i + 1 < argc) live = juce::String(argv[++i]).getIntValue();
         else if (a == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
         else if (a == "--silent") silent = true;
+        else if (a == "--wav" && i + 1 < argc) wavFile = juce::File::getCurrentWorkingDirectory().getChildFile(argv[++i]);
+        else if (a == "--t" && i + 1 < argc) wavT = juce::String(argv[++i]).getDoubleValue();
+        else if (a == "--lo" && i + 1 < argc) loHz = juce::String(argv[++i]).getDoubleValue();
+        else if (a == "--hi" && i + 1 < argc) hiHz = juce::String(argv[++i]).getDoubleValue();
+        else if (a == "--out" && i + 1 < argc) { outDb = juce::String(argv[++i]).getDoubleValue(); haveOut = true; }
+        else if (a == "--hold") hold = true;
+        else if (a == "--bypass") bypassOn = true;
     }
 
     UmbraAudioProcessor proc;
@@ -77,6 +90,25 @@ int main(int argc, char** argv) {
     if (preset >= 0) proc.presetManager().loadFactory(preset);
     if (!neutral) {
         set(ParamIDs::resOn, 1);
+    }
+    if (loHz > 0) set(ParamIDs::focusLo, (float) loHz);
+    if (hiHz > 0) set(ParamIDs::focusHi, (float) hiHz);
+    if (haveOut) set(ParamIDs::output, (float) outDb);
+    if (bypassOn) set(ParamIDs::bypass, 1);
+    juce::AudioBuffer<float> wav;
+    if (wavFile.existsAsFile()) {
+        juce::AudioFormatManager fm;
+        fm.registerBasicFormats();
+        if (std::unique_ptr<juce::AudioFormatReader> r { fm.createReaderFor(wavFile) }) {
+            wav.setSize(1, (int) r->lengthInSamples);
+            r->read(&wav, 0, (int) r->lengthInSamples, 0, true, false);
+        }
+    }
+    // 150 + 30 x 2 blocks are pumped before the capture; end at t + 0.64 s like the prototype's shot
+    juce::int64 wavPos = 0;
+    if (wav.getNumSamples() > 0) {
+        const juce::int64 n = wav.getNumSamples(), total = (150 + 30 * 2) * 512;
+        wavPos = (((juce::int64) std::llround((wavT + 0.64) * fs) - total) % n + n) % n;
     }
 
     juce::AudioBuffer<float> buf(proc.getTotalNumInputChannels(), block);
@@ -107,7 +139,8 @@ int main(int argc, char** argv) {
                 const double y = b0 * s + b1 * x1 + b2 * x2 - b1 * y1 - a2 * y2;
                 x2 = x1; x1 = s; y2 = y1; y1 = y;
                 wph += 2 * juce::MathConstants<double>::pi * 6000 / fs;
-                const float v = (float) (y + 0.012 * std::sin(wph));
+                float v = (float) (y + 0.012 * std::sin(wph));
+                if (wav.getNumSamples() > 0) { v = wav.getSample(0, (int) wavPos); if (++wavPos >= wav.getNumSamples()) wavPos = 0; }
                 buf.setSample(0, i, v);
                 buf.setSample(1, i, v);
             }
@@ -122,9 +155,19 @@ int main(int argc, char** argv) {
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
     if (width > 0 || height > 0) ed->setSize(width > 0 ? width : ed->getWidth(), height > 0 ? height : ed->getHeight());
     ed->setVisible(true);
-    for (int i = 0; i < 12; ++i) {           // let the display timers pick up and smooth a few frames
-        pump(8);
-        juce::MessageManager::getInstance()->runDispatchLoopUntil(40);
+    if (hold) { // the display's HOLD (display only, not a parameter)
+        std::function<juce::Component*(juce::Component&)> findD = [&](juce::Component& c) -> juce::Component* {
+            if (c.getComponentID() == "display") return &c;
+            for (auto* ch : c.getChildren()) if (auto* f = findD(*ch)) return f;
+            return nullptr;
+        };
+        if (auto* d = dynamic_cast<SpectrumDisplay*>(findD(*ed))) d->toggleHold();
+    }
+    // let the display pick up and smooth frames in real time: 30 x (1024 samples, 21 ms) = 0.64 s,
+    // the prototype's shot (40 x 16 ms)
+    for (int i = 0; i < 30; ++i) {
+        pump(2);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(21);
     }
     if (live > 0) {
         std::printf("live: before window %.1f MB\n", footprintMb());

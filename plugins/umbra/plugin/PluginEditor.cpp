@@ -1,171 +1,223 @@
 #include "PluginEditor.h"
 #include "ChainedUpWindow.h"
+#include "CuaV6Data.h"
 
 using namespace juce;
+namespace v6 = cua::v6;
+namespace col = cua::v6::col;
 
 namespace {
-String dbText(float v) {
-    if (std::abs(v) < 0.05f) return "0.0 dB";
-    return (v > 0 ? "+" : "-") + String(std::abs(v), 1) + " dB";
+// GR meter: piecewise scale so 0 / -3 / -6 / -12 / -18 / -24 sit evenly
+float grPos(float db) {
+    static const float seg[] = { 0, 3, 6, 12, 18, 24 };
+    const float v = jlimit(0.0f, 24.0f, -db);
+    int i = 0;
+    while (i < 4 && v > seg[i + 1]) ++i;
+    return ((float) i + (v - seg[i]) / (seg[i + 1] - seg[i])) / 5.0f;
 }
+const Rectangle<float> kGrTrack { 21, 658, 273, 7 };
+float raw(UmbraAudioProcessor& p, const char* id) { return p.apvts.getRawParameterValue(id)->load(); }
 } // namespace
 
 // ---------------------------------------------------------------------------------- panel
 
-UmbraPanel::UmbraPanel(UmbraAudioProcessor& p) : proc(p), display(p), presetBar(p.presetManager(), &p.undo), leds(p.outLevel) {
+UmbraPanel::UmbraPanel(UmbraAudioProcessor& p)
+    : proc(p),
+      header("UMBRA", v6::loadImage(CuaV6Data::umbrab2borealis128_png, CuaV6Data::umbrab2borealis128_pngSize), p.presetManager(), p.apvts, p.undo),
+      display(p), passband(p), loRead(p, false), hiRead(p, true), leds(p.outLevel) {
     auto& s = proc.apvts;
-    addAndMakeVisible(presetBar);
+    auto* u = &proc.undo;
 
+    quality.attach(s, ParamIDs::quality, nullptr); // FFT size: not automatable, not in presets or A/B
+    quality.setTooltip("FFT size. Changes the plug-in latency, so it is not automatable.");
+    sidechain.attach(s, ParamIDs::sidechain, u);
+    sidechain.setTooltip("Detect on the sidechain input, cut on the main input.");
+    header.right = { &latency, &quality, &sidechain };
+    latency.setSize(50, 14);
+    quality.setSize(roundToInt(quality.naturalWidth()), 28);
+    sidechain.setSize(roundToInt(sidechain.naturalWidth()), 28);
+    addAndMakeVisible(header);
     addAndMakeVisible(display);
     display.setComponentID("display");
+    display.onFrame = [this](float dt) { frame(dt); };
 
-    // resonance module
-    resOn.attach(s, ParamIDs::resOn);
-    resOn.setTooltip("Turn the resonance suppressor on");
-    mode.attach(s, ParamIDs::mode);
-    mode.box.setTooltip("Soft follows the peaks gently; Hard cuts them closer to flat");
-    stereo.attach(s, ParamIDs::stereo);
-    stereo.box.setTooltip("Stereo mode");
-    depth.attach(s, ParamIDs::depth);
-    sharpness.attach(s, ParamIDs::sharpness);
-    selectivity.attach(s, ParamIDs::selectivity);
-    link.attach(s, ParamIDs::link);
-    attack.attach(s, ParamIDs::attack);
-    release.attach(s, ParamIDs::release);
-    depth.slider.setTooltip("Maximum cut. No frequency is ever reduced by more than this.");
-    sharpness.slider.setTooltip("How narrow a peak must be to count as a resonance (and how narrow the cuts are).");
-    selectivity.slider.setTooltip("How far above its surroundings a peak must stand before it is cut.");
-    attack.slider.setTooltip("How fast a cut engages.");
-    release.slider.setTooltip("How fast a cut lets go.");
-    link.slider.setTooltip("Stereo link: 100% gives both channels identical cuts.");
+    depth.attach(s, ParamIDs::depth, u);
+    depth.setTooltip("Maximum cut. No frequency is ever reduced by more than this.");
+    mode.attach(s, ParamIDs::mode, u);
+    mode.setTooltip("Soft follows the peaks gently; Hard cuts them closer to flat");
+    stereo.attach(s, ParamIDs::stereo, u);
+    // Mid / Side (from older sessions) keep working; neither button lights until you pick one
+    stereo.setTooltip("Stereo mode: left/right or mid/side");
+    mode.setFixedWidth(140);
+    stereo.setFixedWidth(140);
 
-    // header
-    quality.attach(s, ParamIDs::quality);
-    quality.box.setTooltip("FFT size. Changes the plug-in latency, so it is not automatable.");
-    sidechain.attach(s, ParamIDs::sidechain);
-    sidechain.setTooltip("Detect resonances on the sidechain input, cut them on the main input.");
+    resOn.attach(s, ParamIDs::resOn, u);
+    resOn.setTooltip("Turn the resonance suppressor on or off");
+    sharpness.attach(s, ParamIDs::sharpness, u);
+    sharpness.setTooltip("How narrow a peak must be to count as a resonance (and how narrow the cuts are).");
+    selectivity.attach(s, ParamIDs::selectivity, u);
+    selectivity.setTooltip("How far above its surroundings a peak must stand before it is cut.");
+    link.attach(s, ParamIDs::link, u);
+    link.setTooltip("Stereo link: 100% gives both channels identical cuts.");
+    attack.attach(s, ParamIDs::attack, u);
+    attack.setTooltip("How fast a cut engages.");
+    release.attach(s, ParamIDs::release, u);
+    release.setTooltip("How fast a cut lets go.");
 
-    // footer
-    bypass.attach(s, ParamIDs::bypass);
+    loCutOn.attach(s, ParamIDs::focusLoOn, u);
+    loCutOn.setTooltip("Switch the low cut on. Resonances below it are left alone. Drag its handle on the display.");
+    hiCutOn.attach(s, ParamIDs::focusHiOn, u);
+    hiCutOn.setTooltip("Switch the high cut on. Resonances above it are left alone. Drag its handle on the display.");
+    skirt.attach(s, ParamIDs::skirt, u);
+    skirt.setTooltip("Range edge slope: 12 fades in over 0.42 octave, 24 over 0.18 octave.");
+    loRead.setTooltip("Low cut frequency. Drag up or down; double-click resets.");
+    hiRead.setTooltip("High cut frequency. Drag up or down; double-click resets.");
+
+    bypass.attach(s, ParamIDs::bypass, u);
     bypass.setTooltip("Bypass, keeping the latency so timing doesn't jump");
-    delta.attach(s, ParamIDs::delta);
+    delta.attach(s, ParamIDs::delta, u);
     delta.setTooltip("Listen to only what the resonance section removes.");
-    mix.attach(s, ParamIDs::mix);
-    mix.slider.setTooltip("Parallel blend with the latency-aligned dry signal.");
-    output.attach(s, ParamIDs::output);
-    output.slider.setTooltip("Output gain");
+    mix.attach(s, ParamIDs::mix, u);
+    mix.setTooltip("Parallel blend with the latency-aligned dry signal.");
+    output.attach(s, ParamIDs::output, u);
+    output.setTooltip("Output gain");
+    output.valueText = [this] { // the prototype's "+1.5 dB" / "0.0 dB"
+        const float v = raw(proc, ParamIDs::output);
+        return (std::abs(v) < 0.05f ? String("0.0") : (v > 0 ? "+" : "") + String(v, 1)) + " dB";
+    };
+    for (auto* b : { &bypass, &delta }) b->setSize(roundToInt(b->naturalWidth()), 24);
+    for (auto* b : { &mix, &output }) b->setSize(roundToInt(b->naturalWidth()), 15);
+    leds.setSize(70, 9);
+    footer.left = { &bypass, &delta };
+    footer.right = { &mix, &output, &leds };
+    addAndMakeVisible(footer);
 
-    for (Component* c : std::initializer_list<Component*> { &resOn, &mode, &stereo, &depth, &sharpness, &selectivity, &link, &attack,
-                                                            &release, &quality, &sidechain, &bypass, &delta, &mix, &output, &leds })
+    for (Component* c : std::initializer_list<Component*> { &depth, &mode, &stereo, &resOn, &sharpness, &selectivity, &link, &attack, &release,
+                                                            &loCutOn, &hiCutOn, &skirt, &passband, &loRead, &hiRead })
         addAndMakeVisible(c);
 
-    // multiband module: resonances are only suppressed between the low and high cut
-    loCutOn.attach(s, ParamIDs::focusLoOn);
-    hiCutOn.attach(s, ParamIDs::focusHiOn);
-    loCut.attach(s, ParamIDs::focusLo);
-    hiCut.attach(s, ParamIDs::focusHi);
-    loCutOn.setTooltip("Multiband: switch the low cut on. Resonances below it are left alone. Also drag its bar in the display.");
-    hiCutOn.setTooltip("Multiband: switch the high cut on. Resonances above it are left alone. Also drag its bar in the display.");
-    loCut.slider.setTooltip("Low cut frequency: no resonance suppression below it.");
-    hiCut.slider.setTooltip("High cut frequency: no resonance suppression above it.");
-    for (auto* t : { &loCutOn, &hiCutOn }) t->setColour(TextButton::buttonOnColourId, Palette::blue);
-    for (auto* k : { &loCut, &hiCut }) k->setAccent(Palette::blue);
-    for (Component* c : std::initializer_list<Component*> { &loCutOn, &hiCutOn, &loCut, &hiCut }) addAndMakeVisible(c);
-
-    setLookAndFeel(&lnf); // after the children exist, so they all pick it up
+    setWantsKeyboardFocus(true);
     setSize(kWidth, kHeight);
-    vblank.setFps(30.0); // meters and readouts: their easing is time-based, 30 fps looks the same
-    tick();
-    startTimerHz(30);
 }
 
-void UmbraPanel::timerCallback() {
-    if (Time::getMillisecondCounterHiRes() - lastTickMs > 100.0) tick();
+UmbraPanel::~UmbraPanel() = default;
+
+// F / H only reach us when the editor has keyboard focus; everything else goes back to the host
+bool UmbraPanel::keyPressed(const KeyPress& k) {
+    const auto c = CharacterFunctions::toLowerCase(k.getTextCharacter());
+    if (k.getModifiers().isAnyModifierKeyDown()) return false;
+    if (c == 'f') { display.toggleFreeze(); return true; }
+    if (c == 'h') { display.toggleHold(); return true; }
+    return false;
 }
 
-UmbraPanel::~UmbraPanel() { stopTimer(); setLookAndFeel(nullptr); }
-
-void UmbraPanel::tick() {
+// once per display frame (while not frozen): meters, readouts, enabled states
+void UmbraPanel::frame(float dt) {
     const double fs = proc.currentSampleRate();
-    const int lat = proc.getLatencySamples();
-    if (const auto t = String(1000.0 * lat / fs, 1) + " ms"; t != latencyText) {
-        latencyText = t;
-        repaint(latencyArea);
-    }
+    latency.set(String(1000.0 * proc.getLatencySamples() / fs, 1) + " ms");
+    leds.step(dt);
 
-    const bool res = proc.apvts.getRawParameterValue(ParamIDs::resOn)->load() > 0.5f;
-    for (Component* k : std::initializer_list<Component*> { &depth, &sharpness, &selectivity, &attack, &release, &link, &mode, &stereo,
-                                                            &loCutOn, &hiCutOn })
-        k->setAlpha(res ? 1.0f : 0.45f);
-    // a switched-off edge keeps its frequency but reads as inactive
-    loCut.setAlpha(res && proc.apvts.getRawParameterValue(ParamIDs::focusLoOn)->load() > 0.5f ? 1.0f : 0.45f);
-    hiCut.setAlpha(res && proc.apvts.getRawParameterValue(ParamIDs::focusHiOn)->load() > 0.5f ? 1.0f : 0.45f);
+    const bool res = raw(proc, ParamIDs::resOn) > 0.5f && raw(proc, ParamIDs::bypass) < 0.5f;
+    for (Component* k : std::initializer_list<Component*> { &depth, &sharpness, &selectivity, &link, &attack, &release })
+        k->setAlpha(res ? 1.0f : 0.4f);
     const bool stereoBus = proc.getMainBusNumInputChannels() > 1;
     stereo.setEnabled(stereoBus);
     link.setEnabled(stereoBus);
+    if (!stereoBus) { stereo.setAlpha(0.4f); link.setAlpha(0.4f); } else stereo.setAlpha(1.0f);
 
-    // live readouts: ease toward the target by elapsed time, so the meters glide at any frame rate
-    const double now = Time::getMillisecondCounterHiRes();
-    const float dt = lastTickMs > 0.0 ? (float) jlimit(0.0, 0.1, (now - lastTickMs) / 1000.0) : 1.0f;
-    lastTickMs = now;
-    auto ease = [dt](float tau) { return 1.0f - std::exp(-dt / tau); };
-    const float cut = res ? display.maxCutDb() : 0.0f;
-    cutShown += (cut - cutShown) * ease(cut < cutShown ? 0.04f : 0.25f);
-    // only repaint the readout when what it shows has actually moved
-    if (std::abs(cutShown - cutDrawn) > 0.01f) { cutDrawn = cutShown; repaint(cutMeter); }
-}
-
-// Studio V5 layout (docs/mockups/studio-v5, UMBRA): every rectangle below is the mock-up's.
-namespace {
-constexpr int kDeckY = 466;
+    const float shown = display.grShown();
+    const float fill = grPos(shown), held = grPos(display.grHeld()), ceil = grPos(-raw(proc, ParamIDs::depth));
+    const String t = (std::abs(shown) < 0.05f ? String("0.0") : String(shown, 1)) + " dB";
+    if (std::abs(fill - grFill) > 1e-4f || std::abs(held - grHoldPos) > 1e-4f || std::abs(ceil - grCeil) > 1e-4f || t != grText) {
+        grFill = fill; grHoldPos = held; grCeil = ceil; grText = t;
+        repaint(Rectangle<int>(15, 636, 285, 52));
+    }
 }
 
 void UmbraPanel::paint(Graphics& g) {
-    chrome.paint(g, getLocalBounds(), [this](Graphics& g) {
-        Cua::studio::paintChassis(g, getLocalBounds(), kDeckY);
-        Cua::studio::paintBrand(g, "UMBRA");
-        Cua::paintDisplayWell(g, aperture.toFloat());
-        Cua::studio::paintModuleTitle(g, "Resonance", 16.0f, 479.0f);
-        Cua::studio::paintMacroBay(g, Rectangle<float>(16.0f, 515.0f, 154.0f, 181.0f));
-        Cua::studio::paintSeam(g, Rectangle<float>(476.0f, 483.0f, 2.0f, 197.0f));
-        Cua::studio::paintFooterBrand(g, getLocalBounds());
-    });
+    v6::chassis(g, getLocalBounds().toFloat());
+    // .deck: background, column dividers
+    const Rectangle<float> deck(1, 491, 1158, 210);
+    g.setColour(col::deck);
+    g.fillRect(deck);
+    g.setColour(col::line);
+    g.fillRect(314.0f, 491.0f, 1.0f, 210.0f);
+    g.fillRect(844.0f, 491.0f, 1.0f, 210.0f);
+    paintGrMeter(g);
+}
 
-    Cua::studio::paintTelemetry(g, latencyText, latencyArea.toFloat(), Justification::centredRight);
-    Cua::studio::paintBarMeter(g, cutMeter.toFloat(), "MAX CUT", std::abs(cutShown) / 20.0f, dbText(-std::abs(cutShown)));
+void UmbraPanel::paintGrMeter(Graphics& g) const {
+    const auto f = v6::sans(10.5f, 500, 0.08f);
+    v6::text(g, "GR", { 21, 639, 40, 14 }, f, col::ink2, Justification::centredLeft);
+    v6::text(g, grText, { 194, 639, 100, 14 }, v6::mono(10.5f, 500), col::ink1, Justification::centredRight);
+    const auto tr = kGrTrack;
+    g.setColour(Colour(0xff040507));
+    g.fillRoundedRectangle(tr, 4);
+    {
+        Graphics::ScopedSaveState ss(g);
+        Path p; p.addRoundedRectangle(tr, 4);
+        g.reduceClipRegion(p);
+        g.setGradientFill(ColourGradient(col::black(0.8f), 0, tr.getY(), col::black(0), 0, tr.getY() + 3, false));
+        g.fillRect(tr);
+    }
+    g.setColour(col::white(0.07f));
+    g.drawRoundedRectangle(tr.reduced(0.5f), 3.5f, 1);
+    const auto in = tr.reduced(1); // 271 x 5
+    const float gf = jmax(0.0f, grFill);
+    if (gf > 0) {
+        const Rectangle<float> fill(in.getX(), in.getY(), gf * in.getWidth(), in.getHeight());
+        g.setGradientFill(ColourGradient(col::cryoA(0.35f), fill.getX(), 0, col::cryo, fill.getRight(), 0, false));
+        g.fillRoundedRectangle(fill, jmin(4.0f, fill.getWidth() / 2));
+    }
+    g.setColour(col::cryoA(0.85f));
+    g.fillRect(in.getX() + jmax(0.0f, grHoldPos) * in.getWidth(), in.getY(), 1.0f, in.getHeight());
+    g.setColour(col::white(0.55f));
+    g.fillRect(in.getX() + jmax(0.0f, grCeil) * in.getWidth(), in.getY() - 4, 1.0f, in.getHeight() + 8);
+    const Rectangle<float> tip(in.getX() + gf * in.getWidth() - 1, in.getY() - 2, 2, 9);
+    g.setColour(col::rgba(200, 236, 255, 0.25f));
+    g.fillRoundedRectangle(tip.expanded(2.5f), 3);
+    g.setColour(Colours::white);
+    g.fillRoundedRectangle(tip, 1);
+    // scale: first left-aligned, last right-aligned, the rest centred on their mark
+    const auto sf = v6::mono(9.5f);
+    const char* labels[] = { "0", "-3", "-6", "-12", "-18", "-24" };
+    for (int i = 0; i < 6; ++i) {
+        const float x = tr.getX() + tr.getWidth() * (float) i / 5.0f;
+        const auto j = i == 0 ? Justification::centredLeft : i == 5 ? Justification::centredRight : Justification::centred;
+        const Rectangle<float> r = i == 0 ? Rectangle<float>(x, 671, 30, 14) : i == 5 ? Rectangle<float>(x - 30, 671, 30, 14) : Rectangle<float>(x - 15, 671, 30, 14);
+        v6::text(g, labels[i], r, sf, col::ink3, j);
+    }
+}
+
+void UmbraPanel::paintOverChildren(Graphics& g) {
+    // .plugin border, over everything it frames
+    g.setColour(col::white(0.13f));
+    g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 7.5f, 1.0f);
 }
 
 void UmbraPanel::resized() {
-    // header
-    presetBar.setBounds(290, 10, presetBar.preferredWidth(), 28);
-    latencyArea = { 778, 10, 50, 28 };
-    quality.setBounds(837, 10, 97, 28);
-    sidechain.setBounds(941, 10, 86, 28);
+    header.setBounds(1, 1, 1158, 56);
+    display.setBounds(1, 57, 1158, 434);
+    footer.setBounds(1, 701, 1158, 40);
 
-    // visual stage
-    aperture = { 16, 60, 1128, 394 };
-    display.setBounds(aperture.reduced(1));
+    // deck left (.c1)
+    depth.setBounds(21, 511, 76, 116);
+    mode.setBounds(119, 534, 140, 30);
+    stereo.setBounds(119, 574, 140, 30);
 
-    // resonance module
-    resOn.setBounds(96, 479, 36, 24);
-    cutMeter = { 290, 479, 170, 24 };
-    depth.setBounds(51, 528, 84, 123);
-    mode.setBounds(33, 659, 63, 24);
-    stereo.setBounds(100, 659, 54, 24);
-    sharpness.setBounds(186, 522, 86, 78);
-    selectivity.setBounds(280, 522, 86, 78);
-    link.setBounds(374, 522, 86, 78);
-    attack.setBounds(210, 611, 109, 78);
-    release.setBounds(327, 611, 109, 78);
+    // deck middle (.c2): the resonance toggle on a top row like .c3-top, the knob row below it
+    resOn.setBounds(335, 520, roundToInt(resOn.naturalWidth()), 26);
+    const float kx[] = { 351.89f, 449.69f, 547.48f, 645.30f, 743.09f };
+    v6::Knob* knobs[] = { &sharpness, &selectivity, &link, &attack, &release };
+    for (int i = 0; i < 5; ++i) knobs[i]->setBounds(Rectangle<float>(kx[i], 557.5f, 64, 103).toNearestInt());
 
-    // multiband module (from the seam at x 478 to 1144): each edge's switch above its knob, with
-    // equal gaps between the seam, the two columns and the edge (666 - 2 x 96 = 474, / 3 = 158)
-    loCutOn.setBounds(636, 479, 96, 24);
-    hiCutOn.setBounds(890, 479, 96, 24);
-    loCut.setBounds(639, 559, 91, 82);
-    hiCut.setBounds(893, 559, 91, 82);
-
-    cua::ui::layoutFooter(*this, { &bypass, &delta }, { &mix, &output }, &leds);
+    // deck right (.c3)
+    loCutOn.setBounds(Rectangle<float>(865, 519.5f, loCutOn.naturalWidth(), 26).toNearestInt());
+    hiCutOn.setBounds(Rectangle<float>(865 + loCutOn.naturalWidth() + 7, 519.5f, hiCutOn.naturalWidth(), 26).toNearestInt());
+    skirt.setBounds(Rectangle<float>(1139 - skirt.naturalWidth(), 519.5f, skirt.naturalWidth(), 26).toNearestInt());
+    passband.setBounds(Rectangle<float>(865, 557.5f, 274, 76).toNearestInt());
+    loRead.setBounds(Rectangle<float>(865, 645.5f, 137, 31).toNearestInt());
+    hiRead.setBounds(Rectangle<float>(1002, 645.5f, 137, 31).toNearestInt());
 }
 
 // ---------------------------------------------------------------------------------- editor (scaling shell)
@@ -194,8 +246,6 @@ UmbraAudioProcessorEditor::UmbraAudioProcessorEditor(UmbraAudioProcessor& p) : A
     addAndMakeVisible(panel);
     addChildComponent(licenseOverlay);
     licenseOverlay.refresh(true);
-    // reopen at the size the user left it (saved with the plug-in state), else size for the screen.
-    // Read it before setResizeLimits: that call resizes the empty editor, which would overwrite it.
     auto size = defaultEditorSize();
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
     if (savedW >= kMinW && savedH > 0) size = { savedW, cua::heightFor(savedW, UmbraPanel::kWidth, UmbraPanel::kHeight) };
@@ -205,10 +255,9 @@ UmbraAudioProcessorEditor::UmbraAudioProcessorEditor(UmbraAudioProcessor& p) : A
 }
 
 void UmbraAudioProcessorEditor::resized() {
-    // uniform scale from the tighter axis; the panel's layout absorbs the other axis
     const float scale = jmin((float) getWidth() / (float) UmbraPanel::kWidth, (float) getHeight() / (float) UmbraPanel::kHeight);
     panel.setTransform({});
-    panel.setBounds(0, 0, roundToInt((float) getWidth() / scale), roundToInt((float) getHeight() / scale));
+    panel.setBounds(0, 0, UmbraPanel::kWidth, UmbraPanel::kHeight);
     panel.setTransform(AffineTransform::scale(scale));
     licenseOverlay.setBounds(getLocalBounds());
     if (constructed) {
