@@ -5,14 +5,14 @@
 
 # Chained Up Audio Plugins
 
-> **macOS release.** The Hub includes all twelve plug-ins in AU and VST3 formats for Apple Silicon and Intel. The Hub app requires Apple Silicon. The download is unsigned and has not been notarized. [Download Chained Up Audio Hub v2.0.4](https://github.com/musicbydame/chained-up-audio-plugins/releases/latest).
+> **macOS release.** The Hub includes all twelve plug-ins in AU and VST3 formats for Apple Silicon and Intel. The Hub app requires Apple Silicon. The download is unsigned and has not been notarized. [Download Chained Up Audio Hub v2.0.6](https://github.com/musicbydame/chained-up-audio-plugins/releases/latest).
 
 Twelve plug-ins by Chained Up Audio, made for bass-heavy electronic music: seven for mixing, three for writing (PRYZM, SEIZMIC and SEIZMIC FX), one vocal warper, and one sample library organizer.
-VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three hardware finishes (Chrome, Frost and Lime: pick one with the swatches at the top of any plug-in's sidebar and every plug-in follows), a preset browser, and the same resizing: drag to any size and the whole window scales, keeping its proportions.
+VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three hardware finishes (Chrome, Frost and Lime; Frost is the default. The finish is set only in the Hub’s Suite view, and open plug-ins cross-fade to it live), a preset browser, and the same resizing: drag to any size and the whole window scales, keeping its proportions.
 
 | Plug-in | What it does |
 |---|---|
-| [**UMBRA**](#umbra) | Resonance suppressor + 8-band dynamic EQ |
+| [**UMBRA**](#umbra) | Multiband resonance suppressor |
 | [**TRANZIT**](#tranzit) | Kick/bass ducker with a drawable curve |
 | [**ECLIPZE**](#eclipze) | Reference A/B checker |
 | [**QUAZAR**](#quazar) | Pitch-tracking bass enhancer |
@@ -42,16 +42,18 @@ VST3 and AU for macOS, built with JUCE 8. They share one dark theme with three h
 ### Chained Up Audio Hub
 A desktop app (`hub/`) that installs, updates and licenses the plug-ins, and sets the finish they all share.
 
+**New in v2.0.6:** the Studio V5 Hub; UMBRA and STARBURZT trade their dynamic EQ / sensitivity curve for a multiband range (low and high cut, each with an on/off switch and a knob, also draggable in the display); the finish picker moved out of the plug-ins into the Hub, with live sync; and the editors draw with much less CPU (an adaptive 30/60 fps shared frame clock: while playing, UMBRA's UI thread dropped from about 18% to about 4.7% of a core and STARBURZT's from about 10% to about 4.3%). See the [v2.0.6 release notes](https://github.com/musicbydame/chained-up-audio-plugins/releases/tag/v2.0.6).
+
 ![Chained Up Audio Hub Studio V5 mockup](docs/images/hub.png)
 
 *Studio V5 Hub design mockup.*
 
-[Browse the 4K Studio V5 mockups](docs/mockups/studio-v5/screenshots/4k) for the Hub, plug-in editors, and Chrome, Frost, and Lime finishes.
+[Browse the 4K Studio V5 renders](docs/mockups/studio-v5/screenshots/4k): the plug-in editors are rendered from the real v2.0.6 editors; the Hub and finish board are design mockups.
 
 ---
 
 ### UMBRA
-Finds harsh resonances as they happen and turns them down, with an 8-band EQ whose bands can run dynamically.
+Finds harsh resonances as they happen and turns them down, only inside the range you set with its low and high cut.
 
 ![UMBRA](docs/images/umbra.png)
 
@@ -109,7 +111,7 @@ Writes chord progressions under a vocal, a lead or a sample. Drop a file (WAV, A
 ![PRYZM](docs/images/pryzm.png)
 
 ### STARBURZT
-An adaptive transient processor. It finds the attacks in each frequency band as they happen and cuts them to soften harsh or clicky hits, or boosts them for more punch, with a sensitivity curve that sets how strongly each part of the spectrum reacts.
+An adaptive transient processor. It finds the attacks in each frequency band as they happen and cuts them to soften harsh or clicky hits, or boosts them for more punch. A low and a high cut make it multiband: only the transients between them are touched.
 
 ![STARBURZT](docs/images/starburzt.png)
 
