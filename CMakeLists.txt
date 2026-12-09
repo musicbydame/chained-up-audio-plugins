@@ -321,6 +321,10 @@ endif()
 
 # ---------------------------------------------------------------- JUCE plug-ins
 if(CHAINEDUP_BUILD_PLUGINS)
+  set(CHAINEDUP_MAC_SOURCES "")
+  if(APPLE)
+    set(CHAINEDUP_MAC_SOURCES shared/ChainedUpWindowMac.mm) # host title bar blending
+  endif()
   include(FetchContent)
   FetchContent_Declare(juce
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
@@ -381,7 +385,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     plugins/umbra/plugin/PluginProcessor.cpp
     plugins/umbra/plugin/PluginEditor.cpp
     plugins/umbra/plugin/SpectrumDisplay.cpp
-    shared/ChainedUpTheme.cpp
+    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
     shared/ChainedUpPresets.cpp)
   target_sources(Umbra PRIVATE ${UMBRA_UI_SOURCES})
   target_include_directories(Umbra PRIVATE ${CHAINEDUP_SHARED_DIR})
@@ -434,7 +438,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
   set(TRANZIT_UI_SOURCES
     plugins/tranzit/plugin/TranzitProcessor.cpp
     plugins/tranzit/plugin/TranzitEditor.cpp
-    shared/ChainedUpTheme.cpp)
+    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES})
   target_sources(Tranzit PRIVATE ${TRANZIT_UI_SOURCES})
   target_include_directories(Tranzit PRIVATE ${CHAINEDUP_SHARED_DIR})
   target_compile_definitions(Tranzit PUBLIC
@@ -486,7 +490,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
   set(FUZION_UI_SOURCES
     plugins/fuzion/plugin/FuzionProcessor.cpp
     plugins/fuzion/plugin/FuzionEditor.cpp
-    shared/ChainedUpTheme.cpp
+    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
     shared/ChainedUpPresets.cpp)
   target_sources(Fuzion PRIVATE ${FUZION_UI_SOURCES})
   target_include_directories(Fuzion PRIVATE ${CHAINEDUP_SHARED_DIR})
@@ -532,7 +536,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
   set(ECLIPZE_UI_SOURCES
     plugins/eclipze/plugin/EclipzeProcessor.cpp
     plugins/eclipze/plugin/EclipzeEditor.cpp
-    shared/ChainedUpTheme.cpp)
+    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES})
   set(ECLIPZE_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
   target_sources(Eclipze PRIVATE ${ECLIPZE_UI_SOURCES})
   target_include_directories(Eclipze PRIVATE ${CHAINEDUP_SHARED_DIR})
@@ -578,7 +582,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
   set(QUAZAR_UI_SOURCES
     plugins/quazar/plugin/QuazarProcessor.cpp
     plugins/quazar/plugin/QuazarEditor.cpp
-    shared/ChainedUpTheme.cpp)
+    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES})
   target_sources(Quazar PRIVATE ${QUAZAR_UI_SOURCES})
   target_include_directories(Quazar PRIVATE ${CHAINEDUP_SHARED_DIR})
   # QUAZAR reads MIDI notes only: no hidden MIDI CC parameters (JUCE adds ~2,000 by default, and
@@ -623,7 +627,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
   set(IMPLOZION_UI_SOURCES
     plugins/implozion/plugin/ImplozionProcessor.cpp
     plugins/implozion/plugin/ImplozionEditor.cpp
-    shared/ChainedUpTheme.cpp
+    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
     shared/ChainedUpPresets.cpp)
   # MP3 for dropped samples; no hidden MIDI CC parameters (it only reads notes)
   set(IMPLOZION_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
@@ -669,7 +673,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
   set(PRYZM_UI_SOURCES
     plugins/pryzm/plugin/PryzmProcessor.cpp
     plugins/pryzm/plugin/PryzmEditor.cpp
-    shared/ChainedUpTheme.cpp
+    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
     shared/ChainedUpPresets.cpp)
   # MP3 for dropped vocals; no hidden MIDI CC parameters (it takes no MIDI)
   set(PRYZM_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
@@ -716,7 +720,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     plugins/starburzt/plugin/StarburztProcessor.cpp
     plugins/starburzt/plugin/StarburztEditor.cpp
     plugins/starburzt/plugin/StarburztDisplay.cpp
-    shared/ChainedUpTheme.cpp
+    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
     shared/ChainedUpPresets.cpp)
   target_sources(Starburzt PRIVATE ${STARBURZT_UI_SOURCES})
   target_include_directories(Starburzt PRIVATE ${CHAINEDUP_SHARED_DIR})
@@ -744,7 +748,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     plugins/seizmic/plugin/SeizmicFavorites.cpp
     plugins/seizmic/plugin/SeizmicProcessor.cpp
     plugins/seizmic/plugin/SeizmicEditor.cpp
-    shared/ChainedUpTheme.cpp
+    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
     shared/ChainedUpPresets.cpp)
   set(SEIZMIC_COMMON_DEFS
     JUCE_WEB_BROWSER=0
@@ -880,7 +884,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
   set(CHRONOZ_UI_SOURCES
     plugins/chronoz/plugin/ChronozProcessor.cpp
     plugins/chronoz/plugin/ChronozEditor.cpp
-    shared/ChainedUpTheme.cpp
+    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
     shared/ChainedUpPresets.cpp)
   target_sources(Chronoz PRIVATE ${CHRONOZ_UI_SOURCES})
   target_include_directories(Chronoz PRIVATE
@@ -938,7 +942,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
   set(VAULTZ_UI_SOURCES
     plugins/vaultz/plugin/VaultzProcessor.cpp
     plugins/vaultz/plugin/VaultzEditor.cpp
-    shared/ChainedUpTheme.cpp)
+    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES})
   set(VAULTZ_COMMON_DEFS
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
