@@ -7,13 +7,13 @@ set -euo pipefail
 # and install directly from Chained Up Audio Hub.
 #
 # Usage:
-#   ./tools/package-prerelease.sh [--skip-build] [--no-licensing] [--arch "arm64;x86_64"] [--version 2.0.3]
+#   ./tools/package-prerelease.sh [--skip-build] [--no-licensing] [--arch "arm64;x86_64"] [--version 2.0.4]
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SKIP_BUILD=0
 ENABLE_LICENSING="ON"
 OSX_ARCH="arm64;x86_64"
-VERSION="2.0.3"
+VERSION="2.0.4"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -199,6 +199,9 @@ INSTALL THE PLUG-INS
 8. Rescan plug-ins: Ableton (Settings > Plug-Ins > Rescan), FL Studio
    (Options > Manage plugins > Find installed plugins), or restart Logic.
 EOF
+
+mkdir -p "$STAGE_DIR/Studio V5 4K"
+cp "$ROOT_DIR"/docs/mockups/studio-v5/screenshots/4k/*.png "$STAGE_DIR/Studio V5 4K/"
 
 echo "==> Creating archive $ZIP_PATH..."
 ditto -c -k --sequesterRsrc --keepParent "$STAGE_DIR" "$ZIP_PATH"
