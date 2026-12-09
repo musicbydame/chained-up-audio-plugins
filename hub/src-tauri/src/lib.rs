@@ -242,7 +242,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // never-chosen finish: save the Frost default so the plug-ins (which fall back to Chrome) match
+            // never-chosen finish: save the Frost default so the plug-ins match
             if !paths::finish_file_path().exists() {
                 let _ = theme::write_finish(Finish::Frost);
             }

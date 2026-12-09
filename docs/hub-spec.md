@@ -57,7 +57,7 @@ Support the suite's 3 hardware finishes as CSS custom properties (`[data-finish=
 | `--ok` | `#34d399` | `#34d399` | `#34d399` |
 | `--warn` | `#f59e0b` | `#f59e0b` | `#f59e0b` |
 
-> **Sync contract:** `shared/ChainedUpTheme.cpp` reads and writes `~/Library/Application Support/Chained Up Audio/finish.txt` containing `chrome`, `frost`, or `lime` (lowercase). Open plugins poll this file once per second (`FinishPicker::timerCallback`), so writing it from the Hub live-updates every open Chained Up plugin in Ableton/Logic.
+> The Hub saves the selected finish as `chrome`, `frost`, or `lime` in `~/Library/Application Support/Chained Up Audio/finish.txt`. Open editors share a reader per loaded plug-in and crossfade when the preference changes.
 
 ---
 

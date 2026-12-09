@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrent } from "@tauri-apps/plugin-deep-link";
@@ -77,7 +78,7 @@ export function App() {
     if (isTauriRuntime()) getVersion().then(setVersion).catch(() => {});
   }, [loadState]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.setAttribute("data-finish", finish);
   }, [finish]);
 
@@ -126,9 +127,12 @@ export function App() {
   }, [loadState, notify]);
 
   const handleFinishChange = async (finish: Finish) => {
-    setSuite((prev) => (prev ? { ...prev, activeFinish: finish } : prev));
     try {
       await setFinish(finish);
+      const update = () => setSuite((prev) => (prev ? { ...prev, activeFinish: finish } : prev));
+      if (document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+        document.startViewTransition(() => flushSync(update));
+      else update();
       notify(`Finish: ${finish.toUpperCase()}`);
     } catch (e) {
       notify(String(e));
