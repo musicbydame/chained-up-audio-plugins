@@ -1,32 +1,71 @@
 #include "ChainedUpWindow.h"
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/QuartzCore.h>
 
 namespace cua {
 
-void blendHostTitleBar(juce::Component& editor) {
+bool blendHostTitleBar(juce::Component& editor, int designW, int designH) {
     auto* peer = editor.getPeer();
-    const int w = editor.getWidth();
-    if (peer == nullptr || w <= 0) return;
-    NSWindow* win = [(NSView*) peer->getNativeHandle() window];
-    if (win == nil || (win.styleMask & NSWindowStyleMaskTitled) == 0) return;
+    if (peer == nullptr || editor.getWidth() <= 0) return false;
+    NSView* view = (NSView*) peer->getNativeHandle();
+    NSWindow* win = view.window;
+    if (win == nil) return false;
+    if ((win.styleMask & NSWindowStyleMaskTitled) == 0) return true; // nothing to blend
+    NSView* bar = [win standardWindowButton:NSWindowCloseButton].superview;
+    if (bar == nil || bar.bounds.size.height <= 0) return false;
 
-    // the editor's top pixel row, tiled up through the title bar, so the seam disappears
-    const auto row = editor.createComponentSnapshot({ 0, 0, w, 1 }, false, 1.0f);
-    NSBitmapImageRep* rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil pixelsWide:w pixelsHigh:1 bitsPerSample:8
+    // strip in design units: the editor's top edge meets the bar's bottom edge
+    const NSRect inWin = [view convertRect:view.bounds toView:nil];
+    // only when the editor meets the title bar; hosts with their own toolbar above it (Logic) keep theirs
+    if (std::abs(NSMaxY(inWin) - NSMaxY(win.contentLayoutRect)) > 1.0) return true;
+    const CGFloat barW = bar.bounds.size.width, barH = bar.bounds.size.height, bs = win.backingScaleFactor;
+    const float scale = (float) editor.getWidth() / (float) designW;
+    const int pw = juce::roundToInt(barW * bs), ph = juce::roundToInt(barH * bs);
+    juce::Image img(juce::Image::RGB, pw, ph, false);
+    {
+        juce::Graphics g(img);
+        g.addTransform(juce::AffineTransform::scale(scale).translated((float) inWin.origin.x, (float) barH).scaled((float) bs));
+        const juce::Rectangle<float> strip((float) -inWin.origin.x / scale, (float) -barH / scale, (float) barW / scale, (float) barH / scale);
+        Cua::studio::paintTitleStrip(g, strip, (float) designW, (float) designH);
+    }
+
+    NSBitmapImageRep* rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil pixelsWide:pw pixelsHigh:ph bitsPerSample:8
                                                                 samplesPerPixel:3 hasAlpha:NO isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
-                                                                    bytesPerRow:w * 3 bitsPerPixel:24] autorelease];
-    unsigned char* px = rep.bitmapData;
-    for (int x = 0; x < w; ++x) {
-        const auto c = row.getPixelAt(x, 0);
-        px[x * 3] = c.getRed(); px[x * 3 + 1] = c.getGreen(); px[x * 3 + 2] = c.getBlue();
+                                                                    bytesPerRow:pw * 3 bitsPerPixel:24] autorelease];
+    {
+        const juce::Image::BitmapData px(img, juce::Image::BitmapData::readOnly);
+        unsigned char* out = rep.bitmapData;
+        for (int y = 0; y < ph; ++y)
+            for (int x = 0; x < pw; ++x, out += 3) {
+                const auto c = px.getPixelColour(x, y);
+                out[0] = c.getRed(); out[1] = c.getGreen(); out[2] = c.getBlue();
+            }
     }
     rep = [rep bitmapImageRepByRetaggingWithColorSpace:NSColorSpace.sRGBColorSpace];
-    NSImage* img = [[[NSImage alloc] initWithSize:NSMakeSize(w, 1)] autorelease];
-    [img addRepresentation:rep];
+
+    // a layer, not a view: it never takes the clicks that drag the window
+    bar.wantsLayer = YES;
+    CALayer* layer = nil;
+    for (CALayer* l in bar.layer.sublayers)
+        if ([l.name isEqualToString:@"cua.titlestrip"]) layer = l;
+    if (layer == nil) {
+        layer = [CALayer layer];
+        layer.name = @"cua.titlestrip";
+        layer.contentsGravity = kCAGravityResize;
+        layer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+        [bar.layer insertSublayer:layer atIndex:0];
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES]; // no fade on every resize step
+    layer.frame = bar.layer.bounds;
+    layer.contents = (id) rep.CGImage;
+    [CATransaction commit];
 
     win.titlebarAppearsTransparent = YES;
     win.titleVisibility = NSWindowTitleHidden;
-    win.backgroundColor = [NSColor colorWithPatternImage:img];
+    Cua::studio::setChassisInTitleBar(true);
+    editor.repaint();
+    return true;
 }
 
 } // namespace cua

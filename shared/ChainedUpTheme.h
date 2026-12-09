@@ -99,6 +99,10 @@ namespace studio {
 inline constexpr int kW = 1160, kH = 740, kHeaderH = 48, kFooterH = 40, kPad = 16;
 // Atmosphere, header rail, the control deck from deckY down to the footer, and the footer.
 void paintChassis(juce::Graphics&, juce::Rectangle<int> bounds, int deckY);
+// The host's title bar above a W x H chassis (strip has y < 0): atmosphere continued, top rim on top.
+void paintTitleStrip(juce::Graphics&, juce::Rectangle<float> strip, float W, float H);
+// On: the title bar carries the top rim, so paintChassis leaves it off (no line at the seam).
+void setChassisInTitleBar(bool);
 // Brand tile (24 px) and Bolden wordmark at the header's left.
 void paintBrand(juce::Graphics&, const juce::String& name);
 // "CHAINED UP AUDIO" + star, centred in the footer.

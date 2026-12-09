@@ -567,14 +567,13 @@ const Atmo kAtmo[3] = {
 };
 
 Colour rgba(const uint8* c, float a) { return Colour(c[0], c[1], c[2], a); }
-} // namespace
 
-void paintChassis(Graphics& g, Rectangle<int> bounds, int deckY) {
-    const auto r = bounds.toFloat();
-    const float W = r.getWidth(), H = r.getHeight();
+bool rimInTitleBar = false; // the host's title bar carries the top rim (setChassisInTitleBar)
+
+// Base, four studio light ribbons and grain over `r`, lit for a W x H chassis at the origin. The
+// lights are analytic, so painting above y = 0 continues the chassis seamlessly.
+void paintAtmosphere(Graphics& g, Rectangle<float> r, float W, float H) {
     const auto& s = kAtmo[current == Finish::Sunset ? 0 : (int) current];
-
-    // atmosphere: base, four studio light ribbons, grain (paintChassisAtmosphere in the mock-up)
     g.setColour(Colour(s.base));
     g.fillRect(r);
     ellipticalLight(g, W * 0.24f, -H * 0.04f, W * 0.52f, H * 0.22f, -0.14f,
@@ -587,6 +586,38 @@ void paintChassis(Graphics& g, Rectangle<int> bounds, int deckY) {
                     { { 0.0f, rgba(s.mid, 0.16f) }, { 0.48f, rgba(s.deep, 0.15f) }, { 1.0f, rgba(s.deep, 0.0f) } });
     g.setTiledImageFill(grainTile(), 0, 0, 0.5f);
     g.fillRect(r);
+}
+
+// anodised top-rim catchlight, 1 px at y
+void paintTopRim(Graphics& g, float y, float W) {
+    ColourGradient top(Colours::transparentBlack, 0, 0, Colours::transparentBlack, W, 0, false);
+    top.addColour(0.06, Colours::white.withAlpha(0.14f));
+    top.addColour(0.22, rimCatch);
+    top.addColour(0.34, Colours::white.withAlpha(0.42f));
+    top.addColour(0.46, rimWarm);
+    top.addColour(0.74, Colours::white.withAlpha(0.10f));
+    g.setGradientFill(top);
+    g.fillRect(0.0f, y, W, 1.0f);
+}
+} // namespace
+
+void setChassisInTitleBar(bool on) {
+    if (on == rimInTitleBar) return;
+    rimInTitleBar = on;
+    ++gen; // re-render cached chassis images without the rim
+}
+
+void paintTitleStrip(Graphics& g, Rectangle<float> strip, float W, float H) {
+    paintAtmosphere(g, strip, W, H);
+    g.setColour(Colours::white.withAlpha(0.025f)); // the header sheen's value at y = 0
+    g.fillRect(strip);
+    paintTopRim(g, strip.getY(), W);
+}
+
+void paintChassis(Graphics& g, Rectangle<int> bounds, int deckY) {
+    const auto r = bounds.toFloat();
+    const float W = r.getWidth(), H = r.getHeight();
+    paintAtmosphere(g, r, W, H);
 
     // header rail: faint top sheen, dark edge with a seam under it
     const float hb = (float) kHeaderH;
@@ -633,15 +664,7 @@ void paintChassis(Graphics& g, Rectangle<int> bounds, int deckY) {
     g.setColour(seam);
     g.fillRect(0.0f, fy + 1.0f, W, 1.0f);
 
-    // anodised top-rim catchlight
-    ColourGradient top(Colours::transparentBlack, 0, 0, Colours::transparentBlack, W, 0, false);
-    top.addColour(0.06, Colours::white.withAlpha(0.14f));
-    top.addColour(0.22, rimCatch);
-    top.addColour(0.34, Colours::white.withAlpha(0.42f));
-    top.addColour(0.46, rimWarm);
-    top.addColour(0.74, Colours::white.withAlpha(0.10f));
-    g.setGradientFill(top);
-    g.fillRect(0.0f, 0.0f, W, 1.0f);
+    if (!rimInTitleBar) paintTopRim(g, 0.0f, W);
 }
 
 void paintBrand(Graphics& g, const String& name) {
