@@ -135,9 +135,6 @@ export function PluginsView({
               alt={previewPlugin.catalog.productName}
               className="preview-img"
             />
-            <p style={{ margin: "14px 0 0", fontSize: 13.5, color: "var(--dim)" }}>
-              {previewPlugin.catalog.tagline}
-            </p>
           </div>
         </div>
       )}

@@ -472,7 +472,7 @@ select {
   max-width: 100%;
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--ink-3);
   line-height: 1.1;
