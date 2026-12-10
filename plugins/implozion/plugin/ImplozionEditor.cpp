@@ -383,7 +383,6 @@ ImplozionPanel::ImplozionPanel(ImplozionAudioProcessor& p)
         control.attach(s, id, proc.presetManager().excludes(id) ? nullptr : &proc.undo);
     };
 
-    header.logoGlow = false;
     attach(triggerSeg, IzIds::trigger);
     triggerSeg.setTooltip("What marks a hit: the audio crossing the threshold, or MIDI notes (route a MIDI clip to IMPLOZION)");
     attach(liveListen, IzIds::liveListen);

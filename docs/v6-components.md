@@ -26,7 +26,7 @@ Editor shell: copy STARBURZT's `StarburztEditor` (kMinW 960, `cua::lockAspect`, 
 
 | Class | Use |
 |-------|-----|
-| `Header(name, logo, presets, apvts, undo)` | Logo + name, preset box, A/B, save, undo/redo. Required in every plug-in, including those that had no presets or undo. Put the plug-in's own header controls in `header.right` (left to right; give each its size first: `setSize(naturalWidth(), 28)`). Logo: `v6::loadImage(CuaV6Data::<name>96_png, CuaV6Data::<name>96_pngSize)` and `header.logoGlow = false` (the glow is for UMBRA's Borealis mark). |
+| `Header(name, logo, presets, apvts, undo)` | Logo + name, preset box, A/B, save, undo/redo. Required in every plug-in, including those that had no presets or undo. Put the plug-in's own header controls in `header.right` (left to right; give each its size first: `setSize(naturalWidth(), 28)`). Logo: `v6::loadImage(CuaV6Data::<name>96_png, CuaV6Data::<name>96_pngSize)`. |
 | `Footer` | `footer.left` = buttons (BYPASS, DELTA...), `footer.right` = bars and `Leds`. Sizes first: buttons `naturalWidth() x 24`, bars `naturalWidth() x 15`, LEDs 70 x 9. |
 | `Seg(labels, Style)` | Segmented switch. `attach(apvts, id, undo)` for a choice/bool parameter (index = value). Deck size: `{ 11.5f, 10, 30 }` and `setFixedWidth(140)`; header: default style, height 28. Or drive it with `current` / `pick` / `lit` callbacks. |
 | `Button(label, Style)` | `.btn`. Toggle with status dot (deck): `{ 11, 9, 26, 6, true }`. Footer: `{ 10.5f, 10, 24 }`. Header: default style. `attach` to a bool parameter or use `isOn` / `onClick`. |

@@ -21,7 +21,6 @@ StarburztPanel::StarburztPanel(StarburztProcessor& p)
       leds(p.outLevel) {
     auto& s = proc.apvts;
     auto* u = &proc.undo;
-    header.logoGlow = false;
 
     // header right: window and resolution change the latency, so they are not automatable or in presets / A/B
     window.attach(s, SbIDs::window, nullptr);

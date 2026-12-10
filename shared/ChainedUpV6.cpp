@@ -640,17 +640,6 @@ void Header::paint(Graphics& g) {
     const Rectangle<float> lr(16, 11.5f, 32, 32);
     if (logo.isValid()) {
         g.setOpacity(1.0f); // drawImage uses the current colour's alpha
-        // drop-shadow(0 0 8px rgba(72,190,255,.35)): a blurred copy of the mark under it
-        const float sc = jlimit(1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
-        if (logoGlow && (glowImage.isNull() || std::abs(glowScale - sc) > 1e-3f)) {
-            const int pad = roundToInt(16 * sc), px = roundToInt(32 * sc);
-            Image src(Image::ARGB, px + 2 * pad, px + 2 * pad, true);
-            { Graphics sg(src); sg.drawImage(logo, Rectangle<float>((float) pad, (float) pad, (float) px, (float) px)); }
-            glowImage = Image(Image::ARGB, src.getWidth(), src.getHeight(), true);
-            { Graphics gg(glowImage); DropShadow(col::cryoA(0.35f), roundToInt(8 * sc), {}).drawForImage(gg, src); }
-            glowScale = sc;
-        }
-        if (logoGlow) g.drawImageTransformed(glowImage, AffineTransform::scale(1.0f / glowScale).translated(lr.getX() - 16, lr.getY() - 16));
         g.setImageResamplingQuality(Graphics::highResamplingQuality);
         g.drawImage(logo, lr);
     }

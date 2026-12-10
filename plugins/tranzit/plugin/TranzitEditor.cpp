@@ -946,7 +946,6 @@ TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
       scope(p), leds(p.outLevel) {
     auto& s = proc.apvts;
     auto* u = &proc.undo;
-    header.logoGlow = false;
     auto bind = [&](auto& c, const char* id, const char* tip) { c.attach(s, id, u); c.setTooltip(tip); };
 
     listen.attach(s, TzIds::listen, nullptr);

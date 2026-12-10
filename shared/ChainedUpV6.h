@@ -300,7 +300,6 @@ private:
 class Header : public juce::Component {
 public:
     Header(juce::String name, juce::Image logo, cua::PresetSource&, APVTS&, juce::UndoManager&);
-    bool logoGlow = true; // the Borealis mark glows; a plug-in's own icon tile does not
     std::vector<juce::Component*> right; // left to right, ending 16 px from the edge, 10 px apart
     std::vector<float> rightWidths;      // same order; 0 = the component's current width
     void paint(juce::Graphics&) override;
@@ -310,8 +309,7 @@ public:
 private:
     juce::Rectangle<float> grp;
     juce::String name;
-    juce::Image logo, glowImage;
-    float glowScale = 0;
+    juce::Image logo;
     PresetBox preset;
     ABSlots ab;
     Seg abSeg;

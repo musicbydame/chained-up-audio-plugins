@@ -868,7 +868,6 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
     proc_.waveformChanged.addChangeListener(this);
 
     // ---- Header ----
-    header_.logoGlow = false;
     editTagsBtn_.setTooltip("Re-tag the selected sample or pack (Author, Pack, Type, Loops/One-Shots).");
     editTagsBtn_.onClick = [this] {
         vaultz::SampleRecord rec;

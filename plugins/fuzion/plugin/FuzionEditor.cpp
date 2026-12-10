@@ -397,7 +397,6 @@ FuzionPanel::FuzionPanel(FuzionAudioProcessor& p)
     const auto attach = [&](auto& control, const char* id) {
         control.attach(s, id, p.presetManager().excludes(id) ? nullptr : &p.undo);
     };
-    header.logoGlow = false;
     header.right = { &xover, &mode };
     xover.setSize(roundToInt(xover.naturalWidth()), 16);
     mode.setSize(roundToInt(mode.naturalWidth()), 28);

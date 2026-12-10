@@ -495,7 +495,6 @@ ChronozPanel::ChronozPanel(ChronozAudioProcessor& p)
     };
 
     // Header
-    header.logoGlow = false;
     addAndMakeVisible(header);
     attach(loopBtn, CzIds::loop);
     loopBtn.setTooltip("Loop warped vocal cleanly on bar boundaries");
