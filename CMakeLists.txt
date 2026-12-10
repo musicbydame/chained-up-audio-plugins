@@ -366,7 +366,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     assets/fonts/plex/IBMPlexSans-Regular.ttf assets/fonts/plex/IBMPlexSans-Medium.ttf
     assets/fonts/plex/IBMPlexSans-SemiBold.ttf assets/fonts/plex/IBMPlexMono-Regular.ttf
     assets/fonts/plex/IBMPlexMono-Medium.ttf
-    plugins/umbra/assets/umbra-b2-borealis-128.png
+    assets/icons/v6/umbra-96.png
     assets/icons/v6/chronoz-96.png assets/icons/v6/eclipze-96.png assets/icons/v6/fuzion-96.png
     assets/icons/v6/implozion-96.png assets/icons/v6/pryzm-96.png assets/icons/v6/quazar-96.png
     assets/icons/v6/seizmic-96.png assets/icons/v6/starburzt-96.png assets/icons/v6/tranzit-96.png

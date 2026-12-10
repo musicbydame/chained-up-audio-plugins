@@ -23,7 +23,7 @@ const v6::RangeIds kRange { ParamIDs::focusLoOn, ParamIDs::focusLo, ParamIDs::fo
 
 UmbraPanel::UmbraPanel(UmbraAudioProcessor& p)
     : proc(p),
-      header("UMBRA", v6::loadImage(CuaV6Data::umbrab2borealis128_png, CuaV6Data::umbrab2borealis128_pngSize), p.presetManager(), p.apvts, p.undo),
+      header("UMBRA", v6::loadImage(CuaV6Data::umbra96_png, CuaV6Data::umbra96_pngSize), p.presetManager(), p.apvts, p.undo),
       display(p), passband(p.apvts, kRange, &p.undo), loRead(p.apvts, kRange, false, &p.undo), hiRead(p.apvts, kRange, true, &p.undo), leds(p.outLevel) {
     auto& s = proc.apvts;
     auto* u = &proc.undo;
