@@ -29,20 +29,7 @@ struct PX_ {
 };
 const PX_& PX() { static PX_ p; return p; }
 
-// Catmull-Rom through every point (smoothPath / cua::spec::addSmooth)
-void smoothPath(Path& p, const float* xs, const float* ys, int n, bool startNew = true) {
-    if (startNew) p.startNewSubPath(xs[0], ys[0]); else p.lineTo(xs[0], ys[0]);
-    const float k = 1.0f / 6.0f;
-    for (int i = 0; i < n - 1; ++i) {
-        const int i0 = jmax(0, i - 1), i3 = jmin(n - 1, i + 2);
-        p.cubicTo(xs[i] + (xs[i + 1] - xs[i0]) * k, ys[i] + (ys[i + 1] - ys[i0]) * k,
-                  xs[i + 1] - (xs[i3] - xs[i]) * k, ys[i + 1] - (ys[i3] - ys[i]) * k, xs[i + 1], ys[i + 1]);
-    }
-}
-
 Colour crestColour(float a) { return col::rgba(205, 216, 232, 0.62f * sstep(0.05f, 0.45f, a)); }
-
-ColourGradient activityStroke(const float* act, Colour (*fn)(float)) { return v6::activityGradient(PL, PX().x, act, SpectrumDisplay::P, fn); }
 
 float raw(UmbraAudioProcessor& p, const char* id) { return p.apvts.getRawParameterValue(id)->load(); }
 } // namespace
@@ -259,7 +246,7 @@ void SpectrumDisplay::paint(Graphics& g) {
         // input body
         Path body;
         body.startNewSubPath(px[0], PL.getBottom());
-        smoothPath(body, px, yIn, P, false);
+        v6::smoothLines(body, px, yIn, P, false);
         body.lineTo(px[P - 1], PL.getBottom());
         body.closeSubPath();
         ColourGradient bg(col::rgba(150, 165, 190, 0.11f), 0, PL.getY() + PL.getHeight() * 0.18f, Colours::transparentBlack, 0, PL.getBottom(), false);
@@ -270,7 +257,7 @@ void SpectrumDisplay::paint(Graphics& g) {
         // 1. calm unlit base contours across the whole plot
         auto stroke = [&](const float* ys, Colour c, float w) {
             Path p;
-            smoothPath(p, px, ys, P);
+            v6::smoothLines(p, px, ys, P);
             g.setColour(c);
             g.strokePath(p, PathStrokeType(w));
         };
@@ -282,17 +269,12 @@ void SpectrumDisplay::paint(Graphics& g) {
         if (r && xHi > xLo) {
             Graphics::ScopedSaveState s2(g);
             g.reduceClipRegion(Rectangle<float>(xLo, PL.getY(), xHi - xLo, PL.getHeight()).toNearestIntEdges());
-            {   // un-suppressed input crest over the carved cuts
-                Path p;
-                smoothPath(p, px, yIn, P);
-                g.setGradientFill(activityStroke(act, crestColour));
-                g.strokePath(p, PathStrokeType(1.2f));
-            }
-            pocket.paint(g, PL, PX().x, yIn, yOut, smGr, P, xLo, xHi);
+            v6::strokeActive(g, PL, px, yIn, act, P, 1.2f, 0.05f, crestColour); // un-suppressed input crest over the carved cuts
+            pocket.paint(g, PL, PX().x, yIn, yOut, smGr, P, xLo, xHi, act);
             {   // GR curtain hanging from 0 dB
                 Path c;
                 c.startNewSubPath(xLo, PL.getY());
-                smoothPath(c, px, yGr, P, false);
+                v6::smoothLines(c, px, yGr, P, false);
                 c.lineTo(xHi, PL.getY());
                 c.closeSubPath();
                 ColourGradient cg(col::cryoA(0.03f), 0, PL.getY(), col::rgba(155, 228, 255, 0.38f), 0, yForGr(-14), false);
@@ -300,13 +282,13 @@ void SpectrumDisplay::paint(Graphics& g) {
                 g.setGradientFill(cg);
                 g.fillPath(c);
             }
-            strokeGlowPasses(g, yGr, 1.15f);
-            strokeGlowPasses(g, yOut, 1.6f);
+            v6::strokeGlowCurve(g, PL, px, yGr, act, P, 1.15f);
+            v6::strokeGlowCurve(g, PL, px, yOut, act, P, 1.6f, false);
         }
 
         if (holdEnabled) {
             Path p, dashed;
-            smoothPath(p, px, yHold, P);
+            v6::smoothLines(p, px, yHold, P);
             const float dash[] = { 2.0f, 3.0f };
             PathStrokeType(1.0f).createDashedStroke(dashed, p, dash, 2);
             g.setColour(col::rgba(225, 235, 248, 0.38f));
@@ -340,11 +322,6 @@ void SpectrumDisplay::paint(Graphics& g) {
     }
 }
 
-void SpectrumDisplay::strokeGlowPasses(Graphics& g, const float* ys, float width) {
-    Path p;
-    v6::smoothLines(p, PX().x, ys, P);
-    v6::strokeGlow(g, p, width, PL, PX().x, act, P);
-}
 
 
 

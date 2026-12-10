@@ -79,6 +79,13 @@ void stageScale(juce::Graphics&, const juce::String&, float x, float y, juce::Ju
 // without, the whole curve is lit.
 void strokeGlow(juce::Graphics&, const juce::Path&, float width, juce::Rectangle<float> plot = {}, const float* xs = nullptr,
                 const float* act = nullptr, int n = 0);
+// The same over curve points, stroking only where each pass is visible: use this for live curves
+// (a glow stroked over its transparent stretches was half of UMBRA's paint time).
+void strokeGlowCurve(juce::Graphics&, juce::Rectangle<float> plot, const float* xs, const float* ys, const float* act, int n, float width,
+                     bool halo = true); // halo false: the curve already has one from PocketGlow
+// One such pass: the curve's stretches where act > floor, in the colours of fn(act).
+void strokeActive(juce::Graphics&, juce::Rectangle<float> plot, const float* xs, const float* ys, const float* act, int n, float width,
+                  float floor, juce::Colour (*fn)(float));
 juce::Colour glowHaloColour(float act);
 juce::Colour glowLitColour(float act);
 juce::Colour glowCoreColour(float act);
@@ -90,15 +97,17 @@ void pill(juce::Graphics&, juce::Rectangle<float> plot, const juce::String&, flo
 // output (pocket) and a waterfall below it (bleed), or a lift above a boosted one. Rendered into a
 // bitmap at device resolution, only the touched rows cleared, drawn once. px / yIn / yOut are the
 // n curve points in plot coordinates; gainDb (< 0 cut) brightens the pocket.
+// With act (0..1 per point) it also lays the 8.5 px halo along yOut here, where light can add up as
+// in the prototype ("lighter", which JUCE can't stroke): then call strokeGlowCurve with halo = false.
 class PocketGlow {
 public:
     void paint(juce::Graphics&, juce::Rectangle<float> plot, const float* px, const float* yIn, const float* yOut,
-               const float* gainDb, int n, float xLo, float xHi);
+               const float* gainDb, int n, float xLo, float xHi, const float* act = nullptr);
 private:
     juce::Image img;
     juce::Rectangle<int> dirty;
 };
-// Catmull-Rom through the points, as lines (4 per span): CoreGraphics strokes these far faster.
+// Catmull-Rom through the points, as lines (2 per span): CoreGraphics strokes these far faster.
 void smoothLines(juce::Path&, const float* xs, const float* ys, int n, bool startNew = true); // 16 x 16 viewBox
 extern const char* const kIconSave;
 extern const char* const kIconUndo;

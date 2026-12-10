@@ -48,9 +48,11 @@ middle knob row y 546.5 (557.5 with a 26 px toggle row at y 520 above it); right
   display: `{ 48, 44, 1068, 360 }` (STARBURZT: `{ 48, 44, 1068, 258 }` plus a lane under it).
 - Static parts into a cached image at device scale (see `paintStatic` in UMBRA / STARBURZT):
   `stageFreqGrid`, `stageLine`, `stageScale`, `legend(g, 18, 13, {...})`.
-- Curves: `smoothLines` (never cubic `Path`s; stroking cubics was most of the UI thread), base
-  contours in grey, `strokeGlow(g, path, width, plot, xs, act, n)` for the lit curve (act 0..1 per
-  point: where the plug-in is working), `PocketGlow` for cut/boost light, `pill` for readouts.
+- Curves: `smoothLines` (never cubic `Path`s), base contours in grey, then
+  `PocketGlow::paint(..., act)` for cut/boost light including the output line's halo, and
+  `strokeGlowCurve(g, plot, xs, ys, act, n, width, halo)` for lit curves (act 0..1 per point: where
+  the plug-in is working; halo false for the curve PocketGlow already lit). `strokeGlow` is for a
+  fixed, fully lit path. `pill` for readouts.
 - Non-spectral displays (waveforms, steps, browsers): same well, grid lines `white(.026/.058)`,
   mono 10.5 labels `#6a7383`, cryo `#48beff` for what is active, white core for the main trace.
 - Keep `VBlank60`, `AdaptiveRate`, `RedrawGate` and the static cache. Nothing redraws when still.

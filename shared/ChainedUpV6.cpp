@@ -811,18 +811,44 @@ void pill(Graphics& g, Rectangle<float> pl, const String& t, float x, float y, i
     text(g, t, r.withTrimmedLeft(9).translated(0, 0.5f), f, Colour(0xffe9eef6).withMultipliedAlpha(alpha), Justification::centredLeft);
 }
 
-void smoothLines(Path& p, const float* xs, const float* ys, int n, bool startNew) {
-    if (startNew) p.startNewSubPath(xs[0], ys[0]); else p.lineTo(xs[0], ys[0]);
-    for (int i = 0; i < n - 1; ++i) {
+namespace {
+// points first..last of the curve through all n (so a stretch matches the whole curve exactly)
+void smoothSpan(Path& p, const float* xs, const float* ys, int n, int first, int last, bool startNew) {
+    if (startNew) p.startNewSubPath(xs[first], ys[first]); else p.lineTo(xs[first], ys[first]);
+    for (int i = first; i < last; ++i) {
         const int i0 = jmax(0, i - 1), i3 = jmin(n - 1, i + 2);
-        const float x1 = xs[i] + (xs[i + 1] - xs[i0]) / 6, y1 = ys[i] + (ys[i + 1] - ys[i0]) / 6;
-        const float x2 = xs[i + 1] - (xs[i3] - xs[i]) / 6, y2 = ys[i + 1] - (ys[i3] - ys[i]) / 6;
-        for (int k = 1; k <= 4; ++k) {
-            const float t = (float) k / 4, u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
-            p.lineTo(a * xs[i] + b * x1 + c * x2 + d * xs[i + 1], a * ys[i] + b * y1 + c * y2 + d * ys[i + 1]);
-        }
+        // the cubic's midpoint: within 0.1 px of the curve at the spacing displays use (~4 px)
+        const float y1 = ys[i] + (ys[i + 1] - ys[i0]) / 6, y2 = ys[i + 1] - (ys[i3] - ys[i]) / 6;
+        const float x1 = xs[i] + (xs[i + 1] - xs[i0]) / 6, x2 = xs[i + 1] - (xs[i3] - xs[i]) / 6;
+        p.lineTo((xs[i] + 3 * (x1 + x2) + xs[i + 1]) / 8, (ys[i] + 3 * (y1 + y2) + ys[i + 1]) / 8);
+        p.lineTo(xs[i + 1], ys[i + 1]);
     }
 }
+} // namespace
+
+void strokeActive(Graphics& g, Rectangle<float> pl, const float* xs, const float* ys, const float* act, int n, float width, float floor,
+                  Colour (*fn)(float)) {
+    Path p;
+    for (int i = 0; i < n; ++i) {
+        if (act[i] <= floor) continue;
+        const int first = jmax(0, i - 1);
+        while (i < n && act[i] > floor) ++i;
+        const int last = jmin(n - 1, i);
+        if (last > first) smoothSpan(p, xs, ys, n, first, last, true);
+    }
+    if (p.isEmpty()) return;
+    g.setGradientFill(activityGradient(pl, xs, act, n, fn));
+    g.strokePath(p, PathStrokeType(width, PathStrokeType::curved, PathStrokeType::rounded));
+}
+
+void strokeGlowCurve(Graphics& g, Rectangle<float> pl, const float* xs, const float* ys, const float* act, int n, float width, bool halo) {
+    // floors: where each pass's colour reaches zero alpha
+    if (halo) strokeActive(g, pl, xs, ys, act, n, 8.5f, 0.05f, glowHaloColour);
+    strokeActive(g, pl, xs, ys, act, n, width + 0.65f, 0.03f, glowLitColour);
+    strokeActive(g, pl, xs, ys, act, n, 1.25f, 0.30f, glowCoreColour);
+}
+
+void smoothLines(Path& p, const float* xs, const float* ys, int n, bool startNew) { smoothSpan(p, xs, ys, n, 0, n - 1, startNew); }
 
 String hzText(double f) {
     return f >= 1000.0 ? String(f / 1000.0, f >= 10000.0 ? 1 : 2) + " kHz" : String(roundToInt(f)) + " Hz";
@@ -988,7 +1014,7 @@ const Strip& boostStrip() { static Strip s { { 0, 216, 245, 255, 0.88f }, { 0.28
 // then a waterfall below it (bleed), or a lift above it for an output boost. Rendered into one
 // bitmap at device resolution and drawn once.
 void PocketGlow::paint(Graphics& g, Rectangle<float> PL, const float* px, const float* yIn, const float* yOut, const float* gainDb,
-                       int P, float xLo, float xHi) {
+                       int P, float xLo, float xHi, const float* act) {
     const float sc = jlimit(1.0f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
     const int W = roundToInt(PL.getWidth() * sc) + 2, H = roundToInt(PL.getHeight() * sc) + 2;
     if (img.getWidth() != W || img.getHeight() != H) { img = Image(Image::ARGB, W, H, true); dirty = {}; }
@@ -1036,6 +1062,43 @@ void PocketGlow::paint(Graphics& g, Rectangle<float> PL, const float* px, const 
         } else if (drop < -0.5f) {
             const float lift = -drop;
             column(x0, x1, yo, lift + 14, boostStrip(), jlimit(0.0f, 1.0f, 0.45f + lift / 26));
+        }
+    }
+    if (act != nullptr) { // a round 8.5 px stroke of yOut: each column covers the discs centred near it
+        constexpr float R = 4.25f;
+        const int reach = (int) std::ceil(R * sc), a = jmax(0, (int) std::floor((xLo - PL.getX()) * sc)), b = jmin(W, (int) std::ceil((xHi - PL.getX()) * sc));
+        thread_local std::vector<float> cy, ca;
+        cy.resize((size_t) W); ca.resize((size_t) W);
+        int k = 0;
+        for (int i = 0; i < W; ++i) {
+            const float x = PL.getX() + ((float) i + 0.5f) / sc;
+            while (k < P - 2 && px[k + 1] < x) ++k;
+            const float t = jlimit(0.0f, 1.0f, (x - px[k]) / (px[k + 1] - px[k]));
+            const int k0 = jmax(0, k - 1), k3 = jmin(P - 1, k + 2); // the curve's own Catmull-Rom
+            const float y1 = yOut[k] + (yOut[k + 1] - yOut[k0]) / 6, y2 = yOut[k + 1] - (yOut[k3] - yOut[k]) / 6, u = 1 - t;
+            cy[(size_t) i] = u * u * u * yOut[k] + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * yOut[k + 1];
+            ca[(size_t) i] = 0.46f * sstep(0.05f, 0.65f, lerpf(act[k], act[k + 1], t));
+        }
+        for (int i = a; i < b; ++i) {
+            const float al = ca[(size_t) i];
+            if (al <= 0.002f) continue;
+            float top = 1e9f, bot = -1e9f;
+            for (int j = jmax(0, i - reach); j <= jmin(W - 1, i + reach); ++j) {
+                const float dx = (float) (j - i) / sc, h2 = R * R - dx * dx;
+                if (h2 <= 0.0f) continue;
+                const float h = std::sqrt(h2);
+                top = jmin(top, cy[(size_t) j] - h);
+                bot = jmax(bot, cy[(size_t) j] + h);
+            }
+            top = (top - PL.getY()) * sc; bot = (bot - PL.getY()) * sc;
+            const int r0 = jlimit(0, H, (int) std::floor(top)), r1 = jlimit(0, H, (int) std::ceil(bot));
+            for (int ry = r0; ry < r1; ++ry) {
+                const float c = al * 255.0f * jlimit(0.0f, 1.0f, jmin((float) ry + 1.0f, bot) - jmax((float) ry, top));
+                auto* p = reinterpret_cast<PixelARGB*>(bd.getPixelPointer(i, ry));
+                p->setARGB((uint8) jmin(255.0f, c + p->getAlpha()), (uint8) jmin(255.0f, c * (72.0f / 255.0f) + p->getRed()),
+                           (uint8) jmin(255.0f, c * (190.0f / 255.0f) + p->getGreen()), (uint8) jmin(255.0f, c + p->getBlue()));
+            }
+            if (r1 > r0) drawn = drawn.getUnion({ i, r0, 1, r1 - r0 });
         }
     }
     dirty = drawn;

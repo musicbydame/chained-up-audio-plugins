@@ -172,17 +172,15 @@ void StarburztDisplay::paint(Graphics& g) {
         g.fillPath(body);
 
         // calm base contours, the input crest where transients are shaped, then the light
-        Path in, out, curtainEdge;
+        Path in, out;
         v6::smoothLines(in, xs, yIn, P);
         v6::smoothLines(out, xs, yOut, P);
-        v6::smoothLines(curtainEdge, xs, yCh, P);
         g.setColour(col::rgba(154, 166, 186, 0.34f));
         g.strokePath(in, PathStrokeType(1.05f));
         g.setColour(col::rgba(162, 174, 192, 0.58f));
         g.strokePath(out, PathStrokeType(1.35f));
-        g.setGradientFill(v6::activityGradient(r, xs, act, P, crestColour));
-        g.strokePath(in, PathStrokeType(1.2f));
-        pocket.paint(g, r, xs, yIn, yOut, smCh, P, r.getX(), r.getRight());
+        v6::strokeActive(g, r, xs, yIn, act, P, 1.2f, 0.05f, crestColour);
+        pocket.paint(g, r, xs, yIn, yOut, smCh, P, r.getX(), r.getRight(), act);
 
         // the change curtain hanging from the top
         Path c;
@@ -194,8 +192,8 @@ void StarburztDisplay::paint(Graphics& g) {
         cg.addColour(0.55, col::cryoA(0.16f));
         g.setGradientFill(cg);
         g.fillPath(c);
-        v6::strokeGlow(g, curtainEdge, 1.15f, r, xs, act, P);
-        v6::strokeGlow(g, out, 1.6f, r, xs, act, P);
+        v6::strokeGlowCurve(g, r, xs, yCh, act, P, 1.15f);
+        v6::strokeGlowCurve(g, r, xs, yOut, act, P, 1.6f, false);
 
         // outside the multiband range nothing is processed: veil it, fading like the DSP does
         const auto veil = col::rgba(1, 2, 4, 0.58f);

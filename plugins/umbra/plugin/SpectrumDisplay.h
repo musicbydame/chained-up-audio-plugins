@@ -37,7 +37,6 @@ private:
     void tick();
     void timerCallback() override;
     void paintStatic(juce::Graphics&) const;
-    void strokeGlowPasses(juce::Graphics&, const float* ys, float width);
     void paintMarker(juce::Graphics&);
     void paintHover(juce::Graphics&, bool res);
     int handleNear(float x) const;
