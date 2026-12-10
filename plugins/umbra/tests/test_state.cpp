@@ -94,3 +94,21 @@ TEST(ab_compare_swaps_settings_but_not_quality) {
     CHECK(std::abs(value(ParamIDs::depth) - 12.0f) < 0.01f);
     CHECK(extra == "b");
 }
+
+TEST(undo_steps_over_quality) {
+    Juce juce;
+    UmbraAudioProcessor p;
+    p.undo.clearUndoHistory();
+    cua::v6::Binding depth, quality;
+    depth.bind(p.apvts, ParamIDs::depth, nullptr, &p.undo);
+    quality.bind(p.apvts, ParamIDs::quality, nullptr, nullptr);
+    const float before = raw(p, ParamIDs::depth);
+    depth.setValue(15.0f);
+    p.apvts.copyState(); // what the APVTS timer does: moves changed values into the undoable tree
+    quality.setValue(2.0f);
+    p.apvts.copyState();
+    CHECK(raw(p, ParamIDs::quality) > 1.5f);
+    CHECK(p.undo.undo());
+    CHECK(std::abs(raw(p, ParamIDs::depth) - before) < 0.01f); // one undo reaches DEPTH
+    CHECK(raw(p, ParamIDs::quality) > 1.5f);
+}

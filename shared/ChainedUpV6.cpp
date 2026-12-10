@@ -218,11 +218,20 @@ void Binding::bind(APVTS& s, const String& id, std::function<void()> onChange, U
     param = s.getParameter(id);
     jassert(param != nullptr);
     undo = u;
+    state = &s;
     attach = std::make_unique<ParameterAttachment>(*param, [cb = std::move(onChange)](float) { if (cb) cb(); }, undo);
     attach->sendInitialUpdate();
 }
 void Binding::begin() { if (attach) attach->beginGesture(); }
-void Binding::setNorm(float n) { if (attach) attach->setValueAsPartOfGesture(param->convertFrom0to1(jlimit(0.0f, 1.0f, n))); }
+void Binding::setNorm(float n) {
+    if (!attach) return;
+    attach->setValueAsPartOfGesture(param->convertFrom0to1(jlimit(0.0f, 1.0f, n)));
+    // The APVTS copies changed parameters into its tree on a timer, through its own UndoManager.
+    // Writing the value there first, without one, leaves it nothing to record.
+    if (undo == nullptr && state->undoManager != nullptr)
+        if (auto t = state->state.getChildWithProperty("id", param->getParameterID()); t.isValid())
+            t.setProperty("value", state->getRawParameterValue(param->getParameterID())->load(), nullptr);
+}
 void Binding::end() { if (attach) attach->endGesture(); }
 
 // ------------------------------------------------------------------------------------------- Seg

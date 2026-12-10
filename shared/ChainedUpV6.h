@@ -118,7 +118,8 @@ extern const char* const kIconRedo;
 // message thread.
 struct Binding {
     juce::RangedAudioParameter* param = nullptr;
-    juce::UndoManager* undo = nullptr;
+    juce::UndoManager* undo = nullptr; // null: this control's changes are not undoable
+    APVTS* state = nullptr;
     std::unique_ptr<juce::ParameterAttachment> attach;
     void bind(APVTS&, const juce::String& id, std::function<void()> onChange, juce::UndoManager*);
     float norm() const { return param != nullptr ? param->getValue() : 0.0f; }
