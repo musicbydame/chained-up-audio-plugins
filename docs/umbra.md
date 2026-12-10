@@ -46,8 +46,8 @@ Core only (no JUCE, fast): `cmake -S . -B build/core -DCHAINEDUP_BUILD_PLUGINS=O
 `umbra_state_tests` runs the real processor: old (2.0.7) sessions load as they were saved, fresh
 instances open with the V6 defaults, and A/B swaps the sound but not Quality.
 
-The plug-in passes [pluginval](https://github.com/Tracktion/pluginval) at strictness 10
-(VST3 and AU, including Steinberg's VST3 validator and auval).
+The V6 VST3 passes headless [pluginval](https://github.com/Tracktion/pluginval)
+at strictness 10. Use `auval` to check the installed AU.
 
 Tools: `umbra-render in.wav out.wav [--depth 8 …]` renders offline with the core.
 `UmbraSnapshot out.png` runs audio through the real processor and renders the editor to a PNG.

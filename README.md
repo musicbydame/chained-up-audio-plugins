@@ -48,7 +48,9 @@ A desktop app (`hub/`) that installs, updates and licenses the plug-ins, and set
 
 *Studio V5 Hub design mockup.*
 
-[Browse the 4K Studio V5 renders](docs/mockups/studio-v5/screenshots/4k): the plug-in editors are rendered from the real v2.0.6 editors; the Hub and finish board are design mockups.
+[Browse the 4K Studio V5 archive](docs/mockups/studio-v5/screenshots/4k) for the v2.0.6 editors and the Hub and finish-board mockups.
+
+The plug-in screenshots below show the Studio V6 editors in Frost. See the [Studio V6 component guide](docs/v6-components.md) for the shared controls and preset behavior.
 
 ---
 
@@ -159,9 +161,9 @@ This builds all twelve plug-ins (including **SEIZMIC** and **SEIZMIC FX** for Ab
 **Checks**
 - Each plug-in has core tests: `build/release/<name>_tests` (or `ctest --test-dir build/release`).
 - Each has a snapshot tool that renders its UI to a PNG: `build/release/<Name>Snapshot_artefacts/Release/<Name>Snapshot out.png`.
-- `swift tools/au-screenshot.swift <type> <subtype> <out.png> [seconds] [preset]` loads an installed AU, plays a test loop through it and screenshots its real editor window; the plug-in images above are Studio V5 snapshots.
+- `swift tools/au-screenshot.swift <type> <subtype> <out.png> [seconds] [preset]` loads an installed AU, plays a test loop through it and captures its editor window.
 - `--fps 4` on a snapshot tool measures the frame rate the editor draws at on your fastest display.
-- All twelve pass [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 (VST3 and AU) and `auval`.
+- For host validation, use [pluginval](https://github.com/Tracktion/pluginval) at strictness 10 and `auval` for installed Audio Units.
 - `build/release/pryzm-cli` prints the progressions PRYZM writes for a WAV; `build/release/seizmic-cli` prints ASCII piano rolls, groove audits, and WAV previews for SEIZMIC.
 
 ## Layout
