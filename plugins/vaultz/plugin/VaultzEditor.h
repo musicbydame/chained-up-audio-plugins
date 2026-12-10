@@ -1,7 +1,10 @@
 #pragma once
+// VAULTZ in Studio V6 (design-system/prototype/umbra.html): shared header, deck and footer parts,
+// its own sample browser and audition waveform.
 
 #include "ChainedUpLicense.h"
-#include "ChainedUpWidgets.h"
+#include "ChainedUpTheme.h"
+#include "ChainedUpV6.h"
 #include "VaultzProcessor.h"
 #include "VaultzTheme.h"
 
@@ -91,18 +94,33 @@ public:
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
     void setDropHover(bool h) { if (dropHover_ != h) { dropHover_ = h; repaint(); } }
-    void tick();
+    void reload(); // the selected sample or its waveform changed
+    void tick();   // moves the playhead
 
 private:
     juce::Rectangle<float> waveRect() const;
+    float playheadX() const;
+    void renderLayers(float scale);
 
     VaultzAudioProcessor& proc_;
-    int lastSerial_ = -1;
-    std::string lastSampleId_;
-    float lastPlayhead_ = -1.0f;
-    bool lastPlaying_ = false;
+    VaultzAudioProcessor::WaveformSnapshot wave_;
+    juce::Image idle_, lit_; // the whole waveform unplayed / played, at device scale
+    float layerScale_ = 0.0f;
+    float playhead_ = 0.0f;
     bool dropHover_ = false;
-    int idleTick_ = 0;
+};
+
+// v6::FooterBar that can be switched off and still shows its tooltip (target BPM while synced).
+class SwitchableBar : public cua::v6::FooterBar {
+public:
+    using FooterBar::FooterBar;
+    void mouseDown(const juce::MouseEvent& e) override { active_ = isEnabled(); if (active_) FooterBar::mouseDown(e); }
+    void mouseDrag(const juce::MouseEvent& e) override { if (active_) FooterBar::mouseDrag(e); }
+    void mouseUp(const juce::MouseEvent& e) override { if (active_) FooterBar::mouseUp(e); active_ = false; }
+    void mouseDoubleClick(const juce::MouseEvent& e) override { if (isEnabled()) FooterBar::mouseDoubleClick(e); }
+
+private:
+    bool active_ = false;
 };
 
 class SampleDragHandle : public juce::Component, public juce::SettableTooltipClient {
@@ -185,14 +203,14 @@ class VaultzPanel : public juce::Component,
                     public juce::DragAndDropContainer,
                     public juce::FileDragAndDropTarget,
                     private juce::ChangeListener,
-                    private juce::Timer,
-                    private Cua::FinishListener {
+                    private juce::Timer {
 public:
-    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
+    static constexpr int kWidth = cua::v6::kW, kHeight = cua::v6::kH;
     explicit VaultzPanel(VaultzAudioProcessor&);
     ~VaultzPanel() override;
 
     void paint(juce::Graphics&) override;
+    void paintOverChildren(juce::Graphics&) override;
     void resized() override;
     bool keyPressed(const juce::KeyPress&) override;
 
@@ -203,8 +221,8 @@ public:
 
 private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
-    void timerCallback() override;
-    void finishChanged() override;
+    void timerCallback() override; // button states and readouts, 15 Hz
+    void tick();                   // LEDs and playhead
 
     void refreshLibraryView();
     void refreshTelemetry();
@@ -216,58 +234,51 @@ private:
 
     VaultzAudioProcessor& proc_;
     vaultz::ui::VaultzLookAndFeel laf_;
-    cua::ChromeCache chrome_;
 
-    // Header
-    juce::TextEditor searchEditor_;
-    juce::TextButton favFilterBtn_ { "Fav" };
+    // Header, with the selected sample's re-tag and the export
+    cua::v6::Header header_;
     juce::TextButton editTagsBtn_ { "Re-Tag" };
     juce::TextButton exportBtn_ { "Export" };
 
-    // Visual stage: 4-column browser + sample table
+    // Stage: search, four facet columns, sample table
+    juce::TextEditor searchEditor_;
+    juce::TextButton favFilterBtn_ { "Fav" };
     FacetListComponent authorList_;
     FacetListComponent packList_;
     FacetListComponent formList_;
     FacetListComponent categoryList_;
     SampleTableComponent sampleTable_;
 
-    // Control deck module 1: Sources & Filters
-    juce::TextButton scanBtn_ { "Scan Library" };
-    juce::TextButton spliceBtn_ { "Splice" };
-    juce::TextButton icloudBtn_ { "iCloud" };
-    cua::ui::Choice keyChoice_;
-    cua::ui::Choice bpmChoice_;
-    cua::ui::Choice sortChoice_;
-
-    // Control deck module 2: Audition Waveform
-    WaveformWellComponent waveformView_;
-
-    // Control deck module 3: Audition
-    cua::ui::Toggle dawSyncBtn_ { "Sync" };
-    cua::ui::Segmented loopTabs_;
-    cua::ui::Knob pitchKnob_ { "pitch" };
-    cua::ui::Knob gainKnob_ { "level" };
+    // Deck left: how samples are auditioned
+    cua::v6::Knob pitchKnob_ { "PITCH", 76, true };
+    cua::v6::Knob gainKnob_ { "LEVEL", 64 };
     juce::TextButton playBtn_ { "Play" };
+    cua::v6::Button dawSyncBtn_ { "SYNC", { 11, 22, 30, 6, true } };
+    cua::v6::Seg loopTabs_ { { "AUTO", "LOOP", "1-SHOT" }, { 11.5f, 10, 30 } };
+
+    // Deck middle: the selected sample
+    juce::Label sampleLabel_;
     juce::TextButton revealBtn_ { "Finder" };
+    WaveformWellComponent waveformView_;
     SampleDragHandle dragHandle_;
 
+    // Deck right: sources and filters
+    juce::TextButton spliceBtn_ { "Splice" };
+    juce::TextButton icloudBtn_ { "iCloud" };
+    juce::TextButton scanBtn_ { "Scan Library" };
+    juce::ComboBox keyBox_, bpmBox_, sortBox_;
+
     // Footer
-    cua::ui::Toggle bypassBtn_ { "Bypass" };
-    cua::ui::Field targetBpmField_ { "bpm" };
-    cua::ui::Field outputField_ { "out" };
-    cua::OutputLeds leds_;
+    cua::v6::Footer footer_;
+    cua::v6::Button bypassBtn_ { "BYPASS", { 10.5f, 10, 24 } };
+    juce::Label statusLabel_;
+    SwitchableBar targetBpmBar_ { "BPM", false };
+    cua::v6::FooterBar outputBar_ { "OUT", false }; // -24..+12 dB: 0 is not the middle, so fill from the left
+    cua::v6::Leds leds_;
 
     // Modal overlays
     EditTagsOverlay editTagsOverlay_;
     ExportOverlay exportOverlay_;
-
-    // Layout rects
-    juce::Rectangle<int> browserAperture_, tableAperture_, waveWellRect_;
-    juce::Rectangle<int> waveTelemetryRect_, footerTelemetryRect_;
-
-    // Cached dynamic strings (for dirty-rect repaints)
-    juce::String waveTelemetryText_;
-    juce::String footerTelemetryText_;
 
     vaultz::FilterState filter_;
     int totalLibraryCount_ = 0;
@@ -278,6 +289,8 @@ private:
 
     juce::TooltipWindow tooltips_ { this, 450 };
     std::unique_ptr<juce::FileChooser> chooser_;
+    double lastTickMs_ = 0.0;
+    cua::VBlank60 vblank_ { this, [this](double) { tick(); } };
 };
 
 class VaultzEditor : public juce::AudioProcessorEditor {

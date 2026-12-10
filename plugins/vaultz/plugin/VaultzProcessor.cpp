@@ -79,7 +79,7 @@ VaultzAudioProcessor::VaultzAudioProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", AudioChannelSet::stereo(), true)
                          .withOutput("Output", AudioChannelSet::stereo(), true)),
-      apvts(*this, nullptr, "VAULTZ", createLayout()) {
+      apvts(*this, &undo, "VAULTZ", createLayout()) {
 #if defined(VAULTZ_SNAPSHOT_BUILD)
     snapshotMode_ = true;
 #endif
@@ -116,6 +116,9 @@ VaultzAudioProcessor::VaultzAudioProcessor()
             lastScanSummary_ = String(index_.totalCount()) + " samples loaded from vault cache";
         }
     }
+
+    presets_ = std::make_unique<cua::PresetManager>(apvts, std::vector<cua::FactoryPreset> { { "Init", "Basics", {} } }, "VAULTZ",
+                                                    "vaultzpreset", StringArray { VzIds::bypass, VzIds::autoPlay }); // auto_play has no control
 
     decodeThread_ = std::thread([this] { decodeLoop(); });
     startTimerHz(20);
@@ -795,6 +798,7 @@ void VaultzAudioProcessor::setFilterState(const vaultz::FilterState& fs) {
 
 void VaultzAudioProcessor::getStateInformation(MemoryBlock& destData) {
     auto state = apvts.copyState();
+    presets_->storeInto(state);
     {
         std::lock_guard<std::mutex> lk(libraryMutex_);
         state.setProperty("selAuthor", String(filterState_.selectedAuthor), nullptr);
@@ -817,6 +821,8 @@ void VaultzAudioProcessor::setStateInformation(const void* data, int sizeInBytes
             const auto tree = ValueTree::fromXml(*xml);
             apvts.replaceState(tree);
             cua::restoreExactParameterValues(apvts, tree);
+            presets_->restoreFromState(tree);
+            undo.clearUndoHistory();
 
             vaultz::FilterState fs;
             fs.selectedAuthor = tree.getProperty("selAuthor", "").toString().toStdString();
