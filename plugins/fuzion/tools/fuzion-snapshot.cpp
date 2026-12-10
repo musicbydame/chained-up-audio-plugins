@@ -3,6 +3,7 @@
 //   Usage: fuzion-snapshot out.png [--layers] [--preset N] [--width N] [--height N] [--seconds S]
 //   --layers    layers mode: the sub on the main input, the growl on the sidechain
 //   --preset N  load factory preset N first (default: "One Unit")
+//   --check [file] verify state, routing and Auto Phase with an optional V5 test fixture
 //   --fps S     then open the editor in a window on the fastest display for S seconds (twice) with
 //               the audio looping, and print the frame rate it draws at and its UI CPU
 
@@ -15,8 +16,75 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+namespace {
+
+int checkEditor(const juce::File& fixture) {
+    using namespace juce;
+    const auto set = [](FuzionAudioProcessor& p, const char* id, float value) {
+        auto* parameter = p.apvts.getParameter(id);
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+    };
+    const auto raw = [](FuzionAudioProcessor& p, const char* id) {
+        return p.apvts.getRawParameterValue(id)->load();
+    };
+    MemoryBlock legacy;
+    if (fixture != File()) {
+        if (!fixture.loadFileAsData(legacy)) return 1;
+    } else {
+        FuzionAudioProcessor source;
+        source.presetManager().loadFactory(2);
+        set(source, FzIds::align, 32.5f);
+        set(source, FzIds::listen, 2);
+        set(source, FzIds::thresh, -19.0f);
+        source.getStateInformation(legacy);
+    }
+
+    FuzionAudioProcessor p;
+    p.setStateInformation(legacy.getData(), (int) legacy.getSize());
+    const auto restored = [&] {
+        return std::abs(raw(p, FzIds::align) - 32.5f) < 0.01f && raw(p, FzIds::listen) > 1.5f;
+    };
+    int failures = 0;
+    const auto check = [&](bool passed, const char* detail) {
+        std::printf("%s  %s\n", passed ? "ok" : "FAIL", detail);
+        if (!passed) ++failures;
+    };
+    check(restored() && std::abs(raw(p, FzIds::thresh) + 19.0f) < 0.01f && p.presetManager().edited(),
+          "V5 state restores alignment, Listen, threshold and preset editing state");
+
+    std::unique_ptr<AudioProcessorEditor> editor(p.createEditorAndMakeActive());
+    auto* fz = dynamic_cast<FuzionEditor*>(editor.get());
+    const auto find = [](auto&& self, juce::Component& c, const char* tooltipStart) -> juce::Component* {
+        if (auto* tip = dynamic_cast<TooltipClient*>(&c); tip != nullptr && tip->getTooltip().startsWith(tooltipStart))
+            return &c;
+        for (auto* child : c.getChildren())
+            if (auto* hit = self(self, *child, tooltipStart)) return hit;
+        return nullptr;
+    };
+    auto* rotate = find(find, *fz, "Rotates the sub");
+    auto* phase = dynamic_cast<cua::v6::Button*>(find(find, *fz, "Listen to both layers"));
+    if (rotate == nullptr || phase == nullptr) return 1;
+
+    check(!p.layersMode() && !rotate->isEnabled(), "manual Rotate is disabled in Bus mode");
+    phase->onClick();
+    check(phase->isOn() && restored(), "Auto Phase arms in Bus without changing the saved angle");
+    set(p, FzIds::mode, 1.0f);
+    fz->refresh();
+    check(!rotate->isEnabled() && phase->isOn(), "armed Auto Phase keeps Rotate disabled in Layers");
+    phase->onClick();
+    check(!phase->isOn() && rotate->isEnabled(), "disarming Auto Phase makes manual Rotate reachable");
+    p.presetManager().loadFactory(0);
+    check(p.layersMode() && restored(), "preset recall leaves Layers, Listen and alignment alone");
+    p.editorBeingDeleted(editor.get());
+    return failures == 0 ? 0 : 1;
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 1 && juce::String(argv[1]) == "--check")
+        return checkEditor(argc > 2 ? juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]) : juce::File());
     if (argc > 2 && juce::String(argv[2]) == "--null") { // null-render check: fixed audio in, raw output to argv[1]
         FuzionAudioProcessor np;
         np.presetManager().loadFactory(2);
@@ -85,7 +153,7 @@ int main(int argc, char** argv) {
         proc.processBlock(buf, midi);
     }
 
-    std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorIfNeeded());
+    std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorAndMakeActive());
     auto* fz = dynamic_cast<FuzionEditor*>(ed.get());
     if (width > 0) ed->setSize(width, height > 0 ? height : juce::roundToInt((double) width * FuzionPanel::kHeight / FuzionPanel::kWidth));
     fz->refresh();

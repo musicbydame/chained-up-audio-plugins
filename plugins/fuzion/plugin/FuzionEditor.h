@@ -5,7 +5,7 @@
 #include "ChainedUpMeter.h"
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
-#include "ChainedUpWidgets.h"
+#include "ChainedUpV6.h"
 #include "FuzionProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -20,7 +20,10 @@ public:
 
 private:
     static constexpr int kCap = 1 << 14;
-    juce::Rectangle<float> plot() const;
+    juce::Rectangle<float> wavesArea() const;
+    juce::Rectangle<float> spectrumArea() const;
+    juce::Rectangle<float> gainsArea() const;
+    void paintStatic(juce::Graphics&) const;
     void paintWaves(juce::Graphics&, juce::Rectangle<float> lane);
     void paintSpectrum(juce::Graphics&, juce::Rectangle<float> lane);
     void paintGains(juce::Graphics&, juce::Rectangle<float> lane);
@@ -35,6 +38,9 @@ private:
     float scale = 0.0f; // eased vertical zoom
     float cohIn = -1.0f, cohOut = -1.0f;
     double lastTick = 0.0;
+    juce::Image staticLayer;
+    float staticScale = 0.0f;
+    float lastCrossover = 0.0f, lastBridge = 0.0f;
 
     // crossover spectrum: sub, top and summed output, analysed from the engine's band tap
     static constexpr int kSpecPts = cua::RingSpectrum::kPoints, kSpecRows = 96;
@@ -47,15 +53,16 @@ private:
     cua::VBlank60 vblank { this, [this](double t) { tick(t); } };
 };
 
-// The whole UI at its Studio V5 design size (1160 x 740); the editor scales it uniformly.
+// The whole UI at its V6 design size, scaled uniformly by the editor.
 class FuzionPanel : public juce::Component, private juce::Timer {
 public:
-    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
+    static constexpr int kWidth = cua::v6::kW, kHeight = cua::v6::kH;
 
     explicit FuzionPanel(FuzionAudioProcessor&);
     ~FuzionPanel() override;
 
     void paint(juce::Graphics&) override;
+    void paintOverChildren(juce::Graphics&) override;
     void resized() override;
     void refresh(); // for the snapshot tool
 
@@ -63,43 +70,34 @@ private:
     void timerCallback() override;
     void updateRotateState();
 
+    static constexpr cua::v6::Button::Style deckToggle { 11, 9, 26, 6, true };
+    static constexpr cua::v6::Button::Style footerToggle { 10.5f, 10, 24 };
+
     FuzionAudioProcessor& proc;
-    ChainedUpLookAndFeel lnf;
-    cua::ChromeCache chrome;
+    cua::v6::Header header;
+    cua::v6::Footer footer;
     juce::TooltipWindow tooltips { this, 600 };
-
-    // header
-    cua::PresetBar presets;
-    cua::ui::Field xover { "xo" };
-    cua::ui::Segmented mode;
-
-    // visual stage
+    cua::v6::FooterBar xover { "XO", false };
+    cua::v6::Seg mode { { "BUS", "LAYERS" }, {} };
     FzScope scope;
-    juce::Rectangle<int> aperture;
 
-    // control deck: Compress
-    cua::ui::Toggle autoRel { "Auto Rel" };
-    cua::ui::Knob thresh { "thresh" }, ratio { "ratio" }, attack { "attack" }, release { "release" };
+    cua::v6::Button autoRel { "AUTO REL", deckToggle };
+    cua::v6::Knob thresh { "THRESH", 76, true }, ratio { "RATIO", 64 };
+    cua::v6::Knob attack { "ATTACK", 64 }, release { "RELEASE", 64 };
+    cua::v6::Knob link { "LINK", 64 }, follow { "FOLLOW", 64 };
+    cua::v6::Button autoPhase { "AUTO PHASE", deckToggle };
+    cua::v6::Knob rotate { "ROTATE", 64 }, bridge { "BRIDGE", 64 }, glue { "GLUE", 64 };
+    cua::v6::Button monoSub { "MONO SUB", deckToggle };
+    cua::v6::Knob taper { "TAPER", 64 };
+    cua::v6::Seg listen { { "BOTH", "SUB", "TOP" }, { 11.5f, 10, 30 } };
 
-    // control deck: Link & Follow
-    cua::ui::Knob link { "link" }, follow { "follow" };
-
-    // control deck: Align & Bind
-    juce::TextButton autoPhase { "Auto Phase" };
-    cua::ui::Knob rotate { "rotate" }, bridge { "bridge" }, glue { "glue" };
-
-    // control deck: Stereo
-    cua::ui::Toggle monoSub { "Mono Sub" };
-    cua::ui::Knob taper { "taper" };
-    cua::ui::Segmented listen;
-
-    // footer
-    cua::ui::Toggle bypass { "Bypass" }, autoGain { "Auto Gain" };
-    cua::ui::Field mix { "mix" }, output { "out" };
-    cua::OutputLeds leds;
+    cua::v6::Button bypass { "BYPASS", footerToggle }, autoGain { "AUTO GAIN", footerToggle };
+    cua::v6::FooterBar mix { "MIX", false }, output { "OUT", false };
+    cua::v6::Leds leds;
+    cua::VBlank60 meterClock { this, [this] { leds.step(1.0f / 30.0f); } };
 
     int lastUndoCount = 0, quietTicks = 0;
-    bool autoPhasePending = false;
+    bool autoPhaseArmed = false, autoPhasePending = false;
     bool lastRotateDimmed = false;
     bool rotateStateInit = false;
 };
