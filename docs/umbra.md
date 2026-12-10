@@ -37,10 +37,14 @@ Core only (no JUCE, fast): `cmake -S . -B build/core -DCHAINEDUP_BUILD_PLUGINS=O
 
 | Test | Checks |
 |---|---|
-| `matches_js_reference_model` | The C++ output matches `docs/figures/umbra-ref.js` ([figures/umbra-ref.js](figures/umbra-ref.js)) (run with macOS `jsc`) on the write-up's test clip, for 3 parameter sets. M0's target is −90 dB; the result is ≈ −132 to −136 dB. |
+| `matches_js_reference_model` | The C++ output matches `docs/figures/umbra-ref.js` ([figures/umbra-ref.js](figures/umbra-ref.js)) (run with macOS `jsc`) on the write-up's test clip, for 4 parameter sets (one with the gentle 12 range skirt). The target is −90 dB; the result is ≈ −131 to −137 dB. |
 | `null_test_…` | Depth 0 reconstructs the delayed input below −120 dB at 44.1/48/96/192 kHz × all qualities. |
 | `block_size_determinism_bit_exact` | Random block sizes 1…4096 give bit-identical output in every stereo mode, with and without sidechain. |
+| `range_edges_fade_inward_and_nothing_cuts_outside` | No cut at or outside a range edge; the fade runs inward by the 12 / 24 skirt. |
 | `targeted_cut_…`, `leaves_noise_alone`, `depth_is_a_hard_ceiling`, `sidechain_drives_detection` | The §9 behaviour checks. |
+
+`umbra_state_tests` runs the real processor: old (2.0.7) sessions load as they were saved, fresh
+instances open with the V6 defaults, and A/B swaps the sound but not Quality.
 
 The plug-in passes [pluginval](https://github.com/Tracktion/pluginval) at strictness 10
 (VST3 and AU, including Steinberg's VST3 validator and auval).
@@ -50,16 +54,29 @@ Tools: `umbra-render in.wav out.wav [--depth 8 …]` renders offline with the co
 
 ## Using it
 
-**Display:** the input spectrum is grey and the output spectrum is a thin light line. The live
-resonance cut hangs from the top and each suppressed resonance glows as a notch under the
-output line. The blue bars are the low and high cut: drag them, or use the knobs below.
+**Display:** the input is grey, the output is the lit line below it, and the blue light between
+them is what is being removed. The curve hanging from the top is the live cut, with its own dB scale
+on the left. The marker names the strongest cut (frequency, note, dB); hover for any point. The
+drawn gap is exaggerated 2.35x so small cuts read; the numbers are exact.
 
-**Resonance:** Depth, Sharpness, Selectivity, Attack, Release, Mode (Soft/Hard), Mix, Output,
-Stereo (L/R, M/S, Mid, Side), Link, Sidechain, Delta (hear only what's removed), and Quality
-(1024/2048/4096-sample FFT at 48 kHz). Quality changes the latency, so it isn't automatable.
+- **HOLD** (H) keeps a trace of the deepest recent cuts; **FREEZE** (F) stops the picture. Neither
+  changes the sound. The keys only work while the editor has focus.
+- Drag the **LOW** / **HIGH** range by its handles, the small graph or the numbers. Double-click resets.
 
-**Multiband range:** Low Cut and High Cut, each an on/off switch and a frequency. Suppression
-fades out over half an octave past each cut. A switched-off cut opens the range to that end.
+**Resonance:** RESONANCE switches the suppressor on or off (BYPASS is separate). DEPTH is the most
+any frequency can be cut; SHARP, SELECT, LINK, ATTACK, RELEASE, SOFT / HARD and L/R / M/S shape it.
+SIDECHAIN detects on the sidechain input. LOW / STD / HIGH is the FFT size (1024 / 2048 / 4096 at
+48 kHz): it changes the latency, so it isn't automatable and A/B, presets and undo leave it alone.
+The meter shows the deepest cut now, its recent peak and the DEPTH ceiling.
+
+**Range:** LOW CUT and HIGH CUT switch each edge. Nothing at or outside an edge is cut; the effect
+fades in over 0.18 octave inside it (24) or 0.42 octave (12). Switching an edge off opens the range.
+
+**Knobs:** drag up or down, hold Shift for fine moves, scroll, or double-click to reset.
+
+**Older sessions** (2.0.7 and before) keep every setting, including resonance off and the Mid or Side
+stereo modes. The range edges used to fade out over half an octave *past* each cut, so sounds near a
+cut change slightly in existing projects.
 
 ## Layout
 
