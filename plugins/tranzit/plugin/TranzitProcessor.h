@@ -4,6 +4,7 @@
 
 #include "ChainedUpLicense.h"
 #include "ChainedUpMeter.h"
+#include "ChainedUpPresets.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace TzIds {
@@ -26,6 +27,17 @@ inline constexpr const char* length = "length";
 inline constexpr const char* split = "split";
 inline constexpr const char* splitFreq = "split_freq";
 } // namespace TzIds
+
+// Presets and A/B. The drawn curve is not a parameter, so redrawing it has to set the "*" itself.
+class TranzitPresets : public cua::PresetManager {
+public:
+    using PresetManager::PresetManager;
+    bool edited() const override { return PresetManager::edited() || curveEdited.load(); }
+    void loadFactory(int i) override { PresetManager::loadFactory(i); curveEdited = false; }
+    bool loadUser(const juce::File& f) override { const bool ok = PresetManager::loadUser(f); if (ok) curveEdited = false; return ok; }
+    bool saveUser(const juce::String& n) override { const bool ok = PresetManager::saveUser(n); if (ok) curveEdited = false; return ok; }
+    std::atomic<bool> curveEdited { false };
+};
 
 class TranzitAudioProcessor : public juce::AudioProcessor {
 public:
@@ -66,7 +78,9 @@ public:
 
     // ---- for the editor ----
     cua::OutputLevel outLevel; // footer LED meter
+    juce::UndoManager undo; // before apvts, which keeps a pointer to it
     juce::AudioProcessorValueTreeState apvts;
+    TranzitPresets& presetManager() { return *presets; }
     const tranzit::Ducker& engine() const { return ducker; }
     int popScope(tranzit::ScopeFrame* out, int maxFrames) { return ducker.popScope(out, maxFrames); }
 
@@ -74,6 +88,11 @@ public:
     tranzit::CurveShape shapeForDisplay() const;
     // The editor drew a new curve (message thread): it becomes the Custom curve.
     void editCurve(const tranzit::CurveShape& shape);
+    // The Custom curve as text ("" = the default Pump shape). Setting it leaves the curve
+    // parameter alone and goes into the current undo transaction.
+    juce::String drawnCurve() const { return apvts.state.getProperty("curvePoints").toString(); }
+    void setDrawnCurve(const juce::String&);
+    void recordCurveEdit(const juce::String& before); // after editCurve calls: one undo step back to `before`
     tranzit::Curve selectedCurve() const;
     bool sidechainConnected() const { return scConnected.load(std::memory_order_relaxed); }
     double currentSampleRate() const { return sampleRateForUi.load(); }
@@ -105,6 +124,8 @@ private:
     juce::AudioParameterBool* bypassParam = nullptr;
 
     void storeCustom(const tranzit::CurveShape& shape);
+    struct CurveEdit;
+    void applyDrawnCurve(const juce::String&);
 
     // curves: preset tables built once; the drawn curve's table is written by the message thread
     float presetTables[(int) tranzit::Curve::Count][tranzit::CurveShape::kTableSize] {};
@@ -117,4 +138,5 @@ private:
     std::atomic<bool> scConnected { false };
     std::atomic<double> sampleRateForUi { 48000.0 };
     SpectrumTap tap;
+    std::unique_ptr<TranzitPresets> presets; // after apvts, so it goes first
 };

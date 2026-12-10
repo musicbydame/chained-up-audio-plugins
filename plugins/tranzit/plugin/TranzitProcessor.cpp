@@ -73,7 +73,7 @@ TranzitAudioProcessor::TranzitAudioProcessor()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)
                          .withInput("Sidechain", juce::AudioChannelSet::stereo(), true)),
-      apvts(*this, nullptr, "Tranzit", createLayout()) {
+      apvts(*this, &undo, "Tranzit", createLayout()) {
     auto get = [this](const char* id) { return apvts.getRawParameterValue(id); };
     depth = get(TzIds::depth); threshold = get(TzIds::threshold); range = get(TzIds::range);
     precision = get(TzIds::precision);
@@ -85,6 +85,12 @@ TranzitAudioProcessor::TranzitAudioProcessor()
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(TzIds::bypass));
     for (int c = 0; c < (int) Curve::Count; ++c) CurveShape::preset((Curve) c).toTable(presetTables[c]);
     storeCustom(CurveShape::preset(Curve::Pump));
+
+    // presets leave bypass, monitoring and the lookahead (latency) alone
+    presets = std::make_unique<TranzitPresets>(apvts, std::vector<cua::FactoryPreset> { { "Init", "Basics", {} } }, "TRANZIT", "tranzitpreset",
+                                               juce::StringArray { TzIds::bypass, TzIds::delta, TzIds::listen, TzIds::lookahead });
+    presets->getExtra = [this] { return drawnCurve(); };
+    presets->setExtra = [this](const juce::String& s) { setDrawnCurve(s); };
 }
 
 Curve TranzitAudioProcessor::selectedCurve() const {
@@ -111,6 +117,36 @@ void TranzitAudioProcessor::editCurve(const CurveShape& shape) {
         auto* prm = apvts.getParameter(TzIds::curve);
         prm->setValueNotifyingHost(prm->convertTo0to1((float) Curve::Custom));
     }
+}
+
+// One undo step of the drawn curve.
+struct TranzitAudioProcessor::CurveEdit : juce::UndoableAction {
+    CurveEdit(TranzitAudioProcessor& p, juce::String b, juce::String a) : proc(p), before(std::move(b)), after(std::move(a)) {}
+    bool perform() override { proc.applyDrawnCurve(after); return true; }
+    bool undo() override { proc.applyDrawnCurve(before); return true; }
+    TranzitAudioProcessor& proc;
+    const juce::String before, after;
+};
+
+void TranzitAudioProcessor::applyDrawnCurve(const juce::String& text) {
+    CurveShape s;
+    if (CurveShape::fromString(text.toStdString(), s)) {
+        apvts.state.setProperty("curvePoints", text, nullptr);
+    } else { // empty (or a damaged preset file): the default shape
+        s = CurveShape::preset(Curve::Pump);
+        apvts.state.removeProperty("curvePoints", nullptr);
+    }
+    storeCustom(s);
+}
+
+void TranzitAudioProcessor::setDrawnCurve(const juce::String& text) {
+    if (text != drawnCurve()) undo.perform(new CurveEdit(*this, drawnCurve(), text));
+}
+
+void TranzitAudioProcessor::recordCurveEdit(const juce::String& before) {
+    if (before == drawnCurve()) return;
+    presets->curveEdited = true;
+    undo.perform(new CurveEdit(*this, before, drawnCurve()));
 }
 
 bool TranzitAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -236,7 +272,10 @@ void TranzitAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffe
 }
 
 void TranzitAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, destData);
+    auto state = apvts.copyState(); // hosts may call this off the message thread: never write the live state
+    presets->storeInto(state);
+    state.setProperty("presetEdited", presets->edited(), nullptr); // storeInto doesn't know about the drawn curve
+    if (auto xml = state.createXml()) copyXmlToBinary(*xml, destData);
 }
 
 void TranzitAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
@@ -249,6 +288,9 @@ void TranzitAudioProcessor::setStateInformation(const void* data, int sizeInByte
             // a state with no drawn curve gets the default one back, not whatever this instance had
             if (CurveShape::fromString(apvts.state.getProperty("curvePoints").toString().toStdString(), drawn)) storeCustom(drawn);
             else storeCustom(CurveShape::preset(Curve::Pump));
+            presets->restoreFromState(tree);
+            presets->curveEdited = false; // restoreFromState has the saved "*"
+            undo.clearUndoHistory();
         }
 }
 

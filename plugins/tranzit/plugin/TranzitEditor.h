@@ -1,9 +1,11 @@
 #pragma once
-#include "ChainedUpLicense.h"
+// TRANZIT in Studio V6 (design-system/prototype/umbra.html): shared header, deck and footer parts,
+// its own display (curve editor, timeline, meter, spectrum) and controls.
 
+#include "ChainedUpLicense.h"
 #include "ChainedUpSpectrum.h"
 #include "ChainedUpTheme.h"
-#include "ChainedUpWidgets.h"
+#include "ChainedUpV6.h"
 #include "TranzitProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -11,31 +13,42 @@
 
 #include <array>
 
-using TzAPVTS = juce::AudioProcessorValueTreeState;
-
-// The shared V5 widgets, constructed and attached in one go.
-struct TzKnob : cua::ui::Knob {
-    TzKnob(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip, bool hero = false)
-        : Knob(caption, hero) { attach(state, id); slider.setTooltip(tip); }
+// JUCE still sends mouse events to disabled components. Sync and the fixed curves switch some
+// controls off, so those ignore the mouse here (the tooltip still shows).
+template <class Control>
+struct Gated : Control {
+    using Control::Control;
+    void mouseDown(const juce::MouseEvent& e) override { live = this->isEnabled(); if (live) Control::mouseDown(e); }
+    void mouseDrag(const juce::MouseEvent& e) override { if (live) Control::mouseDrag(e); }
+    void mouseUp(const juce::MouseEvent& e) override { if (live) Control::mouseUp(e); live = false; }
+    void mouseDoubleClick(const juce::MouseEvent& e) override { if (this->isEnabled()) Control::mouseDoubleClick(e); }
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override { if (this->isEnabled()) Control::mouseWheelMove(e, w); }
+    void setLive(bool on) { this->setEnabled(on); this->setAlpha(on ? 1.0f : 0.4f); } // .knob.off
+private:
+    bool live = false;
 };
 
-struct TzField : cua::ui::Field {
-    TzField(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip) : Field(caption) {
-        attach(state, id);
-        slider.setTooltip(tip);
-    }
+// A choice with too many values for a Seg: the preset box's frame, the value and a menu.
+class TzMenu : public juce::Component, public juce::SettableTooltipClient {
+public:
+    TzMenu() { setBufferedToImage(true); setRepaintsOnMouseActivity(true); }
+    void attach(cua::v6::APVTS& s, const juce::String& id, juce::UndoManager* u) { b.bind(s, id, [this] { repaint(); }, u); }
+    void paint(juce::Graphics&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+
+private:
+    cua::v6::Binding b;
 };
 
-struct TzChoice : cua::ui::Choice {
-    TzChoice(const juce::String& caption, TzAPVTS& state, const char* id, const juce::String& tip)
-        : Choice(caption, state.getParameter(id)->getAllValueStrings()) { attach(state, id); box.setTooltip(tip); }
-};
+// Header status: a dot (lit while locked to a kick or the host tempo) and a word.
+class TzStatus : public juce::Component {
+public:
+    void set(const juce::String& t, bool lit) { if (t != txt || lit != on) { txt = t; on = lit; repaint(); } }
+    void paint(juce::Graphics&) override;
 
-struct TzToggle : cua::ui::Toggle {
-    TzToggle(const juce::String& text, TzAPVTS& state, const char* id, const juce::String& tip) : Toggle(text) {
-        attach(state, id);
-        setTooltip(tip);
-    }
+private:
+    juce::String txt;
+    bool on = false;
 };
 
 // The spectrum view's analyser. It reads the processor's tap on the message thread: 8192-point
@@ -72,15 +85,13 @@ private:
     std::vector<juce::uint8> rows = std::vector<juce::uint8>(kPoints * kRows);
     int rowHead = 0;
     bool rowsDirty = true;
-    int imageGen = -1;
     juce::Image image;
-    juce::PixelARGB lut[256];
+    juce::PixelARGB lut[256]; // level -> well, cryo, ice
 };
 
 // The waveform view: time runs left to right, one bar (or the chosen length) wide, locked to
 // the host's beat while it plays. Two lanes: how deep the cut is, and the kick (purple) with the
-// bass (pink) in one lane, so you see the bass dip under each kick. The bass is shaded by pitch:
-// darker for low notes, lighter for higher ones.
+// bass in one lane, so you see the bass dip under each kick.
 class TranzitScope : public juce::Component {
 public:
     explicit TranzitScope(TranzitAudioProcessor&);
@@ -108,18 +119,22 @@ private:
     static constexpr int kBins = 2048;
     struct Bin { float inMin = 0, inMax = 0, outMin = 0, outMax = 0, kickMin = 0, kickMax = 0, cut = 0, hz = 0; bool set = false; };
 
-    juce::Rectangle<float> plot() const;
+    void paintStatic(juce::Graphics&) const; // well, grid, fixed labels and legend of the current view
+    void paintHead(juce::Graphics&, float x) const;
+    void paintHint(juce::Graphics&, const juce::String&, juce::Point<float> centre) const;
+    void beginCurveEdit();
+    void endCurveEdit();
+    bool audioMode() const;
     void add(const tranzit::ScopeFrame&);
     void store(std::vector<Bin>& into, int& last, int bin, const tranzit::ScopeFrame& f);
     void paintTimeline(juce::Graphics&);
     void paintCurve(juce::Graphics&);
-    void paintWaves(juce::Graphics&, const std::vector<Bin>& from, int last, juce::Rectangle<float> lane, float alpha, float msPerBin);
+    void paintWaves(juce::Graphics&, const std::vector<Bin>& from, int last, juce::Rectangle<float> lane, float alpha);
     void paintMeter(juce::Graphics&);
     void paintSpectrum(juce::Graphics&);
     TzSpectrum spectrum;
     juce::Point<float> hoverPos { -1.0f, -1.0f };
     void addToHistory(const tranzit::ScopeFrame&);
-    juce::Rectangle<float> meterPlot() const;
     float yOfDb(float db) const;   // meter view: -60..0 dBFS
     float dbAt(float y) const;
     bool editable() const;   // false in Follow kick (its shape comes from attack/hold/release)
@@ -152,7 +167,11 @@ private:
     tranzit::CurveShape shape;
     Grab grab = Grab::None, hover = Grab::None;
     int grabIndex = -1, hoverIndex = -1;
-    cua::ChromeCache bgCache;
+    juce::String curveBefore; // the drawn curve when the edit began, for undo
+    juce::Image staticLayer;
+    float staticScale = 0.0f;
+    int staticKey = -1;
+    cua::v6::PocketGlow pocket;
     // redraw only when something drawn changed: a stopped host still sends identical frames
     tranzit::ScopeFrame lastFrame;
     double lastMotion = 0.0; // when the engine's frames last changed (seconds)
@@ -163,33 +182,51 @@ private:
 // The whole UI at its design size; the editor scales it uniformly.
 class TranzitPanel : public juce::Component, private juce::Timer {
 public:
-    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
+    static constexpr int kWidth = cua::v6::kW, kHeight = cua::v6::kH;
     explicit TranzitPanel(TranzitAudioProcessor&);
     ~TranzitPanel() override;
     void paint(juce::Graphics&) override;
+    void paintOverChildren(juce::Graphics&) override;
     void resized() override;
-    void refresh() { scope.tick(); repaint(); }
+    void refresh() { scope.tick(); tick(); repaint(); }
 
 private:
-    void timerCallback() override; // status text and which controls apply in the current mode
-    juce::Rectangle<int> statusArea() const;
-    juce::String lengthText() const;
+    void timerCallback() override;
+    void tick(); // meters, status text and which controls apply in the current mode
     TranzitAudioProcessor& proc;
-    ChainedUpLookAndFeel lnf;
-    cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
-    TzKnob depth, threshold, range, precision, attack, hold, release;
-    TzChoice trigger, curve, length;
-    TzToggle split;
-    TzField splitFreq;
+    cua::v6::Header header;
+    cua::v6::Footer footer;
     TranzitScope scope;
-    TzToggle bypass, delta, listen;
-    TzField mix, output;
-    TzChoice lookahead;
-    std::unique_ptr<cua::ui::Segmented> view;
-    cua::OutputLeds leds;
-    juce::Rectangle<int> aperture;
-    int lastStatusCode = -1;
+    cua::v6::Seg view { { "CURVE", "1 BAR", "2 BARS", "METER", "SPECTRUM" }, { 10, 9, 24 } }; // over the stage, as UMBRA's HOLD / FREEZE
+
+    // header right
+    TzStatus status;
+    cua::v6::LatencyLabel latency;
+    Gated<cua::v6::Button> listen { "LISTEN KICK", cua::v6::Button::Style {} };
+
+    // deck left: how deep, what starts it, and its shape
+    cua::v6::Knob depth { "DEPTH", 76, true };
+    cua::v6::Seg trigger { { "AUDIO", "SYNC" }, { 11.5f, 10, 30 } };
+    TzMenu curve;
+    Gated<cua::v6::Seg> length { juce::StringArray { "1/16", "1/8", "1/4", "1/2", "1/1" }, cua::v6::Seg::Style { 11.5f, 10, 28 } };
+    // deck middle: kick detection, then the Follow kick envelope
+    Gated<cua::v6::Knob> threshold { "THRESH", 64.0f }, range { "RANGE", 64.0f }, precision { "PREC", 64.0f };
+    Gated<cua::v6::Knob> attack { "ATTACK", 64.0f }, hold { "HOLD", 64.0f }, release { "RELEASE", 64.0f };
+    // deck right: the band split and the lookahead
+    cua::v6::Button split { "DUCK BELOW", { 11, 9, 26, 6, true } };
+    Gated<cua::v6::Knob> splitFreq { "SPLIT", 64.0f };
+    Gated<cua::v6::Seg> lookahead { juce::StringArray { "OFF", "2 ms", "5 ms", "10 ms", "20 ms" }, cua::v6::Seg::Style { 11.5f, 10, 28 } };
+
+    // footer
+    cua::v6::Button bypass { "BYPASS", { 10.5f, 10, 24 } }, delta { "DELTA", { 10.5f, 10, 24 } };
+    cua::v6::FooterBar mix { "MIX", false }, output { "OUT", true };
+    cua::v6::Leds leds;
+
+    int viewIndex = 0;
+    juce::String lengthMs; // the curve length at the host tempo, as painted
+    double lastTickMs = 0.0;
+    cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };
 
 class TranzitEditor : public juce::AudioProcessorEditor {

@@ -3,9 +3,10 @@
 //   Usage: tranzit-snapshot out.png [--no-sidechain] [--width N] [--sync] [--curve N]
 //   --sync      trigger from the tempo instead of the sidechain
 //   --curve N   0 Follow kick, 1 Pump, 2 Smooth, 3 Tight, 4 Linear, 5 Short, 6 Long, 7 Swell, 8 Gate
-//   --view N    0 curve, 1 one bar, 2 two bars, 3 meter
+//   --view N    0 curve, 1 one bar, 2 two bars, 3 meter, 4 spectrum
 //   --height N  window height (with --width; otherwise the default size)
 //   --no-split  duck the whole signal (turn "duck below" off)
+//   --check     no image: checks that A/B, undo, saved presets and sessions carry the drawn curve
 
 #include "ChainedUpLayoutAudit.h"
 #include <cstdlib>
@@ -28,8 +29,107 @@ struct FakePlayHead : juce::AudioPlayHead {
     }
 };
 
+static int checkState() {
+    int failed = 0;
+    auto check = [&](bool ok, const char* what) { std::printf("%s  %s\n", ok ? "ok  " : "FAIL", what); failed += ok ? 0 : 1; };
+    auto idx = [](TranzitAudioProcessor& p, const char* id) { return juce::roundToInt(p.apvts.getRawParameterValue(id)->load()); };
+    auto set = [](TranzitAudioProcessor& p, const char* id, float v) { auto* prm = p.apvts.getParameter(id); prm->setValueNotifyingHost(prm->convertTo0to1(v)); };
+    auto shape = [](const TranzitAudioProcessor& p) { return juce::String(p.shapeForDisplay().toString()); };
+    const int custom = (int) tranzit::Curve::Custom;
+    auto draw = [](TranzitAudioProcessor& p, float t, float v) { // what dragging in the curve view does
+        const auto before = p.drawnCurve();
+        p.undo.beginNewTransaction();
+        auto s = p.shapeForDisplay();
+        s.add(t, v);
+        p.editCurve(s);
+        p.recordCurveEdit(before);
+    };
+
+    TranzitAudioProcessor p;
+    const auto pump = juce::String(tranzit::CurveShape::preset(tranzit::Curve::Pump).toString());
+    check(p.presetManager().name() == "Init" && !p.presetManager().edited(), "a new instance shows Init, unmodified");
+
+    draw(p, 0.4f, 0.8f);
+    const auto a = shape(p);
+    check(idx(p, TzIds::curve) == custom && a != pump, "drawing switches the curve to Custom");
+    p.presetManager().saveUser("cua-check-tmp"); // removed below
+    check(!p.presetManager().edited(), "saving clears the *");
+    draw(p, 0.7f, 0.3f);
+    const auto b = shape(p);
+    check(p.presetManager().edited(), "redrawing a Custom curve sets the *");
+    p.undo.undo();
+    check(shape(p) == a && idx(p, TzIds::curve) == custom, "undo goes back to the curve before");
+    p.undo.redo();
+    check(shape(p) == b, "redo brings it back");
+
+    { // the first edit also flips the curve to Custom: one undo takes both back
+        TranzitAudioProcessor q;
+        const auto tight = shape(q);
+        draw(q, 0.5f, 0.2f);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(300); // APVTS records the change on a timer
+        q.undo.undo();
+        check(idx(q, TzIds::curve) == 3 && shape(q) == tight && q.drawnCurve().isEmpty(), "one undo takes back the first edit and the switch to Custom");
+    }
+    { // A/B
+        TranzitAudioProcessor q;
+        cua::v6::ABSlots ab(q.apvts, q.presetManager());
+        draw(q, 0.4f, 0.8f);
+        const auto qa = shape(q);
+        ab.select(1);
+        check(shape(q) == qa, "B starts as a copy of A");
+        draw(q, 0.6f, 0.1f);
+        set(q, TzIds::depth, 5.0f);
+        const auto qb = shape(q);
+        ab.select(0);
+        check(shape(q) == qa && std::abs(q.apvts.getRawParameterValue(TzIds::depth)->load() - 12.0f) < 0.01f, "A brings back its curve and depth");
+        ab.select(1);
+        check(shape(q) == qb && std::abs(q.apvts.getRawParameterValue(TzIds::depth)->load() - 5.0f) < 0.01f, "B brings back its curve and depth");
+    }
+    { // a curve setting other than Custom stays put
+        TranzitAudioProcessor q;
+        q.setDrawnCurve(a);
+        check(idx(q, TzIds::curve) == 3, "carrying a drawn curve doesn't switch the curve parameter");
+        set(q, TzIds::curve, (float) custom);
+        check(shape(q) == a, "and the curve is there when Custom is picked");
+    }
+    // presets
+    set(p, TzIds::bypass, 1.0f);
+    set(p, TzIds::lookahead, 1.0f);
+    p.presetManager().loadFactory(0);
+    check(idx(p, TzIds::curve) == 3 && p.drawnCurve().isEmpty() && !p.presetManager().edited(), "Init resets the curve");
+    check(idx(p, TzIds::bypass) == 1 && idx(p, TzIds::lookahead) == 1, "presets leave bypass and lookahead alone");
+    const auto file = p.presetManager().userFolder().getChildFile("cua-check-tmp.tranzitpreset");
+    check(p.presetManager().loadUser(file) && shape(p) == a && idx(p, TzIds::curve) == custom, "a saved preset brings back the curve");
+    file.deleteFile();
+    for (auto d : { file.getParentDirectory(), file.getParentDirectory().getParentDirectory() })
+        if (d.getNumberOfChildFiles(juce::File::findFilesAndDirectories) == 0) d.deleteFile(); // made by the test
+
+    // sessions
+    draw(p, 0.7f, 0.3f);
+    juce::MemoryBlock state;
+    p.getStateInformation(state);
+    TranzitAudioProcessor r;
+    r.setStateInformation(state.getData(), (int) state.getSize());
+    check(shape(r) == shape(p) && r.presetManager().name() == "cua-check-tmp" && r.presetManager().edited(), "a session keeps the curve, preset name and *");
+    auto old = p.apvts.copyState(); // what V5 wrote: no preset properties
+    for (int withCurve = 1; withCurve >= 0; --withCurve) {
+        if (!withCurve) old.removeProperty("curvePoints", nullptr);
+        juce::AudioProcessor::copyXmlToBinary(*old.createXml(), state);
+        r.setStateInformation(state.getData(), (int) state.getSize());
+        check(shape(r) == (withCurve ? shape(p) : pump) && r.presetManager().name() == "Init" && !r.presetManager().edited(),
+              withCurve ? "a V5 session loads its curve, shows Init" : "a V5 session without a curve gets the default shape");
+        for (auto* prm : r.getParameters())
+            if (auto* x = dynamic_cast<juce::RangedAudioParameter*>(prm))
+                if (std::abs(x->getValue() - p.apvts.getParameter(x->getParameterID())->getValue()) > 1e-6f) check(false, x->getParameterID().toRawUTF8());
+        check(!r.undo.canUndo(), "nothing to undo after loading");
+    }
+    std::printf("%d failed\n", failed);
+    return failed;
+}
+
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 1 && juce::String(argv[1]) == "--check") return checkState();
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "tranzit-snapshot.png"));
     bool noSc = false, sync = false, scf = false;
     int width = 0, height = 0, curve = -1, viewIndex = -1;
@@ -108,7 +208,7 @@ int main(int argc, char** argv) {
 
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorIfNeeded());
     auto* tz = dynamic_cast<TranzitEditor*>(ed.get());
-    if (width > 0) ed->setSize(width, height > 0 ? height : width * 640 / 1000);
+    if (width > 0) ed->setSize(width, height > 0 ? height : juce::roundToInt(width * 740.0 / 1160.0));
     tz->refresh();
     if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "TRANZIT");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
