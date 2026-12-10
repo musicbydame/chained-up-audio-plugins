@@ -1,4 +1,5 @@
 // Old sessions must open as they were saved; fresh instances open the V6 way.
+#include "ChainedUpV6.h"
 #include "../plugin/PluginProcessor.h"
 #include "TestHarness.h"
 
@@ -66,4 +67,30 @@ TEST(state_round_trips_including_skirt) {
     a.getStateInformation(mb);
     b.setStateInformation(mb.getData(), (int) mb.getSize());
     CHECK(raw(b, ParamIDs::skirt) < 0.5f);
+}
+
+TEST(ab_compare_swaps_settings_but_not_quality) {
+    Juce juce;
+    UmbraAudioProcessor p;
+    auto& presets = p.presetManager();
+    juce::String extra = "a"; // stands in for sound state that is not a parameter (TRANZIT's curve)
+    presets.getExtra = [&] { return extra; };
+    presets.setExtra = [&](const juce::String& t) { extra = t; };
+    cua::v6::ABSlots ab(p.apvts, presets);
+    auto value = [&](const char* id) { return p.apvts.getRawParameterValue(id)->load(); };
+    auto set = [&](const char* id, float v) { auto* r = p.apvts.getParameter(id); r->setValueNotifyingHost(r->convertTo0to1(v)); };
+
+    set(ParamIDs::depth, 5.0f);
+    ab.select(1); // B starts as a copy of A
+    CHECK(std::abs(value(ParamIDs::depth) - 5.0f) < 0.01f);
+    set(ParamIDs::depth, 12.0f);
+    set(ParamIDs::quality, 2.0f);
+    extra = "b";
+    ab.select(0);
+    CHECK(std::abs(value(ParamIDs::depth) - 5.0f) < 0.01f);
+    CHECK(value(ParamIDs::quality) > 1.5f); // the window is not part of A/B
+    CHECK(extra == "a");
+    ab.select(1);
+    CHECK(std::abs(value(ParamIDs::depth) - 12.0f) < 0.01f);
+    CHECK(extra == "b");
 }

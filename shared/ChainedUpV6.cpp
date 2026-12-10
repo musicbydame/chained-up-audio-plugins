@@ -444,7 +444,7 @@ void Leds::paint(Graphics& g) {
 
 // ---------------------------------------------------------------------------------------- ABSlots
 
-ABSlots::ABSlots(APVTS& s, cua::PresetManager& p) : apvts(s), presets(p) {}
+ABSlots::ABSlots(APVTS& s, cua::PresetSource& p) : apvts(s), presets(p) {}
 
 std::vector<std::pair<String, float>> ABSlots::capture() const {
     std::vector<std::pair<String, float>> v;
@@ -457,14 +457,16 @@ std::vector<std::pair<String, float>> ABSlots::capture() const {
 void ABSlots::select(int to) {
     if (to == cur) return;
     slots[cur] = capture();
-    if (slots[to].empty()) slots[to] = slots[cur];
+    if (presets.getExtra != nullptr) extra[cur] = presets.getExtra();
+    if (slots[to].empty()) { slots[to] = slots[cur]; extra[to] = extra[cur]; }
     presets.restoreSnapshot(slots[to]);
+    if (presets.setExtra != nullptr) presets.setExtra(extra[to]);
     cur = to;
 }
 
 // -------------------------------------------------------------------------------------- PresetBox
 
-PresetBox::PresetBox(cua::PresetManager& p) : presets(p) { setBufferedToImage(true); startTimerHz(10); timerCallback(); }
+PresetBox::PresetBox(cua::PresetSource& p) : presets(p) { setBufferedToImage(true); startTimerHz(10); timerCallback(); }
 
 void PresetBox::timerCallback() {
     const auto t = presets.name().toUpperCase() + (presets.edited() ? " *" : "");
@@ -515,9 +517,9 @@ void PresetBox::showMenu() {
     PopupMenu m;
     String lastCat;
     for (int i = 0; i < presets.numFactory(); ++i) {
-        const auto& pr = presets.factoryPreset(i);
-        if (pr.category != lastCat) { m.addSectionHeader(pr.category); lastCat = pr.category; }
-        m.addItem(i + 1, pr.name, true, presets.factoryIndex() == i);
+        const auto cat = presets.factoryCategory(i);
+        if (cat != lastCat) { m.addSectionHeader(cat); lastCat = cat; }
+        m.addItem(i + 1, presets.factoryName(i), true, presets.factoryIndex() == i);
     }
     const auto user = presets.userPresets();
     m.addSectionHeader("Your presets");
@@ -556,23 +558,18 @@ void PresetBox::save() {
 
 // ----------------------------------------------------------------------------------------- Header
 
-Header::Header(String n, Image l)
-    : name(std::move(n)), logo(std::move(l)), abSeg({ "A", "B" }, {}),
-      saveBtn(icon(kIconSave)), undoBtn(icon(kIconUndo), 30, 28, true), redoBtn(icon(kIconRedo), 30, 28, true) {}
-
-Header::Header(String n, Image l, cua::PresetManager& p, APVTS& s, UndoManager& u) : Header(std::move(n), std::move(l)) {
-    preset = std::make_unique<PresetBox>(p);
-    ab = std::make_unique<ABSlots>(s, p);
-    undo = &u;
-    abSeg.current = [this] { return ab->current(); };
-    abSeg.pick = [this](int i) { ab->select(i); };
+Header::Header(String n, Image l, cua::PresetSource& p, APVTS& s, UndoManager& u)
+    : name(std::move(n)), logo(std::move(l)), preset(p), ab(s, p), abSeg({ "A", "B" }, {}),
+      saveBtn(icon(kIconSave)), undoBtn(icon(kIconUndo), 30, 28, true), redoBtn(icon(kIconRedo), 30, 28, true), undo(u) {
+    abSeg.current = [this] { return ab.current(); };
+    abSeg.pick = [this](int i) { ab.select(i); };
     saveBtn.setTooltip("Save preset");
-    saveBtn.onClick = [this] { preset->save(); };
+    saveBtn.onClick = [this] { preset.save(); };
     undoBtn.setTooltip("Undo");
-    undoBtn.onClick = [this] { undo->undo(); };
+    undoBtn.onClick = [this] { undo.undo(); };
     redoBtn.setTooltip("Redo");
-    redoBtn.onClick = [this] { undo->redo(); };
-    for (Component* c : std::initializer_list<Component*> { preset.get(), &abSeg, &saveBtn, &undoBtn, &redoBtn }) addAndMakeVisible(c);
+    redoBtn.onClick = [this] { undo.redo(); };
+    for (Component* c : std::initializer_list<Component*> { &preset, &abSeg, &saveBtn, &undoBtn, &redoBtn }) addAndMakeVisible(c);
 }
 
 void Header::paint(Graphics& g) {
@@ -599,18 +596,16 @@ void Header::paint(Graphics& g) {
 
 void Header::resized() {
     const float cy = 27.5f;
-    if (preset != nullptr) {
-        const float abW = abSeg.naturalWidth(), total = 214 + 8 + abW + 8 + 30 + 8 + 62;
-        float x = 579.0f - total / 2;
-        auto place = [&](Component& c, float w, float h) { c.setBounds(Rectangle<float>(x, cy - h / 2, w, h).toNearestInt()); x += w + 8; };
-        // the HTML's fractional positions round to whole px here
-        place(*preset, 214, 30);
-        place(abSeg, abW, 28);
-        place(saveBtn, 30, 28);
-        undoBtn.setBounds(Rectangle<float>(x + 1, cy - 14, 30, 28).toNearestInt());
-        redoBtn.setBounds(Rectangle<float>(x + 31, cy - 14, 30, 28).toNearestInt());
-        grp = Rectangle<float>(x, cy - 15, 62, 30);
-    }
+    const float abW = abSeg.naturalWidth(), total = 214 + 8 + abW + 8 + 30 + 8 + 62;
+    float x = 579.0f - total / 2;
+    auto place = [&](Component& c, float w, float h) { c.setBounds(Rectangle<float>(x, cy - h / 2, w, h).toNearestInt()); x += w + 8; };
+    // the HTML's fractional positions round to whole px here
+    place(preset, 214, 30);
+    place(abSeg, abW, 28);
+    place(saveBtn, 30, 28);
+    undoBtn.setBounds(Rectangle<float>(x + 1, cy - 14, 30, 28).toNearestInt());
+    redoBtn.setBounds(Rectangle<float>(x + 31, cy - 14, 30, 28).toNearestInt());
+    grp = Rectangle<float>(x, cy - 15, 62, 30);
     float rx = (float) getWidth() - 16;
     for (size_t i = right.size(); i-- > 0;) {
         const float w = i < rightWidths.size() && rightWidths[i] > 0 ? rightWidths[i] : (float) right[i]->getWidth();
@@ -623,7 +618,6 @@ void Header::resized() {
 }
 
 void Header::paintOverChildren(Graphics& g) {
-    if (grp.isEmpty()) return;
     // .grp: one 1 px frame round undo / redo, a hairline between them
     g.setColour(col::white(0.08f));
     g.fillRect(grp.getX() + 31, grp.getY() + 1, 1.0f, grp.getHeight() - 2);

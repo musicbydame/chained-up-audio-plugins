@@ -232,22 +232,23 @@ private:
 // A / B compare: two snapshots of every parameter presets touch (so never quality, bypass...).
 class ABSlots {
 public:
-    ABSlots(APVTS&, cua::PresetManager&);
+    ABSlots(APVTS&, cua::PresetSource&);
     int current() const { return cur; }
     void select(int slot);
 
 private:
     std::vector<std::pair<juce::String, float>> capture() const;
     APVTS& apvts;
-    cua::PresetManager& presets;
+    cua::PresetSource& presets;
     std::vector<std::pair<juce::String, float>> slots[2];
+    juce::String extra[2];
     int cur = 0;
 };
 
 // .preset: < NAME * >. Arrows step through factory then your presets; clicking the name opens the list.
 class PresetBox : public juce::Component, private juce::Timer {
 public:
-    explicit PresetBox(cua::PresetManager&);
+    explicit PresetBox(cua::PresetSource&);
     ~PresetBox() override { stopTimer(); saveDialog.reset(); }
     void paint(juce::Graphics&) override;
     void mouseUp(const juce::MouseEvent&) override;
@@ -259,7 +260,7 @@ private:
     void timerCallback() override;
     void step(int delta);
     void showMenu();
-    cua::PresetManager& presets;
+    cua::PresetSource& presets;
     juce::String shown;
     std::unique_ptr<juce::AlertWindow> saveDialog;
 };
@@ -268,9 +269,7 @@ private:
 // right-aligned (10 px apart) in `right`. Sizes: give each right component its height first.
 class Header : public juce::Component {
 public:
-    Header(juce::String name, juce::Image logo, cua::PresetManager&, APVTS&, juce::UndoManager&);
-    // a plug-in without presets or undo: logo, name and its own controls only
-    Header(juce::String name, juce::Image logo);
+    Header(juce::String name, juce::Image logo, cua::PresetSource&, APVTS&, juce::UndoManager&);
     bool logoGlow = true; // the Borealis mark glows; a plug-in's own icon tile does not
     std::vector<juce::Component*> right; // left to right, ending 16 px from the edge, 10 px apart
     std::vector<float> rightWidths;      // same order; 0 = the component's current width
@@ -283,11 +282,11 @@ private:
     juce::String name;
     juce::Image logo, glowImage;
     float glowScale = 0;
-    std::unique_ptr<PresetBox> preset;
-    std::unique_ptr<ABSlots> ab;
+    PresetBox preset;
+    ABSlots ab;
     Seg abSeg;
     Button saveBtn, undoBtn, redoBtn;
-    juce::UndoManager* undo = nullptr;
+    juce::UndoManager& undo;
 };
 
 // .ftr: left buttons (6 px apart), CHAINED UP AUDIO, right items (14 px apart) with 1 x 16 separators.
