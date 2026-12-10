@@ -4,7 +4,7 @@
 #include "ChainedUpMeter.h"
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
-#include "ChainedUpWidgets.h"
+#include "ChainedUpV6.h"
 #include "ChronozProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -41,11 +41,14 @@ public:
     juce::String getTooltip() override;
 
     void setDragHover(bool h) { if (dropHover != h) { dropHover = h; repaint(); } }
-    void setStatusNote(const juce::String& note) { if (statusNote != note) { statusNote = note; repaint(); } }
+    void setStatusNote(const juce::String& note) { if (statusNote != note) { statusNote = note; repaint(hudArea().getSmallestIntegerContainer()); } }
     void tick();
     std::function<void()> onEmptyClick;
 
 private:
+    void paintBackdrop(juce::Graphics&);
+    void paintHud(juce::Graphics&);
+    juce::Rectangle<int> playheadStrip(double beat) const;
     juce::Rectangle<float> hudArea() const;
     juce::Rectangle<float> rulerArea() const;
     juce::Rectangle<float> waveArea() const;
@@ -68,6 +71,11 @@ private:
     int lastSerial = -1;
     double lastPlayBeat = -2.0;
     juce::String statusNote;
+    juce::Image backdrop;
+    float backdropScale = 0.0f;
+    int backdropSerial = -1;
+    int backdropPage = -1;
+    bool backdropHasVocal = false;
     cua::VBlank60 vblank { this, [this] { tick(); } };
 };
 
@@ -78,11 +86,12 @@ class ChronozPanel : public juce::Component,
                      private juce::Timer,
                      private Cua::FinishListener {
 public:
-    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
+    static constexpr int kWidth = cua::v6::kW, kHeight = cua::v6::kH;
     explicit ChronozPanel(ChronozAudioProcessor&);
     ~ChronozPanel() override;
 
     void paint(juce::Graphics&) override;
+    void paintOverChildren(juce::Graphics&) override;
     void resized() override;
 
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
@@ -99,53 +108,45 @@ private:
     void saveWavDialog();
 
     ChronozAudioProcessor& proc;
-    ChainedUpLookAndFeel laf;
-    cua::ChromeCache chrome;
-    cua::PresetBar presets;
+    static constexpr cua::v6::Button::Style deckToggle { 11, 9, 26, 6, true };
+    static constexpr cua::v6::Button::Style deckButton { 11, 9, 26 };
+    static constexpr cua::v6::Seg::Style deckSeg { 11.5f, 10, 30 };
 
-    // Header transport
-    cua::ui::Toggle loopBtn { "LOOP" };
-    cua::ui::Toggle clickBtn { "CLICK" };
-    juce::TextButton playBtn { "PLAY" };
+    cua::v6::Header header;
+    cua::v6::Footer footer;
 
-    // Visual stage
-    juce::Rectangle<int> aperture;
+    cua::v6::Button loopBtn { "LOOP", { 11, 11, 28, 7, true } };
+    cua::v6::Button clickBtn { "CLICK", { 11, 11, 28, 7, true } };
+    cua::v6::Button playBtn { "PLAY", { 11, 11, 28, 7, true } };
+    cua::v6::Button stopBtn { "STOP", { 11, 11, 28, 7, true } };
+
     WarpView view;
 
-    // Deck Module 1: TEMPO
-    cua::ui::Toggle dawSyncBtn { "DAW SYNC" };
-    cua::ui::Field targetBpmField { "" };
-    cua::ui::Segmented bpmMultTabs;
-    cua::ui::Choice gridSnapCombo;
+    cua::v6::Button dawSyncBtn { "DAW SYNC", deckToggle };
+    cua::v6::FooterBar targetBpmField { "BPM", false };
+    cua::v6::Seg bpmMultTabs, gridSnapCombo, engineCombo;
+    cua::v6::Knob tightenKnob { "TIGHTEN", 76, true };
+    cua::v6::Knob transientsKnob { "TRANS", 64 };
+    cua::v6::Knob swingKnob { "SWING", 64 };
+    cua::v6::Knob phaseKnob { "PHASE", 64 };
 
-    // Deck Module 2: WARP ENGINE
-    cua::ui::Choice engineCombo;
-    cua::ui::Knob tightenKnob { "TIGHTEN" };
-    cua::ui::Knob transientsKnob { "TRANS" };
-    cua::ui::Knob swingKnob { "SWING" };
-    cua::ui::Knob phaseKnob { "PHASE" };
+    cua::v6::Button resetMarkersBtn { "RESET MARKERS", deckButton };
+    cua::v6::Button nudgeBack16 { "-1/16", deckButton }, nudgeFwd16 { "+1/16", deckButton };
+    cua::v6::Button nudgeBackBeat { "-1 BEAT", deckButton }, nudgeFwdBeat { "+1 BEAT", deckButton };
 
-    // Deck Module 3: PHASE NUDGE
-    juce::TextButton resetMarkersBtn { "RESET" };
-    juce::TextButton nudgeBack16 { "-1/16" }, nudgeFwd16 { "+1/16" };
-    juce::TextButton nudgeBackBeat { "-1 BEAT" }, nudgeFwdBeat { "+1 BEAT" };
-
-    // Deck Module 4: PITCH
-    cua::ui::Toggle formantLockBtn { "LOCK" };
-    cua::ui::Toggle pitchEnableBtn { "ON" };
-    cua::ui::Knob pitchKnob { "PITCH" };
-    cua::ui::Knob formantKnob { "FORM" };
-
-    // Deck Module 5: EXPORT
-    juce::TextButton loadBtn { "LOAD" };
-    juce::TextButton saveBtn { "SAVE" };
+    cua::v6::Button formantLockBtn { "LOCK", deckToggle };
+    cua::v6::Button pitchEnableBtn { "PITCH ON", deckToggle };
+    cua::v6::Knob pitchKnob { "PITCH", 64 };
+    cua::v6::Knob formantKnob { "FORM", 64 };
+    cua::v6::Button loadBtn { "LOAD", deckButton };
+    cua::v6::Button saveBtn { "SAVE", deckButton };
     CzDragHandle dragHandle;
 
-    // Footer
-    cua::ui::Toggle bypassBtn { "BYPASS" };
-    cua::ui::Field clickLevelField { "CLICK" };
-    cua::ui::Field outputField { "OUT" };
-    cua::OutputLeds leds;
+    cua::v6::Button bypassBtn { "BYPASS", { 10.5f, 10, 24 } };
+    cua::v6::FooterBar clickLevelField { "CLICK", false };
+    cua::v6::FooterBar outputField { "OUT", false };
+    cua::v6::Leds leds;
+    cua::VBlank60 meterClock { this, [this] { leds.step(1.0f / 30.0f); } };
 
     juce::TooltipWindow tooltips { this, 500 };
     std::unique_ptr<juce::FileChooser> chooser;

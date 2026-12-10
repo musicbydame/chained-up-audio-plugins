@@ -1,16 +1,18 @@
 #include "ChronozEditor.h"
 #include "ChainedUpWindow.h"
+#include "CuaV6Data.h"
 
 #include <algorithm>
 #include <cmath>
 
 using namespace juce;
+namespace v6 = cua::v6;
 
 namespace {
 const String kDot = String::fromUTF8(" \xc2\xb7 ");
 const String kArrow = String::fromUTF8(" \xe2\x86\x92 ");
 const StringArray kAudioExts { ".wav", ".aif", ".aiff", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".caf" };
-constexpr int kDeckY = 492;
+
 } // namespace
 
 // ------------------------------------------------------------------------------------ drag pad
@@ -19,8 +21,8 @@ void CzDragHandle::paint(Graphics& g) {
     const auto r = getLocalBounds().toFloat().reduced(0.5f);
     const bool ready = isEnabled() && proc.hasVocal() && !proc.isBusy();
 
-    g.setColour(dragging ? Cua::purpleLo.withAlpha(0.45f)
-                         : (hovered && ready ? Cua::keyTop.withAlpha(0.65f) : Cua::well.withAlpha(0.85f)));
+    g.setColour(dragging ? v6::col::cryo.withAlpha(0.45f)
+                         : (hovered && ready ? v6::col::deck.withAlpha(0.65f) : v6::col::well.withAlpha(0.85f)));
     g.fillRoundedRectangle(r, 4.0f);
 
     Path border;
@@ -28,12 +30,12 @@ void CzDragHandle::paint(Graphics& g) {
     Path dashed;
     const float dashes[] = { 3.5f, 3.0f };
     PathStrokeType(1.0f).createDashedStroke(dashed, border, dashes, 2);
-    g.setColour(dragging ? Cua::purpleHi
-                         : (ready ? (hovered ? Cua::edge : Cua::seam) : Cua::seam.withAlpha(0.55f)));
+    g.setColour(dragging ? v6::col::cryoHi
+                         : (ready ? (hovered ? v6::col::lineHi : v6::col::line) : v6::col::line.withAlpha(0.55f)));
     g.fillPath(dashed);
 
     const String text = proc.isBusy() ? "WARPING" : "DRAG WAV";
-    const auto font = Cua::css(9.5f, 600, 0.08f);
+    const auto font = v6::sans(11, 600, 0.08f);
     const float textW = GlyphArrangement::getStringWidth(font, text);
     const float iconW = 7.0f;
     const float gap = 8.0f;
@@ -41,13 +43,13 @@ void CzDragHandle::paint(Graphics& g) {
     const float startX = r.getCentreX() - totalW * 0.5f;
 
     // 6-dot grip icon (2 cols x 3 rows)
-    g.setColour(ready ? (dragging ? Cua::purpleHi : (hovered ? Cua::ink : Cua::dim)) : Cua::faint.withAlpha(0.5f));
+    g.setColour(ready ? (dragging ? v6::col::cryoHi : (hovered ? v6::col::ink1 : v6::col::ink2)) : v6::col::ink3.withAlpha(0.5f));
     const float gy = r.getCentreY() - 5.0f;
     for (int row = 0; row < 3; ++row)
         for (int col = 0; col < 2; ++col)
             g.fillEllipse(startX + (float) col * 4.5f, gy + (float) row * 4.0f, 2.0f, 2.0f);
 
-    g.setColour(ready ? (hovered || dragging ? Cua::ink : Cua::dim) : Cua::faint.withAlpha(0.5f));
+    g.setColour(ready ? (hovered || dragging ? v6::col::ink1 : v6::col::ink2) : v6::col::ink3.withAlpha(0.5f));
     g.setFont(font);
     g.drawText(text, Rectangle<float>(startX + iconW + gap, r.getY(), textW + 4.0f, r.getHeight()),
                Justification::centredLeft, false);
@@ -130,30 +132,43 @@ int WarpView::hitTestMarker(Point<float> pt) const {
     return best;
 }
 
+Rectangle<int> WarpView::playheadStrip(double beat) const {
+    if (beat < viewStartBeat() || beat > viewStartBeat() + viewBeats()) return {};
+    return Rectangle<float>(xForBeat(beat) - 4, rulerArea().getBottom(), 8,
+                            waveArea().getBottom() - rulerArea().getBottom()).getSmallestIntegerContainer();
+}
+
 void WarpView::tick() {
-    const int ser = proc.displayData().serial;
+    const int serial = proc.displayData().serial;
     const bool busy = proc.isBusy();
-    const double pb = proc.uiState().playing.load(std::memory_order_relaxed)
+    const double beat = proc.uiState().playing.load(std::memory_order_relaxed)
         ? proc.uiState().playheadBeat.load(std::memory_order_relaxed) : -1.0;
-    if (ser != lastSerial || busy != lastBusy || std::abs(pb - lastPlayBeat) > 0.005) {
-        lastSerial = ser;
-        lastBusy = busy;
-        lastPlayBeat = pb;
-        if (pb >= 0.0 && totalBeats() > 32.0) {
-            const int targetPage = (int) (pb / 32.0);
-            if (targetPage != page) page = targetPage;
-        }
+    const bool moved = std::abs(beat - lastPlayBeat) > 0.005;
+    if (serial == lastSerial && busy == lastBusy && !moved) return;
+
+    const auto oldStrip = playheadStrip(lastPlayBeat);
+    const int oldPage = page;
+    if (moved && beat >= 0.0 && totalBeats() > 32.0) page = (int) (beat / 32.0);
+    const bool full = serial != lastSerial || busy != lastBusy || page != oldPage;
+    lastSerial = serial;
+    lastBusy = busy;
+    lastPlayBeat = beat;
+    if (full) {
         repaint();
+    } else {
+        if (!oldStrip.isEmpty()) repaint(oldStrip);
+        const auto newStrip = playheadStrip(beat);
+        if (!newStrip.isEmpty()) repaint(newStrip);
     }
 }
 
-void WarpView::paint(Graphics& g) {
-    const auto bounds = getLocalBounds().toFloat();
-    const auto hud = hudArea();
+void WarpView::paintBackdrop(Graphics& g) {
+    g.fillAll(v6::col::well);
+    g.setColour(v6::col::line);
+    g.fillRect(0, getHeight() - 1, getWidth(), 1);
     const auto ruler = rulerArea();
     const auto wave = waveArea();
     const auto& d = proc.displayData();
-
     // ---- Beat & bar grid lines (drawn first, behind waveform and HUD) ----
     const double startB = viewStartBeat();
     const double visB = viewBeats();
@@ -165,12 +180,12 @@ void WarpView::paint(Graphics& g) {
         const float x = xForBeat((double) b);
         if (x < wave.getX() - 1.0f || x > wave.getRight() + 1.0f) continue;
         const bool isBar = (b % 4) == 0;
-        g.setColour(isBar ? Colours::white.withAlpha(0.11f) : Colours::white.withAlpha(0.035f));
+        g.setColour(isBar ? v6::col::white(0.058f) : v6::col::white(0.026f));
         g.drawVerticalLine(roundToInt(x), ruler.getBottom(), wave.getBottom());
 
         if (isBar && x + 16.0f <= ruler.getRight()) {
-            g.setColour(Cua::dim);
-            g.setFont(Cua::css(9.5f, 500));
+            g.setColour(v6::col::ink2);
+            g.setFont(v6::mono(10.5f, 500));
             g.drawText(String(b / 4 + 1), Rectangle<float>(x + 7.0f, ruler.getY(), 24.0f, ruler.getHeight()),
                        Justification::centredLeft, false);
         }
@@ -178,72 +193,10 @@ void WarpView::paint(Graphics& g) {
 
     // Center zero line
     const float midY = wave.getCentreY();
-    g.setColour(Colours::white.withAlpha(0.14f));
+    g.setColour(v6::col::white(0.085f));
     g.drawHorizontalLine(roundToInt(midY), wave.getX(), wave.getRight());
 
-    // ---- HUD pills (top-left info pill + top-right lock telemetry pill) ----
-    {
-        const auto infoFont = Cua::css(9.5f, 600, 0.07f);
-        const auto statusFont = Cua::css(9.5f, 500);
-
-        // Right pill: lock telemetry (or status note / error / warping)
-        String rightText;
-        Colour rightCol = Cua::ok;
-        if (statusNote.isNotEmpty()) {
-            rightText = statusNote;
-            rightCol = Cua::ink;
-        } else if (proc.lastError().isNotEmpty()) {
-            rightText = proc.lastError();
-            rightCol = Cua::warn;
-        } else if (proc.isBusy()) {
-            rightText = "WARPING...";
-            rightCol = Cua::warn;
-        } else if (proc.hasVocal()) {
-            rightText = "LOCKED" + kDot + String(d.postErrMs, 1) + " ms";
-            rightCol = Cua::ok;
-        } else {
-            rightText = "READY";
-            rightCol = Cua::faint;
-        }
-
-        const float rightW = jmax(84.0f, GlyphArrangement::getStringWidth(statusFont, rightText) + 18.0f);
-        const Rectangle<float> rightPill(hud.getRight() - rightW, hud.getY(), rightW, hud.getHeight());
-        g.setColour(Colour(0xd6040407));
-        g.fillRoundedRectangle(rightPill, 4.0f);
-        g.setColour(rightCol == Cua::ok ? Cua::ok.withAlpha(0.24f) : Cua::seam);
-        g.drawRoundedRectangle(rightPill.reduced(0.5f), 4.0f, 1.0f);
-        g.setFont(statusFont);
-        g.setColour(rightCol);
-        g.drawText(rightText, rightPill, Justification::centred, false);
-
-        // Left pill: file & tempo info
-        const String leftText = proc.hasVocal()
-            ? (proc.vocalName().toUpperCase() + kDot + String(d.effectiveSourceBpm, 1) + kArrow
-               + String(d.targetBpm, 1) + " BPM" + kDot + String(roundToInt(d.totalBeats / 4.0)) + " BARS")
-            : String("NO VOCAL LOADED");
-        const float maxLeftW = jmax(120.0f, rightPill.getX() - hud.getX() - 12.0f);
-        const float leftW = jmin(maxLeftW, GlyphArrangement::getStringWidth(infoFont, leftText) + 18.0f);
-        const Rectangle<float> leftPill(hud.getX(), hud.getY(), leftW, hud.getHeight());
-        g.setColour(Colour(0xd6040407));
-        g.fillRoundedRectangle(leftPill, 4.0f);
-        g.setColour(Cua::seam);
-        g.drawRoundedRectangle(leftPill.reduced(0.5f), 4.0f, 1.0f);
-        g.setFont(infoFont);
-        g.setColour(proc.hasVocal() ? Cua::ink : Cua::dim);
-        g.drawText(leftText, leftPill.reduced(9.0f, 0.0f), Justification::centredLeft, true);
-    }
-
-    // ---- Empty state ----
-    if (!proc.hasVocal()) {
-        g.setColour(dropHover ? Cua::purple : Cua::dim);
-        g.setFont(Cua::css(11.0f, 600, 0.12f));
-        g.drawText("DROP ACAPELLA OR CLICK TO LOAD", wave, Justification::centred, false);
-        if (dropHover) {
-            g.setColour(Cua::purple);
-            g.drawRoundedRectangle(bounds.reduced(2.0f), 7.0f, 2.0f);
-        }
-        return;
-    }
+    if (!proc.hasVocal()) return;
 
     // ---- Warped stereo waveform ----
     const int nBins = (int) d.waveLo.size();
@@ -280,11 +233,11 @@ void WarpView::paint(Graphics& g) {
         for (int px = wPx - 1; px >= 0; --px) innerPath.lineTo((float) (x0 + px), innerBot[(size_t) px]);
         innerPath.closeSubPath();
 
-        g.setColour(Cua::purple.withAlpha(0.36f));
+        g.setColour(v6::col::cryoA(0.35f));
         g.fillPath(outerPath);
-        g.setColour(Cua::purpleHi.withAlpha(0.58f));
+        g.setColour(v6::col::cryoHi.withAlpha(0.7f));
         g.fillPath(innerPath);
-        g.setColour(Cua::purpleHi.withAlpha(0.45f));
+        g.setColour(v6::col::cryoHi.withAlpha(0.5f));
         g.strokePath(outerPath, PathStrokeType(0.8f));
     }
 
@@ -292,72 +245,158 @@ void WarpView::paint(Graphics& g) {
     for (double ob : d.onsetBeats) {
         if (ob < startB || ob > endB) continue;
         const float ox = xForBeat(ob);
-        g.setColour(Cua::alt.withAlpha(0.30f));
+        g.setColour(v6::col::cryo.withAlpha(0.30f));
         g.drawVerticalLine(roundToInt(ox), wave.getBottom() - 22.0f, wave.getBottom() - 8.0f);
-        g.setColour(Cua::alt.withAlpha(0.90f));
+        g.setColour(v6::col::cryo.withAlpha(0.90f));
         g.fillEllipse(ox - 2.0f, wave.getBottom() - 9.0f, 4.0f, 4.0f);
-    }
-
-    // ---- Interactive Warp Markers ----
-    for (int i = 0; i < (int) d.markers.size(); ++i) {
-        const auto& m = d.markers[(size_t) i];
-        const double b = (i == draggingMarker) ? dragBeatPreview : m.targetBeat;
-        if (b < startB - 0.05 || b > endB + 0.05) continue;
-        const float mx = xForBeat(b);
-        const bool active = (i == hoveredMarker || i == draggingMarker);
-        const bool isFirst = (i == 0);
-        const bool pinned = m.userEdited || m.locked;
-
-        const Colour pinCol = active ? Cua::ink
-                            : isFirst ? Cua::refTone
-                            : pinned ? Cua::ink.withAlpha(0.88f)
-                                     : Cua::purpleHi.withAlpha(0.65f);
-        if (active || pinned) {
-            g.setColour(pinCol.withAlpha(active ? 0.85f : 0.22f));
-            g.drawVerticalLine(roundToInt(mx), ruler.getBottom(), wave.getBottom());
-        }
-
-        // Diamond marker head in ruler
-        const float cy = ruler.getCentreY();
-        const float sz = active ? 5.0f : (pinned || isFirst ? 4.0f : 3.2f);
-        Path diamond;
-        diamond.startNewSubPath(mx, cy - sz);
-        diamond.lineTo(mx + sz, cy);
-        diamond.lineTo(mx, cy + sz);
-        diamond.lineTo(mx - sz, cy);
-        diamond.closeSubPath();
-        g.setColour(pinCol);
-        g.fillPath(diamond);
-    }
-
-    // ---- Playhead ----
-    if (lastPlayBeat >= startB && lastPlayBeat <= endB) {
-        const float px = xForBeat(lastPlayBeat);
-        g.setColour(Cua::ink.withAlpha(0.18f));
-        g.fillRect(px - 2.5f, ruler.getBottom(), 5.0f, wave.getBottom() - ruler.getBottom());
-        g.setColour(Cua::ink);
-        g.drawVerticalLine(roundToInt(px), ruler.getBottom(), wave.getBottom());
     }
 
     // ---- Overview strip for long acapellas (> 8 bars) ----
     const auto ov = overviewArea();
     if (!ov.isEmpty()) {
-        g.setColour(Colour(0xd6040407));
+        g.setColour(v6::col::well);
         g.fillRoundedRectangle(ov, 3.0f);
-        g.setColour(Cua::seam);
+        g.setColour(v6::col::line);
         g.drawRoundedRectangle(ov.reduced(0.5f), 3.0f, 1.0f);
         const double tb = totalBeats();
         const float rx0 = ov.getX() + (float) (startB / tb) * ov.getWidth();
         const float rw = (float) (visB / tb) * ov.getWidth();
-        g.setColour(Cua::purple.withAlpha(0.45f));
+        g.setColour(v6::col::cryo.withAlpha(0.45f));
         g.fillRoundedRectangle(rx0, ov.getY() + 2.0f, rw, ov.getHeight() - 4.0f, 2.0f);
-        g.setColour(Cua::purpleHi);
+        g.setColour(v6::col::cryoHi);
         g.drawRoundedRectangle(rx0, ov.getY() + 2.0f, rw, ov.getHeight() - 4.0f, 2.0f, 1.0f);
+    }
+}
+
+void WarpView::paintHud(Graphics& g) {
+    const auto hud = hudArea();
+    if (!g.clipRegionIntersects(hud.getSmallestIntegerContainer())) return;
+    const auto& d = proc.displayData();
+    // ---- HUD pills (top-left info pill + top-right lock telemetry pill) ----
+    const auto infoFont = v6::mono(11, 500);
+    const auto statusFont = v6::mono(10.5f, 500);
+
+    // Right pill: lock telemetry (or status note / error / warping)
+    String rightText;
+    Colour rightCol = v6::col::cryoHi;
+    if (statusNote.isNotEmpty()) {
+        rightText = statusNote;
+        rightCol = v6::col::ink1;
+    } else if (proc.lastError().isNotEmpty()) {
+        rightText = proc.lastError();
+        rightCol = v6::col::ink1;
+    } else if (proc.isBusy()) {
+        rightText = "WARPING...";
+        rightCol = v6::col::ink1;
+    } else if (proc.hasVocal()) {
+        rightText = "LOCKED" + kDot + String(d.postErrMs, 1) + " ms";
+        rightCol = v6::col::cryoHi;
+    } else {
+        rightText = "READY";
+        rightCol = v6::col::ink3;
+    }
+
+    const float rightW = jlimit(84.0f, hud.getWidth() * 0.65f, v6::textWidth(statusFont, rightText) + 18.0f);
+    const Rectangle<float> rightPill(hud.getRight() - rightW, hud.getY(), rightW, hud.getHeight());
+    g.setColour(v6::col::well);
+    g.fillRoundedRectangle(rightPill, 4.0f);
+    g.setColour(rightCol == v6::col::cryoHi ? v6::col::cryoA(0.24f) : v6::col::line);
+    g.drawRoundedRectangle(rightPill.reduced(0.5f), 4.0f, 1.0f);
+    g.setFont(statusFont);
+    g.setColour(rightCol);
+    g.drawText(rightText, rightPill.reduced(9.0f, 0.0f), Justification::centred, true);
+
+    // Left pill: file & tempo info
+    const String leftText = proc.hasVocal()
+        ? (proc.vocalName().toUpperCase() + kDot + String(d.effectiveSourceBpm, 1) + kArrow
+           + String(d.targetBpm, 1) + " BPM" + kDot + String(roundToInt(d.totalBeats / 4.0)) + " BARS")
+        : String("NO VOCAL LOADED");
+    const float maxLeftW = jmax(120.0f, rightPill.getX() - hud.getX() - 12.0f);
+    const float leftW = jmin(maxLeftW, GlyphArrangement::getStringWidth(infoFont, leftText) + 18.0f);
+    const Rectangle<float> leftPill(hud.getX(), hud.getY(), leftW, hud.getHeight());
+    g.setColour(v6::col::well);
+    g.fillRoundedRectangle(leftPill, 4.0f);
+    g.setColour(v6::col::line);
+    g.drawRoundedRectangle(leftPill.reduced(0.5f), 4.0f, 1.0f);
+    g.setFont(infoFont);
+    g.setColour(proc.hasVocal() ? v6::col::ink1 : v6::col::ink2);
+    g.drawText(leftText, leftPill.reduced(9.0f, 0.0f), Justification::centredLeft, true);
+}
+
+void WarpView::paint(Graphics& g) {
+    const float scale = jlimit(0.5f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    const auto pixels = getLocalBounds().toFloat().transformedBy(AffineTransform::scale(scale)).toNearestInt();
+    const auto& d = proc.displayData();
+    if (backdrop.getBounds() != pixels || std::abs(backdropScale - scale) > 1.0e-3f || backdropSerial != d.serial
+        || backdropPage != page || backdropHasVocal != proc.hasVocal()) {
+        backdrop = Image(Image::RGB, pixels.getWidth(), pixels.getHeight(), false);
+        Graphics cached(backdrop);
+        cached.addTransform(AffineTransform::scale(scale));
+        paintBackdrop(cached);
+        backdropScale = scale;
+        backdropSerial = d.serial;
+        backdropPage = page;
+        backdropHasVocal = proc.hasVocal();
+    }
+    g.drawImageTransformed(backdrop, AffineTransform::scale(1.0f / backdropScale));
+    paintHud(g);
+
+    const auto ruler = rulerArea();
+    const auto wave = waveArea();
+    const double startB = viewStartBeat();
+    const double endB = startB + viewBeats();
+    // ---- Empty state ----
+    if (!proc.hasVocal()) {
+        g.setColour(dropHover ? v6::col::cryo : v6::col::ink2);
+        g.setFont(v6::sans(12, 600, 0.08f));
+        g.drawText("DROP ACAPELLA OR CLICK TO LOAD", wave, Justification::centred, false);
+    } else {
+        // ---- Interactive Warp Markers ----
+        for (int i = 0; i < (int) d.markers.size(); ++i) {
+            const auto& m = d.markers[(size_t) i];
+            const double b = (i == draggingMarker) ? dragBeatPreview : m.targetBeat;
+            if (b < startB - 0.05 || b > endB + 0.05) continue;
+            const float mx = xForBeat(b);
+            const bool active = (i == hoveredMarker || i == draggingMarker);
+            const bool isFirst = (i == 0);
+            const bool pinned = m.userEdited || m.locked;
+
+            const Colour pinCol = active ? v6::col::ink1
+                                : isFirst ? v6::col::cryo
+                                : pinned ? v6::col::ink1.withAlpha(0.88f)
+                                         : v6::col::cryoHi.withAlpha(0.65f);
+            if (active || pinned) {
+                g.setColour(pinCol.withAlpha(active ? 0.85f : 0.22f));
+                g.drawVerticalLine(roundToInt(mx), ruler.getBottom(), wave.getBottom());
+            }
+
+            // Diamond marker head in ruler
+            const float cy = ruler.getCentreY();
+            const float sz = active ? 5.0f : (pinned || isFirst ? 4.0f : 3.2f);
+            Path diamond;
+            diamond.startNewSubPath(mx, cy - sz);
+            diamond.lineTo(mx + sz, cy);
+            diamond.lineTo(mx, cy + sz);
+            diamond.lineTo(mx - sz, cy);
+            diamond.closeSubPath();
+            g.setColour(pinCol);
+            g.fillPath(diamond);
+        }
+
+        // ---- Playhead ----
+        if (lastPlayBeat >= startB && lastPlayBeat <= endB) {
+            const float px = xForBeat(lastPlayBeat);
+            g.setColour(v6::col::ink1.withAlpha(0.18f));
+            g.fillRect(px - 2.5f, ruler.getBottom(), 5.0f, wave.getBottom() - ruler.getBottom());
+            g.setColour(v6::col::ink1);
+            g.drawVerticalLine(roundToInt(px), ruler.getBottom(), wave.getBottom());
+        }
+
     }
 
     if (dropHover) {
-        g.setColour(Cua::purple);
-        g.drawRoundedRectangle(bounds.reduced(2.0f), 7.0f, 2.0f);
+        g.setColour(v6::col::cryo);
+        g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(2.0f), 7.0f, 2.0f);
     }
 }
 
@@ -442,54 +481,69 @@ String WarpView::getTooltip() {
 
 ChronozPanel::ChronozPanel(ChronozAudioProcessor& p)
     : proc(p),
-      presets(p.presetManager(), &p.undo),
+      header("CHRONOZ", v6::loadImage(CuaV6Data::chronoz96_png, CuaV6Data::chronoz96_pngSize),
+             p.presetManager(), p.apvts, p.undo),
       view(p),
-      bpmMultTabs(p.apvts, CzIds::bpmMult,
-                  StringArray { String::fromUTF8("\xc2\xbd\xc3\x97"), String::fromUTF8("1\xc3\x97"), String::fromUTF8("2\xc3\x97") }),
-      gridSnapCombo("grid", p.apvts.getParameter(CzIds::gridSnap)->getAllValueStrings()),
-      engineCombo("engine", p.apvts.getParameter(CzIds::engine)->getAllValueStrings()),
+      bpmMultTabs(p.apvts.getParameter(CzIds::bpmMult)->getAllValueStrings(), deckSeg),
+      gridSnapCombo(p.apvts.getParameter(CzIds::gridSnap)->getAllValueStrings(), deckSeg),
+      engineCombo(p.apvts.getParameter(CzIds::engine)->getAllValueStrings(), deckSeg),
       dragHandle(p),
       leds(p.outLevel) {
     auto& s = proc.apvts;
+    auto attach = [&](auto& control, const char* id) {
+        control.attach(s, id, proc.presetManager().excludes(id) ? nullptr : &proc.undo);
+    };
 
     // Header
-    addAndMakeVisible(presets);
-    loopBtn.attach(s, CzIds::loop);
+    header.logoGlow = false;
+    addAndMakeVisible(header);
+    attach(loopBtn, CzIds::loop);
     loopBtn.setTooltip("Loop warped vocal cleanly on bar boundaries");
-    clickBtn.attach(s, CzIds::metronome);
+    attach(clickBtn, CzIds::metronome);
     clickBtn.setTooltip("Built-in metronome click to verify vocal lock");
-    playBtn.getProperties().set("primary", true);
-    playBtn.setToggleState(true, dontSendNotification);
     playBtn.setTooltip("Preview warped vocal at target BPM");
+    stopBtn.setTooltip(playBtn.getTooltip());
     playBtn.onClick = [this] { proc.togglePreview(); syncControls(); };
-    addAndMakeVisible(loopBtn);
-    addAndMakeVisible(clickBtn);
-    addAndMakeVisible(playBtn);
+    stopBtn.onClick = playBtn.onClick;
+    stopBtn.isOn = [] { return true; };
+    for (auto* button : { &loopBtn, &clickBtn, &playBtn, &stopBtn })
+        button->setSize(roundToInt(button->naturalWidth()), 28);
+    const int transportWidth = jmax(playBtn.getWidth(), stopBtn.getWidth());
+    playBtn.setSize(transportWidth, 28);
+    stopBtn.setSize(transportWidth, 28);
+    header.right = { &loopBtn, &clickBtn, &playBtn };
 
     // Visual stage
     view.onEmptyClick = [this] { openFileChooser(); };
     addAndMakeVisible(view);
 
     // Deck Module 1: TEMPO
-    dawSyncBtn.attach(s, CzIds::dawSync);
+    attach(dawSyncBtn, CzIds::dawSync);
     dawSyncBtn.setTooltip("Lock target BPM and playback to your DAW transport");
-    targetBpmField.attach(s, CzIds::targetBpm);
-    targetBpmField.slider.setTooltip("Target BPM (used when DAW Sync is off)");
+    attach(targetBpmField, CzIds::targetBpm);
+    targetBpmField.setTooltip("Target BPM (used when DAW Sync is off)");
+    targetBpmField.valueText = [this] {
+        return String(proc.apvts.getRawParameterValue(CzIds::targetBpm)->load(), 1);
+    };
+    attach(bpmMultTabs, CzIds::bpmMult);
+    bpmMultTabs.setFixedWidth(272);
+    gridSnapCombo.setFixedWidth(272);
+    engineCombo.setFixedWidth(298);
     bpmMultTabs.setTooltip("Half-time, normal, or double-time tempo interpretation");
-    gridSnapCombo.attach(s, CzIds::gridSnap);
-    gridSnapCombo.box.setTooltip("Rhythmic grid lock mode for vocal P-centers");
+    attach(gridSnapCombo, CzIds::gridSnap);
+    gridSnapCombo.setTooltip("Rhythmic grid lock mode for vocal P-centers");
 
     // Deck Module 2: WARP ENGINE
-    engineCombo.attach(s, CzIds::engine);
-    engineCombo.box.setTooltip("Vocal Pro (phase-locked + crisp consonants), Solo (WSOLA), Complex (stacks/reverb)");
-    tightenKnob.attach(s, CzIds::tighten);
-    tightenKnob.slider.setTooltip("100% locks every phrase dead-on the metronome; lower keeps human pocket");
-    transientsKnob.attach(s, CzIds::transients);
-    transientsKnob.slider.setTooltip("Preserves crisp consonants and plosive attacks without smearing");
-    swingKnob.attach(s, CzIds::swing);
-    swingKnob.slider.setTooltip("Adds 16th-note house/MPC swing to snapped off-beats");
-    phaseKnob.attach(s, CzIds::phaseNudge);
-    phaseKnob.slider.setTooltip("Shifts Bar 1.1.1 alignment in beats");
+    attach(engineCombo, CzIds::engine);
+    engineCombo.setTooltip("Vocal Pro (phase-locked + crisp consonants), Solo (WSOLA), Complex (stacks/reverb)");
+    attach(tightenKnob, CzIds::tighten);
+    tightenKnob.setTooltip("100% locks every phrase dead-on the metronome; lower keeps human pocket");
+    attach(transientsKnob, CzIds::transients);
+    transientsKnob.setTooltip("Preserves crisp consonants and plosive attacks without smearing");
+    attach(swingKnob, CzIds::swing);
+    swingKnob.setTooltip("Adds 16th-note house/MPC swing to snapped off-beats");
+    attach(phaseKnob, CzIds::phaseNudge);
+    phaseKnob.setTooltip("Shifts Bar 1.1.1 alignment in beats");
 
     // Deck Module 3: PHASE NUDGE
     resetMarkersBtn.setTooltip("Reset all user-edited warp markers");
@@ -504,14 +558,14 @@ ChronozPanel::ChronozPanel(ChronozAudioProcessor& p)
     nudgeFwdBeat.onClick = [this] { proc.nudgePhase(1.0); };
 
     // Deck Module 4: PITCH
-    formantLockBtn.attach(s, CzIds::preserveFormant);
+    attach(formantLockBtn, CzIds::preserveFormant);
     formantLockBtn.setTooltip("Preserve natural vocal formants when shifting pitch");
-    pitchEnableBtn.attach(s, CzIds::pitchEnable);
+    attach(pitchEnableBtn, CzIds::pitchEnable);
     pitchEnableBtn.setTooltip("Enable optional pitch & formant shifting (off = pure time-warp only)");
-    pitchKnob.attach(s, CzIds::pitch);
-    pitchKnob.slider.setTooltip("Optional pitch shift in semitones (0 st leaves key untouched)");
-    formantKnob.attach(s, CzIds::formant);
-    formantKnob.slider.setTooltip("Optional vocal formant shift in semitones");
+    attach(pitchKnob, CzIds::pitch);
+    pitchKnob.setTooltip("Optional pitch shift in semitones (0 st leaves key untouched)");
+    attach(formantKnob, CzIds::formant);
+    formantKnob.setTooltip("Optional vocal formant shift in semitones");
 
     // Deck Module 5: EXPORT
     loadBtn.setTooltip("Load an acapella audio file");
@@ -521,12 +575,19 @@ ChronozPanel::ChronozPanel(ChronozAudioProcessor& p)
     dragHandle.setTooltip("Drag warped bar-aligned WAV directly onto a DAW audio track");
 
     // Footer
-    bypassBtn.attach(s, CzIds::bypass);
+    attach(bypassBtn, CzIds::bypass);
     bypassBtn.setTooltip("Bypass CHRONOZ playback");
-    clickLevelField.attach(s, CzIds::clickLevel);
-    clickLevelField.slider.setTooltip("Metronome click level");
-    outputField.attach(s, CzIds::output);
-    outputField.slider.setTooltip("Warped vocal output gain");
+    attach(clickLevelField, CzIds::clickLevel);
+    clickLevelField.setTooltip("Metronome click level");
+    attach(outputField, CzIds::output);
+    outputField.setTooltip("Warped vocal output gain");
+
+    bypassBtn.setSize(roundToInt(bypassBtn.naturalWidth()), 24);
+    for (auto* bar : { &clickLevelField, &outputField })
+        bar->setSize(roundToInt(bar->naturalWidth()), 15);
+    leds.setSize(70, 9);
+    footer.left = { &bypassBtn };
+    footer.right = { &clickLevelField, &outputField, &leds };
 
     for (Component* c : std::initializer_list<Component*> {
              &dawSyncBtn, &targetBpmField, &bpmMultTabs, &gridSnapCombo,
@@ -534,12 +595,12 @@ ChronozPanel::ChronozPanel(ChronozAudioProcessor& p)
              &resetMarkersBtn, &nudgeBack16, &nudgeFwd16, &nudgeBackBeat, &nudgeFwdBeat,
              &formantLockBtn, &pitchEnableBtn, &pitchKnob, &formantKnob,
              &loadBtn, &saveBtn, &dragHandle,
-             &bypassBtn, &clickLevelField, &outputField, &leds })
+             &footer })
         addAndMakeVisible(c);
 
     Cua::addListener(this);
     proc.stateChanged.addChangeListener(this);
-    setLookAndFeel(&laf); // after children exist so all pick it up
+    meterClock.setFps(30.0);
     setSize(kWidth, kHeight);
     syncControls();
     startTimerHz(15);
@@ -549,7 +610,6 @@ ChronozPanel::~ChronozPanel() {
     stopTimer();
     proc.stateChanged.removeChangeListener(this);
     Cua::removeListener(this);
-    setLookAndFeel(nullptr);
 }
 
 void ChronozPanel::openFileChooser() {
@@ -599,16 +659,29 @@ void ChronozPanel::syncControls() {
     const bool ready = proc.hasVocal() && !proc.isBusy();
     const bool playing = proc.isPreviewPlaying();
     playBtn.setEnabled(ready);
-    playBtn.setButtonText(playing ? "STOP" : "PLAY");
+    auto* transport = playing ? &stopBtn : &playBtn;
+    if (header.right.back() != transport) {
+        auto* oldTransport = header.right.back();
+        header.removeChildComponent(oldTransport);
+        oldTransport->setVisible(false);
+        header.right.back() = transport;
+        header.resized();
+    }
+    stopBtn.setEnabled(ready);
+    transport->setAlpha(ready ? 1.0f : 0.45f);
+    saveBtn.setAlpha(ready ? 1.0f : 0.45f);
     saveBtn.setEnabled(ready);
     dragHandle.setEnabled(ready);
 
     const bool dawSync = proc.apvts.getRawParameterValue(CzIds::dawSync)->load() > 0.5f;
     targetBpmField.setEnabled(!dawSync);
+    targetBpmField.setAlpha(dawSync ? 0.45f : 1.0f);
 
     const bool pitchOn = proc.apvts.getRawParameterValue(CzIds::pitchEnable)->load() > 0.5f;
     pitchKnob.setEnabled(pitchOn);
     formantKnob.setEnabled(pitchOn);
+    pitchKnob.setAlpha(pitchOn ? 1.0f : 0.45f);
+    formantKnob.setAlpha(pitchOn ? 1.0f : 0.45f);
 
     const bool fresh = transientNote.isNotEmpty() && Time::getMillisecondCounterHiRes() - transientNoteAt < 4000.0;
     view.setStatusNote(fresh ? transientNote : String());
@@ -617,90 +690,62 @@ void ChronozPanel::syncControls() {
 void ChronozPanel::timerCallback() {
     syncControls();
 
-    // Group slider drags into single undo transactions
+    // End transactions for changes outside a bound gesture, such as the phase nudge buttons.
     const int n = proc.undo.getNumActionsInCurrentTransaction();
-    if (n > 0 && n == lastUndoCount) {
-        if (++quietTicks > 4) { proc.undo.beginNewTransaction(); quietTicks = 0; lastUndoCount = 0; return; }
-    } else {
+    if (n == 0 || n != lastUndoCount) quietTicks = 0;
+    else if (++quietTicks > 4) {
+        proc.undo.beginNewTransaction();
         quietTicks = 0;
     }
     lastUndoCount = n;
 }
 
-// Studio V5 layout (docs/mockups/studio-v5, CHRONOZ): every rectangle below matches the mock-up.
 void ChronozPanel::paint(Graphics& g) {
-    chrome.paint(g, getLocalBounds(), [this](Graphics& g) {
-        Cua::studio::paintChassis(g, getLocalBounds(), kDeckY);
-        Cua::studio::paintBrand(g, "CHRONOZ");
-        Cua::paintDisplayWell(g, aperture.toFloat());
+    v6::chassis(g, getLocalBounds().toFloat());
+    v6::deckBg(g, { 314, 844 });
+    const auto caption = [&](const char* title, float x, float y, float width) {
+        v6::text(g, title, { x, y, width, 16 }, v6::sans(11, 600, 0.08f), v6::col::ink2,
+                 Justification::centredLeft);
+    };
+    caption("TEMPO SCALE", 21, 566, 272);
+    caption("GRID SNAP", 21, 627, 272);
+    caption("WARP ENGINE", 335, 507, 298);
+    caption("PHASE NUDGE", 655, 507, 169);
+    caption("EXPORT WAV", 1019, 507, 120);
+}
 
-        // Control deck module titles
-        Cua::studio::paintModuleTitle(g, "Tempo", 16.0f, 505.0f);
-        Cua::studio::paintModuleTitle(g, "Warp Engine", 260.0f, 505.0f);
-        Cua::studio::paintModuleTitle(g, "Phase Nudge", 602.0f, 505.0f);
-        Cua::studio::paintModuleTitle(g, "Pitch", 812.0f, 505.0f);
-        Cua::studio::paintModuleTitle(g, "Export", 1002.0f, 505.0f);
-
-        // TEMPO param-row captions
-        g.setColour(Cua::faint);
-        g.setFont(Cua::css(9.5f, 500, 0.08f));
-        g.drawText("TARGET", Rectangle<float>(16.0f, 567.0f, 86.0f, 24.0f), Justification::centredLeft, false);
-        g.drawText("GRID", Rectangle<float>(16.0f, 635.0f, 86.0f, 24.0f), Justification::centredLeft, false);
-
-        // Control deck vertical seams
-        Cua::studio::paintSeam(g, Rectangle<float>(242.0f, 509.0f, 2.0f, 171.0f));
-        Cua::studio::paintSeam(g, Rectangle<float>(584.0f, 509.0f, 2.0f, 171.0f));
-        Cua::studio::paintSeam(g, Rectangle<float>(794.0f, 509.0f, 2.0f, 171.0f));
-        Cua::studio::paintSeam(g, Rectangle<float>(984.0f, 509.0f, 2.0f, 171.0f));
-
-        Cua::studio::paintFooterBrand(g, getLocalBounds());
-    });
+void ChronozPanel::paintOverChildren(Graphics& g) {
+    v6::panelBorder(g, getLocalBounds().toFloat());
 }
 
 void ChronozPanel::resized() {
-    // Header (48 px)
-    presets.setBounds(327, 10, presets.preferredWidth(), 28);
-    loopBtn.setBounds(845, 10, 55, 28);
-    clickBtn.setBounds(907, 10, 58, 28);
-    playBtn.setBounds(973, 10, 54, 28);
+    header.setBounds(1, 1, 1158, 56);
+    view.setBounds(1, 57, 1158, 434);
+    footer.setBounds(1, 701, 1158, 39);
 
-    // Visual stage
-    aperture = { 16, 60, 1128, 420 };
-    view.setBounds(aperture.reduced(1));
+    dawSyncBtn.setBounds(21, 523, 91, 26);
+    targetBpmField.setBounds(117, 529, 176, 15);
+    bpmMultTabs.setBounds(21, 585, 272, 30);
+    gridSnapCombo.setBounds(21, 646, 272, 30);
 
-    // Deck Module 1: TEMPO (16, 505, 210x179)
-    dawSyncBtn.setBounds(141, 505, 85, 24);
-    targetBpmField.setBounds(110, 567, 116, 24);
-    bpmMultTabs.setBounds(16, 601, 210, 24);
-    gridSnapCombo.setBounds(130, 635, 96, 24);
+    engineCombo.setBounds(335, 526, 298, 30);
+    tightenKnob.setBounds(335, 567, 76, 116);
+    transientsKnob.setBounds(418, 573, 64, 103);
+    swingKnob.setBounds(494, 573, 64, 103);
+    phaseKnob.setBounds(569, 573, 64, 103);
+    nudgeBack16.setBounds(655, 526, 82, 26);
+    nudgeFwd16.setBounds(743, 526, 82, 26);
+    nudgeBackBeat.setBounds(655, 560, 82, 26);
+    nudgeFwdBeat.setBounds(743, 560, 82, 26);
+    resetMarkersBtn.setBounds(655, 604, 170, 26);
 
-    // Deck Module 2: WARP ENGINE (260, 505, 308x179)
-    engineCombo.setBounds(468, 505, 100, 24);
-    tightenKnob.setBounds(260, 574, 73, 78);
-    transientsKnob.setBounds(339, 574, 73, 78);
-    swingKnob.setBounds(417, 574, 73, 78);
-    phaseKnob.setBounds(496, 574, 73, 78);
-
-    // Deck Module 3: PHASE NUDGE (602, 505, 176x179)
-    resetMarkersBtn.setBounds(721, 505, 57, 24);
-    nudgeBack16.setBounds(602, 585, 84, 24);
-    nudgeFwd16.setBounds(694, 585, 84, 24);
-    nudgeBackBeat.setBounds(602, 617, 84, 24);
-    nudgeFwdBeat.setBounds(694, 617, 84, 24);
-
-    // Deck Module 4: PITCH (812, 505, 156x179)
-    formantLockBtn.setBounds(874, 505, 54, 24);
-    pitchEnableBtn.setBounds(932, 505, 36, 24);
-    pitchKnob.setBounds(812, 574, 75, 78);
-    formantKnob.setBounds(893, 574, 75, 78);
-
-    // Deck Module 5: EXPORT (1002, 505, 142x179)
-    loadBtn.setBounds(1002, 579, 68, 24);
-    saveBtn.setBounds(1076, 579, 68, 24);
-    dragHandle.setBounds(1002, 611, 142, 36);
-
-    // Footer (40 px)
-    cua::ui::layoutFooter(*this, { &bypassBtn }, { &clickLevelField, &outputField }, &leds);
+    pitchEnableBtn.setBounds(865, 526, 85, 26);
+    formantLockBtn.setBounds(955, 526, 60, 26);
+    pitchKnob.setBounds(867, 573, 64, 103);
+    formantKnob.setBounds(940, 573, 64, 103);
+    loadBtn.setBounds(1019, 526, 57, 26);
+    saveBtn.setBounds(1082, 526, 57, 26);
+    dragHandle.setBounds(1019, 560, 120, 66);
 }
 
 // ------------------------------------------------------------------------------------ ChronozEditor
@@ -746,7 +791,7 @@ void ChronozEditor::resized() {
     const float scale = jmin((float) getWidth() / (float) ChronozPanel::kWidth,
                              (float) getHeight() / (float) ChronozPanel::kHeight);
     panel.setTransform({});
-    panel.setBounds(0, 0, roundToInt((float) getWidth() / scale), roundToInt((float) getHeight() / scale));
+    panel.setBounds(0, 0, ChronozPanel::kWidth, ChronozPanel::kHeight);
     panel.setTransform(AffineTransform::scale(scale));
     licenseOverlay.setBounds(getLocalBounds());
     if (constructed) {
