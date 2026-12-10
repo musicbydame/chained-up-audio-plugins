@@ -91,26 +91,4 @@ private:
     std::atomic<bool> applying { false }; // read on the audio thread when host automation arrives
 };
 
-// < preset name > save   (undo / redo too when given an UndoManager)
-class PresetBar : public juce::Component, private juce::Timer {
-public:
-    explicit PresetBar(PresetManager&, juce::UndoManager* undo = nullptr);
-    ~PresetBar() override { stopTimer(); saveDialog.reset(); }
-    void paint(juce::Graphics&) override;
-    void resized() override;
-    static constexpr int kSlotW = 212; // the recessed preset window; icon buttons follow it
-    int preferredWidth() const { return undo != nullptr ? kSlotW + 4 + 3 * 32 - 4 : kSlotW + 4 + 28; }
-
-private:
-    void timerCallback() override;
-    void showMenu();
-    void step(int delta);
-    void save();
-
-    PresetManager& presets;
-    juce::UndoManager* undo;
-    juce::TextButton prev, next, name, saveButton, undoButton, redoButton;
-    std::unique_ptr<juce::AlertWindow> saveDialog;
-};
-
 } // namespace cua

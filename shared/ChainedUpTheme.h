@@ -92,36 +92,15 @@ juce::Rectangle<float> paintLegend(juce::Graphics&, float x, float y,
 void paintHeading(juce::Graphics&, const juce::String&, juce::Rectangle<float>, juce::Justification = juce::Justification::centredLeft,
                   float size = 19.0f);
 
-// ---- Studio V5 chassis (1160 x 740 design: 48 px header, visual stage, control deck, 40 px footer)
+// ---- Shared legacy title bar and menu styling
 namespace studio {
-inline constexpr int kW = 1160, kH = 740, kHeaderH = 48, kFooterH = 40, kPad = 16;
-// Atmosphere, header rail, the control deck from deckY down to the footer, and the footer.
-void paintChassis(juce::Graphics&, juce::Rectangle<int> bounds, int deckY);
+inline constexpr int kW = 1160, kH = 740;
 // The host's title bar above a W x H chassis (strip has y < 0): atmosphere continued, top rim on top.
 void paintTitleStrip(juce::Graphics&, juce::Rectangle<float> strip, float W, float H);
-// On: the title bar carries the top rim, so paintChassis leaves it off (no line at the seam).
+// Invalidate finish-dependent caches when the title bar is first styled.
 void setChassisInTitleBar(bool);
-inline juce::Rectangle<float> brandTileBounds() { return { 16.0f, 7.0f, 34.0f, 34.0f }; }
-// Brand tile and Bolden wordmark at the header's left.
-void paintBrand(juce::Graphics&, const juce::String& name);
-// "CHAINED UP AUDIO" + star, centred in the footer.
-void paintFooterBrand(juce::Graphics&, juce::Rectangle<int> bounds);
-// Deck module title (11 px, 600, 0.08 em). Returns its right edge.
-float paintModuleTitle(juce::Graphics&, const juce::String&, float x, float y, float h = 24.0f);
-// Small tabular telemetry text (10.5 px, ink-3 or ok-green when live).
-void paintTelemetry(juce::Graphics&, const juce::String&, juce::Rectangle<float>, juce::Justification, bool live = false);
-// The two-tone 2 px etched seam between deck modules (vertical).
-void paintSeam(juce::Graphics&, juce::Rectangle<float>);
-// Recessed bay behind a hero dial.
-void paintMacroBay(juce::Graphics&, juce::Rectangle<float>);
 // Recessed readout box (hero value, preset slot, selector rails).
 void paintInset(juce::Graphics&, juce::Rectangle<float>, float radius = 4.0f);
-// "MAX CUT [rail] -7.7 dB" style meter; r spans label to value.
-void paintBarMeter(juce::Graphics&, juce::Rectangle<float>, const juce::String& label, float frac, const juce::String& value);
-// Two rows of 12 LEDs at (x, y), separated from the left by a seam.
-void paintLedMeter(juce::Graphics&, float x, float y, int litL, int litR);
-// Vertical live-gain rail (8 x 48), bar from the centre by frac (-1..1).
-void paintGainRail(juce::Graphics&, juce::Rectangle<float>, float frac, juce::Colour);
 // The mock-up's stroked line icons, drawn into box (12 x 12 or 14 x 14).
 enum class Icon { Prev, Next, Save, Undo, Redo, Chevron };
 void paintIcon(juce::Graphics&, Icon, juce::Rectangle<float> box, juce::Colour);
@@ -143,36 +122,6 @@ void refreshTree(juce::Component& root);
 } // namespace Cua
 
 namespace cua {
-// Paints a component's static chrome (plates, wells, captions) once into an image at the screen's
-// pixel density and reuses it until the area, scale or finish changes; paint() then only blits it.
-class ChromeCache {
-public:
-    template <typename Draw>
-    void paint(juce::Graphics& g, juce::Rectangle<int> area, Draw&& draw) {
-        const float s = g.getInternalContext().getPhysicalPixelScaleFactor();
-        if (image.isNull() || area != drawn || s != scale || gen != Cua::generation()) {
-            drawn = area;
-            scale = s;
-            gen = Cua::generation();
-            image = juce::Image(juce::Image::ARGB, juce::jmax(1, juce::roundToInt((float) area.getWidth() * s)),
-                                juce::jmax(1, juce::roundToInt((float) area.getHeight() * s)), true);
-            juce::Graphics ig(image);
-            ig.addTransform(juce::AffineTransform::translation((float) -area.getX(), (float) -area.getY()).scaled(s));
-            draw(ig);
-        }
-        // The cache already contains antialiased device pixels. A second filter softens fine type.
-        juce::Graphics::ScopedSaveState state(g);
-        g.setImageResamplingQuality(juce::Graphics::lowResamplingQuality);
-        g.drawImageTransformed(image, juce::AffineTransform::scale(1.0f / s).translated((float) area.getX(), (float) area.getY()));
-    }
-
-private:
-    juce::Image image;
-    juce::Rectangle<int> drawn;
-    float scale = 0.0f;
-    int gen = -1;
-};
-
 // Drop-in for juce::VBlankAttachment capped at 60 fps: on 120 Hz+ displays every animated view
 // otherwise redraws on every refresh, doubling UI CPU for no visible gain. setFps() lowers the
 // cap (adaptive displays drop to 30 when nothing moves fast), and while the host app is not in
