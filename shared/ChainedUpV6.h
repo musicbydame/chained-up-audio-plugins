@@ -181,8 +181,23 @@ private:
     Binding b;
 };
 
+// Type a value (V5's value boxes allowed it): hidden until open(), then a text field over the number
+// the control draws. Return or clicking away sets it, Escape cancels.
+class ValueEntry : public juce::Label {
+public:
+    ValueEntry(juce::Component& owner, Binding&, juce::Font, juce::Justification);
+    void open(juce::Rectangle<float> where);
+    std::function<float(float)> limit; // clamp the typed value (its own units)
+    void editorShown(juce::TextEditor*) override;
+    void editorAboutToBeHidden(juce::TextEditor*) override;
+
+private:
+    Binding& b;
+};
+
 // .knob: label, face, value. Vertical drag (200 px full travel, Shift 700), wheel (2 %, Shift 0.4 %),
-// double-click resets. Value text is the parameter's own.
+// double-click resets. Click the number to type it.
+// Value text is the parameter's own.
 class Knob : public juce::Component, public juce::SettableTooltipClient {
 public:
     Knob(juce::String label, float size, bool hero = false);
@@ -198,14 +213,17 @@ public:
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
+    juce::Rectangle<float> valueRect() const;
     juce::String label;
     float size;
     bool hero;
     float dragNorm = 0, lastTotal = 0;
     Binding b;
+    ValueEntry entry;
 };
 
-// .fbar: label, 72 px track (uni from the left, bi from the centre), value. Click / drag sets.
+// .fbar: label, 72 px track (uni from the left, bi from the centre), value. Click / drag sets;
+// click the number to type it.
 class FooterBar : public juce::Component, public juce::SettableTooltipClient {
 public:
     FooterBar(juce::String label, bool bipolar);
@@ -215,14 +233,16 @@ public:
     void paint(juce::Graphics&) override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
-    void mouseUp(const juce::MouseEvent&) override { b.end(); }
-    void mouseDoubleClick(const juce::MouseEvent&) override { b.reset(); }
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override { if (!onValue) b.reset(); }
 
 private:
     float trackX() const;
+    juce::Rectangle<float> valueRect() const;
     juce::String label;
-    bool bipolar;
+    bool bipolar, onValue = false;
     Binding b;
+    ValueEntry entry;
 };
 
 // .leds: 2 x 12, real left / right output (peak), -48..0 dBFS; 10 ms rise, 300 ms fall.
@@ -350,13 +370,16 @@ public:
     void paint(juce::Graphics&) override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
-    void mouseUp(const juce::MouseEvent&) override { b.end(); }
-    void mouseDoubleClick(const juce::MouseEvent&) override { b.reset(); }
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override { ++clicks; b.reset(); }
 
 private:
+    float limited(float hz) const; // keeps the edges kMinEdgeRatio apart
     bool high;
     Binding b, on, other;
     float dragNorm = 0, lastTotal = 0;
+    int clicks = 0; // a click opens the entry only if no second one follows
+    ValueEntry entry;
 };
 
 // The Borealis / plug-in mark for the header, from an embedded PNG.

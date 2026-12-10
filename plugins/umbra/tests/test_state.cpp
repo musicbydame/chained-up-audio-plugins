@@ -112,3 +112,52 @@ TEST(undo_steps_over_quality) {
     CHECK(std::abs(raw(p, ParamIDs::depth) - before) < 0.01f); // one undo reaches DEPTH
     CHECK(raw(p, ParamIDs::quality) > 1.5f);
 }
+
+namespace {
+// press and release at p, then type into the field that opened and press Return
+bool clickAndType(juce::Component& c, juce::Point<float> p, const juce::String& text) {
+    const auto now = juce::Time::getCurrentTime();
+    const juce::MouseEvent e(juce::Desktop::getInstance().getMainMouseSource(), p, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, now, p, now, 1, false);
+    c.mouseDown(e);
+    c.mouseUp(e);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(juce::MouseEvent::getDoubleClickTimeout() + 100);
+    for (auto* child : c.getChildren())
+        if (auto* label = dynamic_cast<juce::Label*>(child))
+            if (auto* ed = label->getCurrentTextEditor()) {
+                ed->setText(text);
+                ed->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+                juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
+                return !label->isVisible();
+            }
+    return false;
+}
+} // namespace
+
+TEST(values_can_be_typed) {
+    Juce juce;
+    UmbraAudioProcessor p;
+    juce::Component window; // an editor takes keyboard focus, so it has to be on the desktop
+    window.setSize(400, 200);
+    cua::v6::Knob depth("DEPTH", 76, true);
+    cua::v6::FooterBar out("OUT", true);
+    cua::v6::RangeReadout lo(p.apvts, { ParamIDs::focusLoOn, ParamIDs::focusLo, ParamIDs::focusHiOn, ParamIDs::focusHi }, false, &p.undo);
+    depth.attach(p.apvts, ParamIDs::depth, &p.undo);
+    out.attach(p.apvts, ParamIDs::output, &p.undo);
+    depth.setBounds(0, 0, 76, 116);
+    out.setBounds(100, 0, 180, 15);
+    lo.setBounds(100, 50, 137, 31);
+    for (auto* c : std::initializer_list<juce::Component*> { &depth, &out, &lo }) window.addAndMakeVisible(c);
+    window.addToDesktop(0);
+    window.setVisible(true);
+
+    CHECK(clickAndType(depth, { 38, 108 }, "12.5"));
+    CHECK(std::abs(raw(p, ParamIDs::depth) - 12.5f) < 0.01f);
+    CHECK(clickAndType(out, { out.naturalWidth() - 20, 7 }, "-3.5 dB"));
+    CHECK(std::abs(raw(p, ParamIDs::output) + 3.5f) < 0.06f);
+    CHECK(clickAndType(lo, { 68, 24 }, "450"));
+    CHECK(std::abs(raw(p, ParamIDs::focusLo) - 450.0f) < 1.0f);
+    CHECK(clickAndType(lo, { 68, 24 }, "19000")); // stays 1.26x below HIGH
+    CHECK(raw(p, ParamIDs::focusLo) * 1.25f < raw(p, ParamIDs::focusHi));
+    CHECK(clickAndType(depth, { 38, 108 }, "abc"));
+    CHECK(std::abs(raw(p, ParamIDs::depth) - 12.5f) < 0.01f);
+}

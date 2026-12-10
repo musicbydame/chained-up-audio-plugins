@@ -333,7 +333,45 @@ void Button::mouseUp(const MouseEvent& e) {
 
 // ------------------------------------------------------------------------------------------ Knob
 
-Knob::Knob(String l, float s, bool h) : label(std::move(l)), size(s), hero(h) {
+ValueEntry::ValueEntry(Component& owner, Binding& bound, Font font, Justification j) : b(bound) {
+    setFont(font);
+    setJustificationType(j);
+    setEditable(false, false, false);
+    setColour(Label::textColourId, Colours::transparentBlack);
+    setColour(Label::textWhenEditingColourId, col::ink1);
+    setColour(TextEditor::backgroundColourId, col::well);
+    setColour(TextEditor::highlightColourId, col::cryoA(0.35f));
+    setColour(TextEditor::highlightedTextColourId, col::ink1);
+    setColour(TextEditor::outlineColourId, col::cryoA(0.45f));
+    setColour(TextEditor::focusedOutlineColourId, col::cryoA(0.45f));
+    setColour(CaretComponent::caretColourId, col::cryo);
+    owner.addChildComponent(this);
+    onTextChange = [this] {
+        if (b.param == nullptr || !getText().containsAnyOf("0123456789")) return;
+        float v = b.param->convertFrom0to1(b.param->getValueForText(getText()));
+        if (limit != nullptr) v = limit(v);
+        b.setValue(v);
+    };
+}
+
+void ValueEntry::open(Rectangle<float> where) {
+    if (b.param == nullptr) return;
+    setBounds(where.getSmallestIntegerContainer());
+    setText(b.param->getCurrentValueAsText(), dontSendNotification);
+    setVisible(true);
+    showEditor();
+}
+
+void ValueEntry::editorShown(TextEditor* ed) {
+    ed->setJustification(getJustificationType());
+    ed->setBorder({});
+    ed->setIndents(2, 0);
+    ed->selectAll();
+}
+
+void ValueEntry::editorAboutToBeHidden(TextEditor*) { setVisible(false); }
+
+Knob::Knob(String l, float s, bool h) : label(std::move(l)), size(s), hero(h), entry(*this, b, mono(h ? 13.5f : 12, 500), Justification::centred) {
     setMouseCursor(MouseCursor::UpDownResizeCursor);
     setBufferedToImage(true); // macOS merges dirty rects, so the deck is redrawn under every animated view
 }
@@ -342,13 +380,18 @@ void Knob::attach(APVTS& s, const String& id, UndoManager* u) { b.bind(s, id, [t
 
 float Knob::preferredHeight() const { return hero ? 14 + 4 + size + 4 + 18 : 14 + 5 + size + 5 + 15; }
 
+Rectangle<float> Knob::valueRect() const {
+    const float gap = hero ? 4.0f : 5.0f;
+    return { 0, 14 + gap + size + gap, (float) getWidth(), hero ? 18.0f : 15.0f };
+}
+
 void Knob::paint(Graphics& g) {
     const float w = (float) getWidth(), gap = hero ? 4.0f : 5.0f;
     const auto lf = hero ? sans(11, 400, 0.12f) : sans(10.5f, 500, 0.1f);
     text(g, label, { 0, 0, w, 14 }, lf, hero ? Colour(0xffc4cddb) : col::ink2);
     knobFace(g, { (w - size) / 2, 14 + gap }, size, b.norm(), hero);
     const String v = valueText ? valueText() : (b.param != nullptr ? b.param->getCurrentValueAsText() : String());
-    text(g, v, { -20, 14 + gap + size + gap, w + 40, hero ? 18.0f : 15.0f }, mono(hero ? 13.5f : 12, 500), col::ink1);
+    text(g, v, valueRect().expanded(20, 0), mono(hero ? 13.5f : 12, 500), col::ink1);
 }
 
 void Knob::mouseDown(const MouseEvent&) { dragNorm = b.norm(); lastTotal = 0; b.begin(); }
@@ -362,7 +405,10 @@ void Knob::mouseDrag(const MouseEvent& e) {
     b.setNorm(dragNorm);
 }
 
-void Knob::mouseUp(const MouseEvent&) { b.end(); }
+void Knob::mouseUp(const MouseEvent& e) {
+    b.end();
+    if (!e.mouseWasDraggedSinceMouseDown() && valueRect().contains(e.position)) entry.open(valueRect());
+}
 
 void Knob::mouseWheelMove(const MouseEvent& e, const MouseWheelDetails& w) {
     if (w.deltaY == 0.0f) return;
@@ -373,12 +419,14 @@ void Knob::mouseWheelMove(const MouseEvent& e, const MouseWheelDetails& w) {
 
 // ------------------------------------------------------------------------------------- FooterBar
 
-FooterBar::FooterBar(String l, bool bi) : label(std::move(l)), bipolar(bi) { setMouseCursor(MouseCursor::LeftRightResizeCursor); setBufferedToImage(true); }
+FooterBar::FooterBar(String l, bool bi) : label(std::move(l)), bipolar(bi), entry(*this, b, mono(11.5f, 500), Justification::centredLeft) { setMouseCursor(MouseCursor::LeftRightResizeCursor); setBufferedToImage(true); }
 
 void FooterBar::attach(APVTS& s, const String& id, UndoManager* u) { b.bind(s, id, [this] { repaint(); }, u); }
 
 float FooterBar::trackX() const { return textWidth(sans(10.5f, 500, 0.1f), label) + 9; }
 float FooterBar::naturalWidth() const { return trackX() + 72 + 9 + 48; }
+
+Rectangle<float> FooterBar::valueRect() const { return { trackX() + 72 + 9, (float) getHeight() / 2 - 7.5f, 60, 15 }; }
 
 void FooterBar::paint(Graphics& g) {
     const float h = (float) getHeight(), cy = h / 2, tx = trackX();
@@ -414,11 +462,17 @@ void FooterBar::paint(Graphics& g) {
     g.setColour(Colours::white);
     g.fillRoundedRectangle(tip, 1);
     const String v = valueText ? valueText() : b.param->getCurrentValueAsText();
-    text(g, v, { tx + 72 + 9, cy - 7.5f, 60, 15 }, mono(11.5f, 500), col::ink1, Justification::centredLeft);
+    text(g, v, valueRect(), mono(11.5f, 500), col::ink1, Justification::centredLeft);
 }
 
-void FooterBar::mouseDown(const MouseEvent& e) { b.begin(); mouseDrag(e); }
-void FooterBar::mouseDrag(const MouseEvent& e) { b.setNorm((e.position.x - trackX()) / 72.0f); }
+void FooterBar::mouseDown(const MouseEvent& e) {
+    onValue = e.position.x >= valueRect().getX() - 4;
+    if (onValue) return;
+    b.begin();
+    mouseDrag(e);
+}
+void FooterBar::mouseDrag(const MouseEvent& e) { if (!onValue) b.setNorm((e.position.x - trackX()) / 72.0f); }
+void FooterBar::mouseUp(const MouseEvent&) { if (onValue) entry.open(valueRect().getIntersection(getLocalBounds().toFloat())); else b.end(); }
 
 // ------------------------------------------------------------------------------------------ Leds
 
@@ -969,11 +1023,12 @@ void PassbandGraph::mouseUp(const MouseEvent&) {
 
 // ------------------------------------------------------------------------------------- readouts
 
-RangeReadout::RangeReadout(APVTS& s, RangeIds ids, bool h, UndoManager* u) : high(h) {
+RangeReadout::RangeReadout(APVTS& s, RangeIds ids, bool h, UndoManager* u) : high(h), entry(*this, b, mono(12, 500), Justification::centred) {
     auto rp = [this] { repaint(); };
     b.bind(s, h ? ids.hi : ids.lo, rp, u);
     on.bind(s, h ? ids.hiOn : ids.loOn, rp, u);
     other.bind(s, h ? ids.lo : ids.hi, nullptr, u);
+    entry.limit = [this](float hz) { return limited(hz); };
     setMouseCursor(MouseCursor::UpDownResizeCursor);
 }
 
@@ -989,9 +1044,18 @@ void RangeReadout::mouseDrag(const MouseEvent& e) {
     const float total = -(float) e.getDistanceFromDragStartY();
     dragNorm = clampf(dragNorm + (total - lastTotal) / (e.mods.isShiftDown() ? 900.0f : 260.0f), 0, 1);
     lastTotal = total;
-    float v = b.param->convertFrom0to1(dragNorm);
-    v = high ? jmax(v, other.value() * kMinEdgeRatio) : jmin(v, other.value() / kMinEdgeRatio);
-    b.setNorm(b.param->convertTo0to1(v));
+    b.setNorm(b.param->convertTo0to1(limited(b.param->convertFrom0to1(dragNorm))));
+}
+
+float RangeReadout::limited(float hz) const { return high ? jmax(hz, other.value() * kMinEdgeRatio) : jmin(hz, other.value() / kMinEdgeRatio); }
+
+void RangeReadout::mouseUp(const MouseEvent& e) {
+    b.end();
+    if (e.mouseWasDraggedSinceMouseDown() || e.getNumberOfClicks() != 1 || e.position.y < 15) return;
+    // the prototype resets on double-click here too, so wait to see whether this is one
+    Timer::callAfterDelay(MouseEvent::getDoubleClickTimeout(), [safe = Component::SafePointer<RangeReadout>(this), n = ++clicks] {
+        if (safe != nullptr && safe->clicks == n) safe->entry.open({ 0, 15, (float) safe->getWidth(), 16 });
+    });
 }
 
 namespace {

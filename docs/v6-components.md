@@ -30,7 +30,7 @@ Editor shell: copy STARBURZT's `StarburztEditor` (kMinW 960, `cua::lockAspect`, 
 | `Footer` | `footer.left` = buttons (BYPASS, DELTA...), `footer.right` = bars and `Leds`. Sizes first: buttons `naturalWidth() x 24`, bars `naturalWidth() x 15`, LEDs 70 x 9. |
 | `Seg(labels, Style)` | Segmented switch. `attach(apvts, id, undo)` for a choice/bool parameter (index = value). Deck size: `{ 11.5f, 10, 30 }` and `setFixedWidth(140)`; header: default style, height 28. Or drive it with `current` / `pick` / `lit` callbacks. |
 | `Button(label, Style)` | `.btn`. Toggle with status dot (deck): `{ 11, 9, 26, 6, true }`. Footer: `{ 10.5f, 10, 24 }`. Header: default style. `attach` to a bool parameter or use `isOn` / `onClick`. |
-| `Knob(label, size, hero)` | Hero (the plug-in's main knob): `76, true`, bounds 76 x 116. Normal: `64`, bounds 64 x 103. `valueText` overrides the parameter text, `setLabel` renames (e.g. MID/LEFT). Drag 200 px (Shift 700), wheel 2 % (Shift 0.4 %), double-click resets. |
+| `Knob(label, size, hero)` | Hero (the plug-in's main knob): `76, true`, bounds 76 x 116. Normal: `64`, bounds 64 x 103. `valueText` overrides the parameter text, `setLabel` renames (e.g. MID/LEFT). Drag 200 px (Shift 700), wheel 2 % (Shift 0.4 %), double-click resets, clicking the number types a value (bars and range readouts too). |
 | `FooterBar(label, bipolar)` | MIX (uni), OUT/TRIM (bipolar, `valueText` "+1.5 dB"). |
 | `Leds(OutputLevel&)` | Call `leds.step(dt)` from the panel's frame tick. |
 | `LatencyLabel` | Header, 50 x 14, `set(text)` every tick. |
