@@ -1,14 +1,50 @@
 #include "ImplozionEditor.h"
 #include "ChainedUpSpectrum.h"
 #include "ChainedUpWindow.h"
+#include "CuaV6Data.h"
 
 using namespace juce;
+namespace v6 = cua::v6;
 
 namespace {
 const String kDot = String::fromUTF8("  \xc2\xb7  ");
 const StringArray kAudioExts { ".wav", ".aif", ".aiff", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".caf" };
-constexpr int kDeckY = 488;
+const Colour kHit { 0xff9aa3b2 };
+const Colour kWarning { 0xfff2c14e };
 } // namespace
+
+void ImplozionChoice::attach(v6::APVTS& state, const char* id, UndoManager* undo) {
+    binding.bind(state, id, [this] { repaint(); }, undo);
+    setMouseCursor(MouseCursor::PointingHandCursor);
+    setBufferedToImage(true);
+}
+
+void ImplozionChoice::paint(Graphics& g) {
+    auto bounds = getLocalBounds().toFloat();
+    v6::segFrame(g, bounds);
+    const auto ink = isMouseOver() ? v6::col::ink1 : v6::col::ink2;
+    bounds = bounds.reduced(10.0f, 0.0f);
+    auto arrow = bounds.removeFromRight(8.0f).withSizeKeepingCentre(8.0f, 4.0f);
+    Path chevron;
+    chevron.startNewSubPath(arrow.getTopLeft());
+    chevron.lineTo(arrow.getCentreX(), arrow.getBottom());
+    chevron.lineTo(arrow.getTopRight());
+    g.setColour(ink);
+    g.strokePath(chevron, PathStrokeType(1.2f));
+    v6::text(g, binding.param->getCurrentValueAsText(), bounds.withTrimmedRight(4.0f),
+             v6::sans(11.5f, 500), ink, Justification::centredLeft);
+}
+
+void ImplozionChoice::mouseUp(const MouseEvent& e) {
+    if (!getLocalBounds().contains(e.getPosition())) return;
+    const auto items = binding.param->getAllValueStrings();
+    PopupMenu menu;
+    for (int i = 0; i < items.size(); ++i)
+        menu.addItem(i + 1, items[i], true, i == roundToInt(binding.value()));
+    menu.showMenuAsync(PopupMenu::Options().withTargetComponent(this), [safe = SafePointer<ImplozionChoice>(this)](int result) {
+        if (safe != nullptr && result > 0) safe->binding.setValue((float) (result - 1));
+    });
+}
 
 // ------------------------------------------------------------------------------------ drag handle (.drag-pad)
 
@@ -17,7 +53,7 @@ void DragHandle::paint(Graphics& g) {
     const bool on = isEnabled();
 
     // recessed dark pad
-    g.setColour(on && dragging ? Cua::purpleLo.withAlpha(0.35f) : Colour(0xd6030305));
+    g.setColour(on && dragging ? v6::col::cryoA(0.15f) : v6::col::well);
     g.fillRoundedRectangle(r, 4.0f);
 
     // dashed border
@@ -25,17 +61,17 @@ void DragHandle::paint(Graphics& g) {
     border.addRoundedRectangle(r, 4.0f);
     const float dash[] = { 4.0f, 3.0f };
     PathStrokeType(1.0f).createDashedStroke(dashed, border, dash, 2);
-    g.setColour(!on ? Cua::seam : (dragging ? Cua::purple : hovered ? Cua::purple.withAlpha(0.75f) : Cua::edge));
+    g.setColour(!on ? v6::col::line : (dragging ? v6::col::cryo : hovered ? v6::col::cryoA(0.75f) : v6::col::lineHi));
     g.fillPath(dashed);
 
     // centered 6-dot grip + label
-    const auto f = Cua::css(9.5f, 600, 0.08f);
+    const auto f = v6::sans(11, 500, 0.06f);
     const String text = "DRAG RISER TO DAW";
-    const float tw = GlyphArrangement::getStringWidth(f, text);
+    const float tw = v6::textWidth(f, text);
     const float iconW = 8.0f, gap = 8.0f;
     const float totalW = iconW + gap + tw;
     const float x0 = r.getCentreX() - totalW * 0.5f;
-    const auto col = !on ? Cua::faint.withAlpha(0.5f) : (dragging || hovered ? Cua::ink : Cua::dim);
+    const auto col = !on ? v6::col::ink3 : (dragging || hovered ? v6::col::ink1 : v6::col::ink2);
 
     g.setColour(col);
     for (int row = 0; row < 3; ++row)
@@ -87,13 +123,6 @@ void RiserView::tick() {
         }
     }
 
-    const float pr = ui.progress.load(), hp = ui.hitProgress.load();
-    if (std::abs(pr - lastProgress) > 1e-5f || std::abs(hp - lastHitProgress) > 1e-5f) {
-        lastProgress = pr;
-        lastHitProgress = hp;
-        changed = true;
-    }
-
     // repaint when display-annotated parameters change (mode, length, space, fx, low cut, decay)
     uint64_t h = (uint64_t) (sm ? 1 : 0);
     h = h * 31u + (uint64_t) roundToInt(proc.apvts.getRawParameterValue(IzIds::length)->load());
@@ -101,18 +130,82 @@ void RiserView::tick() {
     h = h * 31u + (uint64_t) roundToInt(proc.apvts.getRawParameterValue(IzIds::fx)->load());
     h = h * 31u + (uint64_t) roundToInt(proc.apvts.getRawParameterValue(IzIds::lowCut)->load());
     h = h * 31u + (uint64_t) roundToInt(proc.apvts.getRawParameterValue(IzIds::decay)->load() * 100.0f);
+    h = h * 31u + (uint64_t) roundToInt(proc.bpmNow() * 10.0);
     if (h != lastParamHash) { lastParamHash = h; changed = true; }
 
-    if (changed) repaint();
+    const float pr = ui.progress.load(), hp = ui.hitProgress.load();
+    if (changed) {
+        backdropDirty = true;
+        repaint();
+    } else if (!empty) {
+        const auto oldHead = playheadArea(lastProgress, lastHitProgress);
+        const auto nextHead = playheadArea(pr, hp);
+        if (oldHead != nextHead) {
+            repaint(oldHead);
+            repaint(nextHead);
+        }
+    }
+    lastProgress = pr;
+    lastHitProgress = hp;
+}
+
+Rectangle<int> RiserView::playheadArea(float progress, float hitProgress) const {
+    const auto a = plot();
+    float x = -1.0f;
+    if (progress >= 0.0f)
+        x = a.getX() + progress * (hitX - a.getX());
+    else if (hitProgress >= 0.0f && hitProgress * fullHitSecs <= shownHitSecs)
+        x = hitX + hitProgress * (float) (fullHitSecs / jmax(1e-9, shownHitSecs)) * hitWidth;
+    return x < 0.0f ? Rectangle<int>() : Rectangle<int>(roundToInt(x) - 3, roundToInt(a.getY()) - 4, 7, roundToInt(a.getHeight()) + 5);
 }
 
 void RiserView::paint(Graphics& g) {
+    const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+    const auto w = jmax(1, roundToInt((float) getWidth() * scale));
+    const auto h = jmax(1, roundToInt((float) getHeight() * scale));
+    if (backdropDirty || backdrop.getWidth() != w || backdrop.getHeight() != h || !approximatelyEqual(backdropScale, scale)) {
+        backdrop = Image(Image::RGB, w, h, false);
+        Graphics cached(backdrop);
+        cached.addTransform(AffineTransform::scale(scale));
+        paintBackdrop(cached);
+        backdropScale = scale;
+        backdropDirty = false;
+    }
+    g.drawImageTransformed(backdrop, AffineTransform::scale(1.0f / backdropScale));
+
+    if (!empty) {
+        const auto head = playheadArea(lastProgress, lastHitProgress);
+        if (!head.isEmpty()) {
+            g.setColour(v6::col::cryoA(0.2f));
+            g.fillRect(head.reduced(1, 0));
+            g.setColour(v6::col::ink1);
+            g.fillRect(head.withSizeKeepingCentre(1, head.getHeight()));
+        }
+    }
+
+    if (hover || (empty && proc.sampleMode())) {
+        const auto zone = content().reduced(4.0f);
+        g.setColour(hover ? v6::col::cryoA(0.08f) : v6::col::black(0.22f));
+        g.fillRoundedRectangle(zone, 6.0f);
+        Path border, dashed;
+        border.addRoundedRectangle(zone.reduced(0.5f), 6.0f);
+        const float dash[] = { 6.0f, 5.0f };
+        PathStrokeType(1.2f).createDashedStroke(dashed, border, dash, 2);
+        g.setColour(hover ? v6::col::cryo : v6::col::lineHi);
+        g.fillPath(dashed);
+        v6::text(g, "DROP SAMPLE OR CLICK TO LOAD", zone.withTrimmedBottom(28.0f), v6::sans(11, 600, 0.08f), v6::col::ink1);
+        if (const auto error = proc.lastError(); error.isNotEmpty())
+            v6::text(g, error, zone.withTrimmedTop(28.0f), v6::sans(11), kWarning);
+    }
+}
+
+void RiserView::paintBackdrop(Graphics& g) {
     const auto a = plot();
     const bool sampleMode = proc.sampleMode();
-    auto& ui = proc.ui();
-
-    // top-left HUD legend pill (RISER / HIT)
-    Cua::paintLegend(g, 12.0f, 8.0f, { { Cua::purple, "RISER" }, { IzColours::hit, "HIT" } });
+    g.fillAll(v6::col::well);
+    g.setColour(v6::col::line);
+    g.fillRect(0, getHeight() - 1, getWidth(), 1);
+    v6::legend(g, 18, 13, { { v6::col::cryo, "RISER" }, { kHit, "HIT" } });
 
     // the data to draw
     const std::vector<float>* rLo, * rHi, * hLo, * hHi;
@@ -125,39 +218,20 @@ void RiserView::paint(Graphics& g) {
         rLo = &shownLive.riserLo; rHi = &shownLive.riserHi; hLo = &shownLive.hitLo; hHi = &shownLive.hitHi;
         riserSec = shownLive.riserSec; hitSec = shownLive.hitSec;
     }
-    const bool empty = rLo->empty() || (sampleMode && !proc.hasSample());
-    const std::vector<float>& specDb = sampleMode ? proc.sampleView().specDb : shownLive.specDb;
-    const std::vector<uint8_t>& specCells = sampleMode ? proc.sampleView().spectro : shownLive.spectro;
-    const int specSerial = sampleMode ? proc.sampleView().serial : shownLive.serial;
-
-    if (empty || hover) {
-        auto zone = content().reduced(4.0f);
-        if (sampleMode || hover) {
-            g.setColour(hover ? Cua::purple.withAlpha(0.08f) : Colours::black.withAlpha(0.22f));
-            g.fillRoundedRectangle(zone, 6.0f);
-            Path border, dashed;
-            border.addRoundedRectangle(zone.reduced(0.5f), 6.0f);
-            const float dash[] = { 6.0f, 5.0f };
-            PathStrokeType(1.2f).createDashedStroke(dashed, border, dash, 2);
-            g.setColour(hover ? Cua::purple : Cua::edge);
-            g.fillPath(dashed);
-            g.setColour(Cua::ink);
-            g.setFont(Cua::css(11.0f, 600, 0.14f));
-            g.drawText("DROP SAMPLE OR CLICK TO LOAD", zone.withTrimmedBottom(28.0f), Justification::centred);
-            if (proc.lastError().isNotEmpty()) {
-                g.setFont(Cua::css(11.0f, 400));
-                g.setColour(Cua::warn);
-                g.drawText(proc.lastError(), zone.withTrimmedTop(28.0f), Justification::centred);
-            }
-        }
-        if (empty) return;
-    }
+    empty = rLo->empty() || (sampleMode && !proc.hasSample());
+    if (empty) return;
+    const auto& specDb = sampleMode ? proc.sampleView().specDb : shownLive.specDb;
+    const auto& specCells = sampleMode ? proc.sampleView().spectro : shownLive.spectro;
 
     // time axis: the riser, then (some of) the hit
     const double hitShow = jmin(hitSec, jmax(0.25, riserSec * 0.6));
     const double total = riserSec + hitShow;
     const float xHit = a.getX() + (float) (riserSec / total) * a.getWidth();
     const float pxPerSec = (float) (a.getWidth() / total);
+    hitX = xHit;
+    hitWidth = (float) hitShow * pxPerSec;
+    shownHitSecs = hitShow;
+    fullHitSecs = hitSec;
 
     // beat grid back from the hit (16ths faint, beats stronger)
     const int lenIdx = roundToInt(proc.apvts.getRawParameterValue(IzIds::length)->load());
@@ -165,12 +239,12 @@ void RiserView::paint(Graphics& g) {
         const double beat = 60.0 / jmax(20.0, proc.bpmNow());
         for (int k = 1; xHit - (float) (k * beat / 4.0) * pxPerSec >= a.getX() - 0.5f && k < 400; ++k) {
             const float x = xHit - (float) (k * beat / 4.0) * pxPerSec;
-            g.setColour(k % 4 == 0 ? Cua::gridMaj : Cua::grid);
+            g.setColour(v6::col::white(k % 4 == 0 ? 0.058f : 0.026f));
             g.drawVerticalLine(roundToInt(x), a.getY(), a.getBottom());
         }
     }
     const float mid = a.getCentreY(), half = a.getHeight() * 0.46f;
-    g.setColour(Cua::ink.withAlpha(0.16f));
+    g.setColour(v6::col::ink1.withAlpha(0.16f));
     g.drawHorizontalLine(roundToInt(mid), a.getX(), a.getRight());
 
     float peak = 1e-6f;
@@ -186,34 +260,24 @@ void RiserView::paint(Graphics& g) {
         return env.done();
     };
     // the riser: lighter where it starts, full accent where it lands
-    g.setGradientFill(ColourGradient(Cua::purpleHi.withAlpha(0.25f), a.getX(), 0.0f, Cua::purple, xHit, 0.0f, false));
+    g.setGradientFill(ColourGradient(v6::col::cryoA(0.25f), a.getX(), 0.0f, v6::col::cryo, xHit, 0.0f, false));
     g.fillPath(columns(*rLo, *rHi, rLo->size(), a.getX(), xHit - a.getX()));
     // the hit: full where the riser lands, fading as it decays
-    g.setGradientFill(ColourGradient(IzColours::hit, xHit, 0.0f, IzColours::hit.withAlpha(0.45f), xHit + (float) hitShow * pxPerSec, 0.0f, false));
+    g.setGradientFill(ColourGradient(kHit, xHit, 0.0f, kHit.withAlpha(0.45f), xHit + (float) hitShow * pxPerSec, 0.0f, false));
     g.fillPath(columns(*hLo, *hHi, hitCols, xHit, (float) hitShow * pxPerSec));
 
     // the implosion point
-    g.setColour(Cua::ink.withAlpha(0.9f));
+    g.setColour(v6::col::ink1.withAlpha(0.9f));
     g.fillRect(xHit - 0.75f, a.getY() - 4.0f, 1.5f, a.getHeight() + 4.0f);
-    g.setColour(IzColours::hit);
-    g.setFont(Cua::css(9.5f, 600, 0.08f));
+    g.setColour(kHit);
+    g.setFont(v6::sans(11, 500, 0.06f));
     const bool labelLeft = xHit > a.getRight() - 80.0f;
     g.drawText("HIT", Rectangle<float>(labelLeft ? xHit - 46.0f : xHit + 6.0f, a.getY() + 2.0f, 40.0f, 14.0f),
                labelLeft ? Justification::centredRight : Justification::centredLeft, false);
 
-    // play head
-    const float pr = ui.progress.load(), hp = ui.hitProgress.load();
-    float px = -1.0f;
-    if (pr >= 0.0f) px = a.getX() + pr * (xHit - a.getX());
-    else if (hp >= 0.0f && hp * hitSec <= hitShow) px = xHit + (float) (hp * hitSec) * pxPerSec;
-    if (px >= 0.0f) {
-        g.setColour(Colours::white.withAlpha(0.85f));
-        g.fillRect(px - 0.75f, a.getY() - 4.0f, 1.5f, a.getHeight() + 4.0f);
-    }
-
     // waveform caption row
-    g.setFont(Cua::css(10.0f, 500));
-    g.setColour(Cua::faint);
+    g.setFont(v6::mono(10.5f, 500));
+    g.setColour(v6::col::ink3);
     const auto len = proc.apvts.getParameter(IzIds::length)->getCurrentValueAsText();
     g.drawText((lenIdx < 6 ? len + kDot : String()) + String(riserSec, 2) + " s riser",
                Rectangle<float>(a.getX(), a.getBottom() + 4.0f, 260.0f, 14.0f), Justification::centredLeft, false);
@@ -221,11 +285,10 @@ void RiserView::paint(Graphics& g) {
     g.drawText(spaceName + kDot + "decay " + proc.apvts.getParameter(IzIds::decay)->getCurrentValueAsText(),
                Rectangle<float>(a.getRight() - 260.0f, a.getBottom() + 4.0f, 260.0f, 14.0f), Justification::centredRight, false);
 
-    if (spectroSample != sampleMode) { spectroSample = sampleMode; spectroSerial = -1; }
-    paintSpectrum(g, specDb, specCells, specSerial);
+    paintSpectrum(g, specDb, specCells);
 }
 
-void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const std::vector<uint8_t>& cells, int serial) {
+void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const std::vector<uint8_t>& cells) {
     using implozion::kSpecCols;
     using implozion::kSpecPoints;
     const auto lane = spectrumLane();
@@ -244,24 +307,23 @@ void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const s
     const auto spaceName = proc.apvts.getParameter(IzIds::space)->getCurrentValueAsText();
     const auto fxName = proc.apvts.getParameter(IzIds::fx)->getCurrentValueAsText();
     const bool fxOn = proc.apvts.getRawParameterValue(IzIds::fx)->load() > 0.5f;
-    g.setFont(Cua::css(9.5f, 600, 0.08f));
-    g.setColour(Cua::faint);
+    g.setFont(v6::sans(11, 500, 0.06f));
+    g.setColour(v6::col::ink3);
     g.drawText(String("RISER SPECTRUM" + kDot + spaceName + (fxOn ? " + " + fxName : String())).toUpperCase(),
                lane.withHeight(14.0f), Justification::centredLeft, false);
 
-    // spectrogram image, rebuilt when the riser or finish changes
-    if (serial != spectroSerial || spectroGen != Cua::generation() || spectroImage.isNull()) {
-        spectroSerial = serial;
-        spectroGen = Cua::generation();
+    Image spectrogram(Image::ARGB, kSpecPoints, kSpecCols, true);
+    if ((int) cells.size() == kSpecCols * kSpecPoints) {
         PixelARGB lut[256];
-        cua::spec::buildHeatLut(lut);
-        spectroImage = Image(Image::ARGB, kSpecPoints, kSpecCols, true);
-        if ((int) cells.size() == kSpecCols * kSpecPoints) {
-            Image::BitmapData bd(spectroImage, Image::BitmapData::writeOnly);
-            for (int r = 0; r < kSpecCols; ++r) {
-                auto* line = reinterpret_cast<PixelARGB*>(bd.getLinePointer(r));
-                for (int i = 0; i < kSpecPoints; ++i) line[i] = lut[cells[(size_t) r * kSpecPoints + (size_t) i]];
-            }
+        for (int i = 0; i < 256; ++i) {
+            const auto amount = (float) i / 255.0f;
+            lut[i] = v6::col::cryoA(amount * amount).getPixelARGB();
+            lut[i].premultiply();
+        }
+        Image::BitmapData pixels(spectrogram, Image::BitmapData::writeOnly);
+        for (int r = 0; r < kSpecCols; ++r) {
+            auto* line = reinterpret_cast<PixelARGB*>(pixels.getLinePointer(r));
+            for (int i = 0; i < kSpecPoints; ++i) line[i] = lut[cells[(size_t) r * kSpecPoints + (size_t) i]];
         }
     }
 
@@ -269,162 +331,158 @@ void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const s
     g.reduceClipRegion(p.toNearestInt());
     g.setImageResamplingQuality(Graphics::highResamplingQuality);
     g.setOpacity(0.45f);
-    g.drawImage(spectroImage, p);
+    g.drawImage(spectrogram, p);
     g.setOpacity(1.0f);
-    for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f }) {
-        g.setColour(Cua::ink.withAlpha(0.07f));
-        g.fillRect(Rectangle<float>(xOf(f), p.getY(), 1.0f, p.getHeight()));
-    }
-    for (float v = top - 24.0f; v > bottom; v -= 24.0f) {
-        g.setColour(Cua::ink.withAlpha(0.05f));
-        g.fillRect(Rectangle<float>(p.getX(), yOf(v), p.getWidth(), 1.0f));
-    }
-    cua::spec::freqTicks(g, xOf, p.getBottom());
-    cua::spec::atmosGrid(g, p);
+    for (float v = top - 24.0f; v > bottom; v -= 24.0f)
+        v6::stageLine(g, p, yOf(v), false);
 
     // low cut marker
     const float lc = proc.apvts.getRawParameterValue(IzIds::lowCut)->load();
     if (lc > 21.0f) {
         const float x = xOf(lc);
-        g.setColour(Cua::ink.withAlpha(0.03f));
+        g.setColour(v6::col::ink1.withAlpha(0.03f));
         g.fillRect(Rectangle<float>(p.getX(), p.getY(), x - p.getX(), p.getHeight()));
         Path l, d;
         l.startNewSubPath(x, p.getY());
         l.lineTo(x, p.getBottom());
         const float dashes[] = { 4.0f, 3.0f };
         PathStrokeType(1.1f).createDashedStroke(d, l, dashes, 2);
-        g.setColour(Cua::dim);
+        g.setColour(v6::col::ink2);
         g.fillPath(d);
-        g.setFont(Cua::css(9.5f, 500));
+        g.setFont(v6::mono(10.5f));
         g.drawText("LC " + String(roundToInt(lc)) + " Hz", Rectangle<float>(x + 5, p.getBottom() - 16, 80, 12), Justification::centredLeft, false);
     }
 
-    Point<float> pts[kSpecPoints];
-    for (int i = 0; i < kSpecPoints; ++i) pts[i] = { xPt(i), yOf(db[(size_t) i]) };
+    float xs[kSpecPoints], ys[kSpecPoints];
+    for (int i = 0; i < kSpecPoints; ++i) {
+        xs[i] = xPt(i);
+        ys[i] = yOf(db[(size_t) i]);
+    }
     Path line;
-    cua::spec::addSmooth(line, pts, kSpecPoints);
+    v6::smoothLines(line, xs, ys, kSpecPoints);
     Path fill = line;
     fill.lineTo(p.getRight(), p.getBottom());
     fill.lineTo(p.getX(), p.getBottom());
     fill.closeSubPath();
-    g.setGradientFill(ColourGradient(Cua::purple.withAlpha(cua::spec::fillAlpha(0.32f)), 0, p.getY(), Cua::purple.withAlpha(0.04f), 0, p.getBottom(), false));
+    g.setGradientFill(ColourGradient(v6::col::cryoA(0.19f), 0, p.getY(), v6::col::cryoA(0.015f), 0, p.getBottom(), false));
     g.fillPath(fill);
-    cua::spec::fadeDown(g, fill, p.getY() + p.getHeight() * 0.35f, p.getBottom(), 0.4f);
-    cua::spec::trace(g, line, Cua::purple, 1.5f);
+    v6::strokeGlow(g, line, 1.0f);
     g.restoreState();
-
-    g.setFont(Cua::css(9.5f, 500));
-    g.setColour(Cua::faint);
-    for (float f : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
-        g.drawText(f >= 1000.0f ? String((int) (f / 1000.0f)) + "k" : String((int) f),
-                   Rectangle<float>(xOf(f) - 20, p.getBottom() + 2, 40, 12), Justification::centred, false);
+    v6::stageFreqGrid(g, p, xOf);
 }
 
 // ------------------------------------------------------------------------------------ panel
 
 ImplozionPanel::ImplozionPanel(ImplozionAudioProcessor& p)
     : proc(p),
-      presets(p.presetManager(), &p.undo),
-      triggerSeg(p.apvts, IzIds::trigger, { "Audio", "MIDI" }),
-      view(p),
-      spaceBox("space", p.apvts.getParameter(IzIds::space)->getAllValueStrings()),
-      lengthBox("length", p.apvts.getParameter(IzIds::length)->getAllValueStrings()),
-      fxBox("fx", p.apvts.getParameter(IzIds::fx)->getAllValueStrings()),
-      tremShape(p.apvts, IzIds::tremShape, { "Smooth", "Gate", "Ramp" }, true),
-      tremRate("rate", p.apvts.getParameter(IzIds::tremRate)->getAllValueStrings()),
-      drag(p),
-      leds(p.outLevel) {
+      header("IMPLOZION", v6::loadImage(CuaV6Data::implozion96_png, CuaV6Data::implozion96_pngSize),
+             p.presetManager(), p.apvts, p.undo),
+      view(p), drag(p), leds(p.outLevel) {
     auto& s = proc.apvts;
+    const auto attach = [&](auto& control, const char* id) {
+        control.attach(s, id, proc.presetManager().excludes(id) ? nullptr : &proc.undo);
+    };
 
-    // header
+    header.logoGlow = false;
+    attach(triggerSeg, IzIds::trigger);
     triggerSeg.setTooltip("What marks a hit: the audio crossing the threshold, or MIDI notes (route a MIDI clip to IMPLOZION)");
-    liveListen.attach(s, IzIds::liveListen);
+    attach(liveListen, IzIds::liveListen);
     liveListen.setTooltip("Off (default): drop a sample to build its riser; play it from MIDI so it lands on the note, or drag it into Live as audio.\n"
                           "On: IMPLOZION listens to the track ahead (it adds latency, which Live compensates) and puts a riser before every hit");
+
+    triggerSeg.setSize(roundToInt(triggerSeg.naturalWidth()), 28);
+    liveListen.setSize(roundToInt(liveListen.naturalWidth()), 28);
+    telemetry.setSize(117, 28);
+    telemetry.setColour(Label::textColourId, v6::col::ink2);
+    telemetry.setFont(v6::mono(10.5f, 500));
+    telemetry.setJustificationType(Justification::centredRight);
+    telemetry.setBorderSize({});
+    telemetry.setInterceptsMouseClicks(false, false);
+    header.right = { &telemetry, &triggerSeg, &liveListen };
 
     // visual stage
     view.setComponentID("display");
     view.onEmptyClick = [this] { browse(); };
 
     // SPACE
-    spaceBox.attach(s, IzIds::space);
-    spaceBox.box.setTooltip("The reverb: hall, plate, cathedral, room, dark, shimmer (an octave up) or air (bright and open)");
-    decay.attach(s, IzIds::decay);
-    decay.slider.setTooltip("How long the reverb is. Longer tails make a smoother, slower swell");
-    tone.attach(s, IzIds::tone);
-    tone.slider.setTooltip("Dark: the highs fade first, like a big room. Bright: an airy, glassy swell");
-    width.attach(s, IzIds::width);
-    width.slider.setTooltip("Stereo width of the riser");
-    lowCut.attach(s, IzIds::lowCut);
-    lowCut.slider.setTooltip("Keeps the lows out of the riser so it doesn't muddy the drop");
+    attach(spaceBox, IzIds::space);
+    spaceBox.setTooltip("The reverb: hall, plate, cathedral, room, dark, shimmer (an octave up) or air (bright and open)");
+    attach(decay, IzIds::decay);
+    decay.setTooltip("How long the reverb is. Longer tails make a smoother, slower swell");
+    attach(tone, IzIds::tone);
+    tone.setTooltip("Dark: the highs fade first, like a big room. Bright: an airy, glassy swell");
+    attach(width, IzIds::width);
+    width.setTooltip("Stereo width of the riser");
+    attach(lowCut, IzIds::lowCut);
+    lowCut.setTooltip("Keeps the lows out of the riser so it doesn't muddy the drop");
 
     // RISER
-    lengthBox.attach(s, IzIds::length);
-    lengthBox.box.setTooltip("Riser length, in time with the song (or free, in seconds)");
-    freeTime.attach(s, IzIds::freeTime);
-    freeTime.slider.setTooltip("Riser length in seconds (with length set to free)");
-    tension.attach(s, IzIds::tension);
-    tension.slider.setTooltip("Holds the swell back so it shoots up at the end");
-    sweep.attach(s, IzIds::sweep);
-    sweep.slider.setTooltip("A low pass that opens across the riser, from muffled to wide open on the hit");
-    gap.attach(s, IzIds::gap);
-    gap.slider.setTooltip("Ends the riser this long before the hit, for a breath of silence");
+    attach(lengthBox, IzIds::length);
+    lengthBox.setTooltip("Riser length, in time with the song (or free, in seconds)");
+    attach(freeTime, IzIds::freeTime);
+    freeTime.setTooltip("Riser length in seconds (with length set to free)");
+    attach(tension, IzIds::tension);
+    tension.setTooltip("Holds the swell back so it shoots up at the end");
+    attach(sweep, IzIds::sweep);
+    sweep.setTooltip("A low pass that opens across the riser, from muffled to wide open on the hit");
+    attach(gap, IzIds::gap);
+    gap.setTooltip("Ends the riser this long before the hit, for a breath of silence");
 
     // FX & TREMOLO
-    fxBox.attach(s, IzIds::fx);
-    fxBox.box.setTooltip("An effect on the riser: chorus, flanger, telephone, lo-fi, underwater, pitch rise (glides up an octave into the hit) or ping-pong (bounces left and right on 1/8 notes)");
+    attach(fxBox, IzIds::fx);
+    fxBox.setTooltip("An effect on the riser: chorus, flanger, telephone, lo-fi, underwater, pitch rise (glides up an octave into the hit) or ping-pong (bounces left and right on 1/8 notes)");
+    attach(tremShape, IzIds::tremShape);
+    tremShape.setFixedWidth(172);
     tremShape.setTooltip("Smooth: a sine. Gate: on and off (a stutter). Ramp: swells into each pulse");
-    fxAmount.attach(s, IzIds::fxAmount);
-    fxAmount.slider.setTooltip("How much of the effect");
-    tremDepth.attach(s, IzIds::tremDepth);
-    tremDepth.slider.setTooltip("How deep the tremolo cuts (0 is off). It's locked so a pulse lands on the hit");
-    tremAccel.attach(s, IzIds::tremAccel);
-    tremAccel.slider.setTooltip("Starts slower (down to a quarter of the rate) and speeds up into the hit, like a snare roll");
-    rateLabel.setText("RATE", dontSendNotification);
-    rateLabel.setFont(Cua::css(9.5f, 500, 0.08f));
-    rateLabel.setColour(Label::textColourId, Cua::faint);
-    rateLabel.setJustificationType(Justification::centred);
-    rateLabel.setBorderSize({});
-    rateLabel.setInterceptsMouseClicks(false, false);
-    tremRate.attach(s, IzIds::tremRate);
-    tremRate.box.setTooltip("Tremolo rate at the hit, in time with the song (T = triplet)");
+    attach(fxAmount, IzIds::fxAmount);
+    fxAmount.setTooltip("How much of the effect");
+    attach(tremDepth, IzIds::tremDepth);
+    tremDepth.setTooltip("How deep the tremolo cuts (0 is off). It's locked so a pulse lands on the hit");
+    attach(tremAccel, IzIds::tremAccel);
+    tremAccel.setTooltip("Starts slower (down to a quarter of the rate) and speeds up into the hit, like a snare roll");
+    attach(tremRate, IzIds::tremRate);
+    tremRate.setTooltip("Tremolo rate at the hit, in time with the song (T = triplet)");
 
     // SAMPLE
     withHit.setTooltip("Exports include the sample after the riser (otherwise just the riser, ending where the hit starts)");
-    withHit.setToggleState((bool) s.state.getProperty("exportHit", false), dontSendNotification);
-    withHit.onClick = [this] { proc.apvts.state.setProperty("exportHit", withHit.getToggleState(), nullptr); };
+    withHit.isOn = [this] { return (bool) proc.apvts.state.getProperty("exportHit", false); };
+    withHit.onClick = [this] { proc.apvts.state.setProperty("exportHit", !withHit.isOn(), nullptr); };
     load.setTooltip("Load a sample (or drop one anywhere on IMPLOZION)");
     load.onClick = [this] { browse(); };
     save.setTooltip("Save the riser as a WAV in Music / Chained Up Audio / IMPLOZION");
     save.onClick = [this] {
-        const auto f = proc.exportRiser(withHit.getToggleState());
+        const auto f = proc.exportRiser(withHit.isOn());
         note = f.existsAsFile() ? "SAVED " + f.getFileName().toUpperCase() : String("SAVE FAILED");
         noteAt = Time::getMillisecondCounterHiRes();
         timerCallback();
     };
     drag.setTooltip("Drag into a DAW track: a WAV of the riser (the end of the riser is where the hit goes)");
-    drag.withHit = [this] { return withHit.getToggleState(); };
+    drag.withHit = [this] { return withHit.isOn(); };
 
     // footer
-    bypass.attach(s, IzIds::bypass);
+    attach(bypass, IzIds::bypass);
     bypass.setTooltip("Bypass (the delay stays, so timing doesn't jump)");
-    hits.attach(s, IzIds::hit);
+    attach(hits, IzIds::hit);
     hits.setTooltip("Let the track itself through. Off: only the risers come out (to bounce them to their own track)");
-    level.attach(s, IzIds::level);
-    level.slider.setTooltip("Riser level. 0 dB puts the riser's peak a little under the hit, whatever the space or length");
-    output.attach(s, IzIds::output);
-    output.slider.setTooltip("Output gain");
+    attach(level, IzIds::level);
+    level.setTooltip("Riser level. 0 dB puts the riser's peak a little under the hit, whatever the space or length");
+    attach(output, IzIds::output);
+    output.setTooltip("Output gain");
+
+    for (auto* button : { &bypass, &hits }) button->setSize(roundToInt(button->naturalWidth()), 24);
+    for (auto* bar : { &level, &output }) bar->setSize(roundToInt(bar->naturalWidth()), 15);
+    leds.setSize(70, 9);
+    footer.left = { &bypass, &hits };
+    footer.right = { &level, &output, &leds };
+    meterClock.setFps(30.0);
 
     for (Component* c : std::initializer_list<Component*> {
-             &presets, &triggerSeg, &liveListen, &view,
-             &spaceBox, &decay, &tone, &width, &lowCut,
+             &header, &view, &spaceBox, &decay, &tone, &width, &lowCut,
              &lengthBox, &freeTime, &tension, &sweep, &gap,
-             &fxBox, &tremShape, &fxAmount, &tremDepth, &tremAccel, &rateLabel, &tremRate,
-             &withHit, &load, &save, &drag,
-             &bypass, &hits, &level, &output, &leds })
+             &fxBox, &tremShape, &fxAmount, &tremDepth, &tremAccel, &tremRate,
+             &withHit, &load, &save, &drag, &footer })
         addAndMakeVisible(c);
 
-    setLookAndFeel(&lnf); // after the children exist, so they all pick it up
     proc.sampleChanged.addChangeListener(this);
     setSize(kWidth, kHeight);
     timerCallback();
@@ -434,7 +492,6 @@ ImplozionPanel::ImplozionPanel(ImplozionAudioProcessor& p)
 ImplozionPanel::~ImplozionPanel() {
     stopTimer();
     proc.sampleChanged.removeChangeListener(this);
-    setLookAndFeel(nullptr);
 }
 
 void ImplozionPanel::browse() {
@@ -465,9 +522,11 @@ void ImplozionPanel::timerCallback() {
 
     const bool ready = proc.hasSample() && !proc.sampleBusy();
     for (Component* c : std::initializer_list<Component*> { &save, &drag, &withHit }) c->setEnabled(ready);
-    freeTime.setEnabled(roundToInt(proc.apvts.getRawParameterValue(IzIds::length)->load()) == 6);
+    const bool useFreeTime = roundToInt(proc.apvts.getRawParameterValue(IzIds::length)->load()) == 6;
+    freeTime.setEnabled(useFreeTime);
+    freeTime.setAlpha(useFreeTime ? 1.0f : 0.4f);
 
-    // header status telemetry (only repaint telemetryArea when text or live state changes)
+    // The label repaints only when its status changes.
     String nextText;
     bool nextLive = false;
     const bool freshNote = note.isNotEmpty() && Time::getMillisecondCounterHiRes() - noteAt < 4000.0;
@@ -491,10 +550,10 @@ void ImplozionPanel::timerCallback() {
         nextText = "SAMPLE MODE";
         nextLive = false;
     }
-    if (nextText != telemetryText || nextLive != telemetryLive) {
-        telemetryText = nextText;
+    telemetry.setText(nextText, dontSendNotification);
+    if (nextLive != telemetryLive) {
         telemetryLive = nextLive;
-        repaint(telemetryArea);
+        telemetry.setColour(Label::textColourId, telemetryLive ? v6::col::cryoHi : v6::col::ink2);
     }
 
     // group parameter moves into one undo step once they settle
@@ -508,69 +567,50 @@ void ImplozionPanel::timerCallback() {
 }
 
 void ImplozionPanel::paint(Graphics& g) {
-    chrome.paint(g, getLocalBounds(), [this](Graphics& g) {
-        Cua::studio::paintChassis(g, getLocalBounds(), kDeckY);
-        Cua::studio::paintBrand(g, "IMPLOZION");
-        Cua::paintDisplayWell(g, aperture.toFloat());
+    v6::chassis(g, getLocalBounds().toFloat());
+    v6::deckBg(g, { 302, 600, 931 });
+    const auto title = [&](const char* text, float x, float y, float w) {
+        v6::text(g, text, { x, y, w, 16 }, v6::sans(11, 500, 0.08f), v6::col::ink2, Justification::centredLeft);
+    };
+    title("SPACE", 21, 522, 78);
+    title("RISER LENGTH", 322, 522, 110);
+    title("FX", 620, 522, 26);
+    title("RATE", 844, 592, 66);
+    title("SAMPLE EXPORT", 951, 522, 188);
+}
 
-        Cua::studio::paintModuleTitle(g, "Space", 16.0f, 501.0f);
-        Cua::studio::paintModuleTitle(g, "Riser", 326.0f, 501.0f);
-        Cua::studio::paintModuleTitle(g, "FX & Tremolo", 636.0f, 501.0f);
-        Cua::studio::paintModuleTitle(g, "Sample", 974.0f, 501.0f);
-
-        Cua::studio::paintSeam(g, Rectangle<float>(308.0f, 505.0f, 2.0f, 175.0f));
-        Cua::studio::paintSeam(g, Rectangle<float>(618.0f, 505.0f, 2.0f, 175.0f));
-        Cua::studio::paintSeam(g, Rectangle<float>(956.0f, 505.0f, 2.0f, 175.0f));
-
-        Cua::studio::paintFooterBrand(g, getLocalBounds());
-    });
-
-    if (telemetryText.isNotEmpty())
-        Cua::studio::paintTelemetry(g, telemetryText, telemetryArea.toFloat(), Justification::centredRight, telemetryLive);
+void ImplozionPanel::paintOverChildren(Graphics& g) {
+    v6::panelBorder(g, getLocalBounds().toFloat());
 }
 
 void ImplozionPanel::resized() {
-    // header (48 px)
-    presets.setBounds(286, 10, presets.preferredWidth(), 28);
-    telemetryArea = { 604, 10, 200, 28 };
-    triggerSeg.setBounds(812, 10, 115, 28);
-    liveListen.setBounds(935, 10, 92, 28);
+    header.setBounds(1, 1, 1158, 56);
+    view.setBounds(1, 57, 1158, 434);
+    footer.setBounds(1, 701, 1158, 39);
 
-    // visual stage (48..488)
-    aperture = { 16, 60, 1128, 416 };
-    view.setBounds(aperture.reduced(1));
+    spaceBox.setBounds(106, 515, 175, 30);
+    decay.setBounds(21, 568, 64, 103);
+    tone.setBounds(87, 568, 64, 103);
+    width.setBounds(153, 568, 64, 103);
+    lowCut.setBounds(219, 568, 64, 103);
 
-    // control deck — SPACE (16..292)
-    spaceBox.setBounds(204, 501, 88, 24);
-    decay.setBounds(16, 572, 65, 78);
-    tone.setBounds(86, 572, 65, 78);
-    width.setBounds(157, 572, 65, 78);
-    lowCut.setBounds(227, 572, 65, 78);
+    lengthBox.setBounds(441, 515, 144, 30);
+    freeTime.setBounds(316, 568, 64, 103);
+    tension.setBounds(384, 561, 76, 116);
+    sweep.setBounds(457, 568, 64, 103);
+    gap.setBounds(525, 568, 64, 103);
 
-    // control deck — RISER (326..602)
-    lengthBox.setBounds(518, 501, 84, 24);
-    freeTime.setBounds(326, 572, 65, 78);
-    tension.setBounds(396, 572, 65, 78);
-    sweep.setBounds(467, 572, 65, 78);
-    gap.setBounds(537, 572, 65, 78);
+    fxBox.setBounds(649, 515, 90, 30);
+    tremShape.setBounds(745, 515, 172, 30);
+    fxAmount.setBounds(621, 568, 64, 103);
+    tremDepth.setBounds(694, 568, 64, 103);
+    tremAccel.setBounds(767, 568, 64, 103);
+    tremRate.setBounds(844, 614, 67, 30);
 
-    // control deck — FX & TREMOLO (636..946, cleanly inside seam at 956)
-    fxBox.setBounds(726, 501, 76, 24);
-    tremShape.setBounds(806, 501, 140, 24);
-    fxAmount.setBounds(636, 572, 72, 78);
-    tremDepth.setBounds(714, 572, 72, 78);
-    tremAccel.setBounds(792, 572, 72, 78);
-    rateLabel.setBounds(870, 590, 70, 12);
-    tremRate.setBounds(873, 607, 64, 24);
-
-    // control deck — SAMPLE (974..1144)
-    withHit.setBounds(1069, 501, 75, 24);
-    load.setBounds(974, 576, 82, 24);
-    save.setBounds(1062, 576, 82, 24);
-    drag.setBounds(974, 608, 170, 36);
-
-    // footer (700..740)
-    cua::ui::layoutFooter(*this, { &bypass, &hits }, { &level, &output }, &leds);
+    withHit.setBounds(951, 552, roundToInt(withHit.naturalWidth()), 26);
+    load.setBounds(951, 587, 82, 26);
+    save.setBounds(1041, 587, 98, 26);
+    drag.setBounds(951, 622, 188, 43);
 }
 
 // ------------------------------------------------------------------------------------ editor (scaling shell)
@@ -595,7 +635,7 @@ ImplozionEditor::ImplozionEditor(ImplozionAudioProcessor& p) : AudioProcessorEdi
 void ImplozionEditor::resized() {
     const float scale = jmin((float) getWidth() / (float) ImplozionPanel::kWidth, (float) getHeight() / (float) ImplozionPanel::kHeight);
     panel.setTransform({});
-    panel.setBounds(0, 0, roundToInt((float) getWidth() / scale), roundToInt((float) getHeight() / scale));
+    panel.setBounds(0, 0, ImplozionPanel::kWidth, ImplozionPanel::kHeight);
     panel.setTransform(AffineTransform::scale(scale));
     licenseOverlay.setBounds(getLocalBounds());
     if (constructed) {

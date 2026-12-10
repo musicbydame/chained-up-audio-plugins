@@ -1,16 +1,23 @@
 #pragma once
 
 #include "ChainedUpLicense.h"
-#include "ChainedUpPresets.h"
-#include "ChainedUpTheme.h"
-#include "ChainedUpWidgets.h"
+#include "ChainedUpV6.h"
 #include "ImplozionProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-namespace IzColours {
-inline const juce::Colour& hit = Cua::refTone; // the hit / sample: the finish's complement
-} // namespace IzColours
+// A parameter choice with a V6 face and the standard JUCE pop-up.
+class ImplozionChoice : public juce::Component, public juce::SettableTooltipClient {
+public:
+    void attach(cua::v6::APVTS&, const char* id, juce::UndoManager*);
+    void paint(juce::Graphics&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseEnter(const juce::MouseEvent&) override { repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { repaint(); }
+
+private:
+    cua::v6::Binding binding;
+};
 
 // Drag this into the DAW to get the riser as a WAV.
 class DragHandle : public juce::Component, public juce::SettableTooltipClient {
@@ -29,7 +36,7 @@ private:
     bool hovered = false;
 };
 
-// The riser (purple, swelling) leading into the hit (refTone), on a beat grid, with a play head and spectrum.
+// The riser and hit on a beat grid, with a playhead and spectrum.
 class RiserView : public juce::Component {
 public:
     explicit RiserView(ImplozionAudioProcessor&);
@@ -40,19 +47,24 @@ public:
     std::function<void()> onEmptyClick;
 
 private:
+    void paintBackdrop(juce::Graphics&);
+    juce::Rectangle<int> playheadArea(float progress, float hitProgress) const;
     juce::Rectangle<float> content() const;      // the whole display area below the legend
     juce::Rectangle<float> plot() const;         // the waveform (top half)
     juce::Rectangle<float> spectrumLane() const; // the riser's spectrum (bottom half)
-    void paintSpectrum(juce::Graphics&, const std::vector<float>& db, const std::vector<uint8_t>& cells, int serial);
+    void paintSpectrum(juce::Graphics&, const std::vector<float>& db, const std::vector<uint8_t>& cells);
 
     ImplozionAudioProcessor& proc;
-    juce::Image spectroImage;
-    int spectroSerial = -1, spectroGen = -1;
-    bool spectroSample = false;
+    juce::Image backdrop;
+    float backdropScale = 0.0f;
+    bool backdropDirty = true;
     int liveSerial = -1, sampleSerial = -1;
     implozion::Engine::Shown shownLive;
     float lastProgress = -2.0f, lastHitProgress = -2.0f;
+    float hitX = 0.0f, hitWidth = 0.0f;
+    double shownHitSecs = 0.0, fullHitSecs = 0.0;
     uint64_t lastParamHash = 0;
+    bool empty = true;
     bool hover = false;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };
@@ -63,13 +75,14 @@ class ImplozionPanel : public juce::Component,
                        private juce::ChangeListener,
                        private juce::Timer {
 public:
-    static constexpr int kWidth = Cua::studio::kW, kHeight = Cua::studio::kH;
+    static constexpr int kWidth = cua::v6::kW, kHeight = cua::v6::kH;
 
     explicit ImplozionPanel(ImplozionAudioProcessor&);
     ~ImplozionPanel() override;
     void paint(juce::Graphics&) override;
     void resized() override;
-    void refresh() { view.tick(); timerCallback(); repaint(); }
+    void paintOverChildren(juce::Graphics&) override;
+    void refresh() { view.tick(); timerCallback(); leds.step(0.1f); repaint(); }
 
     bool isInterestedInFileDrag(const juce::StringArray&) override;
     void fileDragEnter(const juce::StringArray&, int, int) override { view.setDragHover(true); }
@@ -81,53 +94,37 @@ private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override { timerCallback(); }
     void browse();
 
-    using Knob = cua::ui::Knob;
-    using Toggle = cua::ui::Toggle;
-    using Choice = cua::ui::Choice;
-    using Field = cua::ui::Field;
-    using Segmented = cua::ui::Segmented;
+    static constexpr cua::v6::Button::Style deckButton { 11, 9, 26, 6, true };
+    static constexpr cua::v6::Button::Style footerButton { 10.5f, 10, 24 };
 
     ImplozionAudioProcessor& proc;
-    ChainedUpLookAndFeel lnf;
-    cua::ChromeCache chrome;
     juce::TooltipWindow tooltips { this, 600 };
-    cua::PresetBar presets;
-
-    // header
-    Segmented triggerSeg;
-    Toggle liveListen { "live listen", true };
-    juce::String telemetryText;
+    cua::v6::Header header;
+    cua::v6::Seg triggerSeg { { "AUDIO", "MIDI" }, {} };
+    cua::v6::Button liveListen { "LIVE LISTEN", { 11, 11, 28, 7, true } };
+    juce::Label telemetry;
     bool telemetryLive = false;
-    juce::Rectangle<int> telemetryArea;
-
-    // visual stage
-    juce::Rectangle<int> aperture;
     RiserView view;
 
-    // control deck — SPACE
-    Choice spaceBox;
-    Knob decay { "decay" }, tone { "tone" }, width { "width" }, lowCut { "lo cut" };
+    ImplozionChoice spaceBox;
+    cua::v6::Knob decay { "DECAY", 64 }, tone { "TONE", 64 }, width { "WIDTH", 64 }, lowCut { "LO CUT", 64 };
 
-    // control deck — RISER
-    Choice lengthBox;
-    Knob freeTime { "time" }, tension { "tens" }, sweep { "sweep" }, gap { "gap" };
+    ImplozionChoice lengthBox;
+    cua::v6::Knob freeTime { "TIME", 64 }, tension { "TENSION", 76, true }, sweep { "SWEEP", 64 }, gap { "GAP", 64 };
 
-    // control deck — FX & TREMOLO
-    Choice fxBox;
-    Segmented tremShape;
-    Knob fxAmount { "fx amt" }, tremDepth { "depth" }, tremAccel { "accel" };
-    juce::Label rateLabel;
-    Choice tremRate;
+    ImplozionChoice fxBox, tremRate;
+    cua::v6::Seg tremShape { { "SMOOTH", "GATE", "RAMP" }, { 11.5f, 7, 30 } };
+    cua::v6::Knob fxAmount { "FX AMT", 64 }, tremDepth { "DEPTH", 64 }, tremAccel { "ACCEL", 64 };
 
-    // control deck — SAMPLE
-    Toggle withHit { "with hit" };
-    juce::TextButton load { "load" }, save { "save .wav" };
+    cua::v6::Button withHit { "WITH HIT", deckButton };
+    cua::v6::Button load { "LOAD", { 11, 9, 26 } }, save { "SAVE .WAV", { 11, 9, 26 } };
     DragHandle drag;
 
-    // footer
-    Toggle bypass { "bypass" }, hits { "hits" };
-    Field level { "riser" }, output { "out" };
-    cua::OutputLeds leds;
+    cua::v6::Footer footer;
+    cua::v6::Button bypass { "BYPASS", footerButton }, hits { "HITS", footerButton };
+    cua::v6::FooterBar level { "RISER", false }, output { "OUT", false };
+    cua::v6::Leds leds;
+    cua::VBlank60 meterClock { this, [this] { leds.step(1.0f / 30.0f); } };
 
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String note;
