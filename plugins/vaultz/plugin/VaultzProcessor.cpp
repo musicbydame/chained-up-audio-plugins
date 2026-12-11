@@ -89,7 +89,6 @@ VaultzAudioProcessor::VaultzAudioProcessor()
     if (!snapshotMode_) {
         const auto dir = storageDir();
         const auto srcFile = dir.getChildFile("sources.json");
-        const auto ovFile = dir.getChildFile("overrides.json");
         const auto libFile = dir.getChildFile("library.json");
 
         std::lock_guard<std::mutex> lk(libraryMutex_);
@@ -106,12 +105,10 @@ VaultzAudioProcessor::VaultzAudioProcessor()
                 index_.addSource({ ic.getFullPathName().toStdString(), "iCloud Drive", true });
             }
         }
-        if (ovFile.existsAsFile()) {
-            index_.loadOverridesJson(ovFile.getFullPathName().toStdString());
-        }
-        if (libFile.existsAsFile()) {
-            index_.loadLibraryJson(libFile.getFullPathName().toStdString());
-        }
+        reloadOverridesLocked();
+        try { // a damaged file must not take the host down with it
+            if (libFile.existsAsFile()) index_.loadLibraryJson(libFile.getFullPathName().toStdString());
+        } catch (...) {}
         if (index_.totalCount() > 0) {
             lastScanSummary_ = String(index_.totalCount()) + " samples loaded from vault cache";
         }
@@ -131,7 +128,11 @@ VaultzAudioProcessor::~VaultzAudioProcessor() {
     if (scanThread_.joinable()) scanThread_.join();
     if (exportThread_.joinable()) exportThread_.join();
 
-    stopDecode_.store(true, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> dk(decodeMutex_);
+        stopDecode_.store(true, std::memory_order_release);
+    }
+    decodeWake_.notify_one();
     if (decodeThread_.joinable()) decodeThread_.join();
 
     engine_.setClip(nullptr, false);
@@ -157,11 +158,14 @@ double VaultzAudioProcessor::activeTargetBpm() const {
     return static_cast<double>(rawParam(VzIds::targetBpm)->load());
 }
 
-void VaultzAudioProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&) {
+void VaultzAudioProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&) { run(buffer, false); }
+void VaultzAudioProcessor::processBlockBypassed(AudioBuffer<float>& buffer, MidiBuffer&) { run(buffer, true); }
+
+void VaultzAudioProcessor::run(AudioBuffer<float>& buffer, bool forceBypass) {
     const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
     ScopedNoDenormals noDenormals;
     const bool locked = licence.locked();
-    const bool bypassed = locked || (bypassParam_ != nullptr && bypassParam_->get());
+    const bool bypassed = forceBypass || locked || (bypassParam_ != nullptr && bypassParam_->get());
 
     if (auto* ph = getPlayHead()) {
         if (auto pos = ph->getPosition()) {
@@ -192,11 +196,6 @@ void VaultzAudioProcessor::processBlock(AudioBuffer<float>& buffer, MidiBuffer&)
     for (int c = 2; c < nCh; ++c) buffer.clear(c, 0, n);
 }
 
-void VaultzAudioProcessor::processBlockBypassed(AudioBuffer<float>& buffer, MidiBuffer& midi) {
-    const cua::OutputLevel::Scope outMeter { outLevel, buffer }; // footer LEDs
-    processBlock(buffer, midi);
-}
-
 AudioProcessorEditor* VaultzAudioProcessor::createEditor() {
     return new VaultzEditor(*this);
 }
@@ -224,6 +223,16 @@ void VaultzAudioProcessor::persistOverridesLocked() const {
     const auto dir = storageDir();
     dir.createDirectory();
     index_.saveOverridesJson(dir.getChildFile("overrides.json").getFullPathName().toStdString());
+}
+
+// Every VAULTZ in the session shares overrides.json. Read it back before changing it, so this one
+// doesn't write its old copy over favourites and edits made in another.
+void VaultzAudioProcessor::reloadOverridesLocked() {
+    if (snapshotMode_) return;
+    const auto f = storageDir().getChildFile("overrides.json");
+    try {
+        if (f.existsAsFile()) index_.loadOverridesJson(f.getFullPathName().toStdString());
+    } catch (...) {}
 }
 
 // ============================================================================
@@ -291,6 +300,7 @@ void VaultzAudioProcessor::queryLibrary(const vaultz::FilterState& filter,
                                         std::vector<vaultz::FacetItem>& outPacks,
                                         std::vector<vaultz::FacetItem>& outForms,
                                         std::vector<vaultz::FacetItem>& outCategories,
+                                        std::vector<vaultz::FacetItem>& outSubTypes,
                                         std::vector<vaultz::SampleRecord>& outMatchingRows,
                                         std::vector<std::string>& outPackTypes,
                                         std::vector<std::string>& outKeys,
@@ -302,6 +312,7 @@ void VaultzAudioProcessor::queryLibrary(const vaultz::FilterState& filter,
     outPacks = index_.packs(filter);
     outForms = index_.forms(filter);
     outCategories = index_.categories(filter);
+    outSubTypes = index_.subTypes(filter);
     outPackTypes = index_.uniquePackTypes();
     outKeys = index_.uniqueKeys();
     outTotal = index_.totalCount();
@@ -354,9 +365,9 @@ std::vector<vaultz::SampleRecord> VaultzAudioProcessor::collectExportRecords(con
 void VaultzAudioProcessor::applySampleOverride(const std::string& id, const vaultz::SampleOverride& ov) {
     {
         std::lock_guard<std::mutex> lk(libraryMutex_);
+        reloadOverridesLocked();
         index_.setSampleOverride(id, ov);
-        persistOverridesLocked();
-        persistLibraryLocked();
+        persistOverridesLocked(); // applied over the library when it loads: no need to rewrite that (many MB)
     }
     librarySerial_.fetch_add(1, std::memory_order_relaxed);
     libraryChanged.sendChangeMessage();
@@ -369,9 +380,9 @@ void VaultzAudioProcessor::applyPackOverride(const std::string& oldAuthor,
                                              const std::string& newPackType) {
     {
         std::lock_guard<std::mutex> lk(libraryMutex_);
+        reloadOverridesLocked();
         index_.setPackOverride(oldAuthor, oldPack, newAuthor, newPack, newPackType);
-        persistOverridesLocked();
-        persistLibraryLocked();
+        persistOverridesLocked(); // applied over the library when it loads: no need to rewrite that (many MB)
     }
     librarySerial_.fetch_add(1, std::memory_order_relaxed);
     libraryChanged.sendChangeMessage();
@@ -381,9 +392,9 @@ bool VaultzAudioProcessor::toggleFavorite(const std::string& id) {
     bool res = false;
     {
         std::lock_guard<std::mutex> lk(libraryMutex_);
+        reloadOverridesLocked();
         res = index_.toggleFavorite(id);
-        persistOverridesLocked();
-        persistLibraryLocked();
+        persistOverridesLocked(); // applied over the library when it loads: no need to rewrite that (many MB)
     }
     librarySerial_.fetch_add(1, std::memory_order_relaxed);
     libraryChanged.sendChangeMessage();
@@ -422,12 +433,18 @@ void VaultzAudioProcessor::startScan() {
     }
 
     scanThread_ = std::thread([this, scanSrcs = std::move(srcs), scanCache = std::move(cacheCopy)]() mutable {
-        auto result = vaultz::LibraryScanner::scan(
-            scanSrcs, &scanCache, cancelScan_,
-            [this](const vaultz::ScanProgress& p) {
-                std::lock_guard<std::mutex> sk(scanMutex_);
-                scanProg_ = p;
-            });
+        vaultz::ScanResult result;
+        try { // an exception escaping this thread would take the whole host down
+            result = vaultz::LibraryScanner::scan(
+                scanSrcs, &scanCache, cancelScan_,
+                [this](const vaultz::ScanProgress& p) {
+                    std::lock_guard<std::mutex> sk(scanMutex_);
+                    scanProg_ = p;
+                });
+        } catch (...) {
+            result = {};
+            result.cancelled = true; // keep the library as it was
+        }
 
         {
             std::lock_guard<std::mutex> sk(scanMutex_);
@@ -436,6 +453,18 @@ void VaultzAudioProcessor::startScan() {
         scanReady_.store(true, std::memory_order_release);
         scanning_.store(false, std::memory_order_release);
     });
+}
+
+void VaultzAudioProcessor::rescanIfOutdated() {
+    if (snapshotMode_) return;
+    {
+        std::lock_guard<std::mutex> lk(libraryMutex_);
+        if (!index_.needsResort()) return;
+        // a scan forgets the samples of a missing folder, so never start one on our own with a drive unplugged
+        for (const auto& s : index_.sources())
+            if (s.enabled && !File(s.path).isDirectory()) return;
+    }
+    startScan();
 }
 
 void VaultzAudioProcessor::cancelScan() {
@@ -506,12 +535,18 @@ void VaultzAudioProcessor::startExport(const File& destDir,
 
     const std::string destPath = destDir.getFullPathName().toStdString();
     exportThread_ = std::thread([this, destPath, exportRecs = std::move(records), layout, mode]() {
-        auto stats = vaultz::LibraryExporter::exportOrganized(
-            exportRecs, destPath, layout, mode, cancelExport_,
-            [this](const vaultz::ExportProgress& p) {
-                std::lock_guard<std::mutex> ek(exportMutex_);
-                exportProg_ = p;
-            });
+        vaultz::ExportStats stats;
+        try { // an exception escaping this thread would take the whole host down
+            stats = vaultz::LibraryExporter::exportOrganized(
+                exportRecs, destPath, layout, mode, cancelExport_,
+                [this](const vaultz::ExportProgress& p) {
+                    std::lock_guard<std::mutex> ek(exportMutex_);
+                    exportProg_ = p;
+                });
+        } catch (const std::exception& e) {
+            stats.failed = 1;
+            stats.lastError = e.what();
+        }
         {
             std::lock_guard<std::mutex> ek(exportMutex_);
             lastExportStats_ = std::move(stats);
@@ -555,11 +590,8 @@ void VaultzAudioProcessor::selectSample(const std::string& id, bool triggerPlayb
 
     const bool legacyPlaceholder = rec.cloudOnly && File(rec.filePath).hasFileExtension("icloud");
     if (rec.cloudOnly) {
-        engine_.setClip(nullptr, false);
         std::lock_guard<std::mutex> ck(clipMutex_);
-        if (activeClip_) {
-            retiredClips_.push_back({ std::move(activeClip_), 0 });
-        }
+        publishClipLocked(nullptr, false);
         waveform_.waveLo.clear();
         waveform_.waveHi.clear();
         waveform_.waveRms.clear();
@@ -580,24 +612,18 @@ void VaultzAudioProcessor::selectSample(const std::string& id, bool triggerPlayb
         if (hasPendingDecode_)
             pendingDecode_ = { rec.id, rec.filePath, rec.bpm, rec.form == vaultz::SampleForm::Loop, triggerPlayback, nextGen };
     }
+    decodeWake_.notify_one();
 }
 
 void VaultzAudioProcessor::decodeLoop() {
     while (!stopDecode_.load(std::memory_order_acquire)) {
         DecodeJob job;
-        bool hasJob = false;
         {
-            std::lock_guard<std::mutex> dk(decodeMutex_);
-            if (hasPendingDecode_) {
-                job = pendingDecode_;
-                hasPendingDecode_ = false;
-                hasJob = true;
-            }
-        }
-
-        if (!hasJob) {
-            Thread::sleep(8);
-            continue;
+            std::unique_lock<std::mutex> dk(decodeMutex_);
+            decodeWake_.wait(dk, [this] { return hasPendingDecode_ || stopDecode_.load(std::memory_order_acquire); });
+            if (stopDecode_.load(std::memory_order_acquire)) return;
+            job = pendingDecode_;
+            hasPendingDecode_ = false;
         }
 
         if (job.gen != decodeReqGen_.load(std::memory_order_acquire))
@@ -608,6 +634,7 @@ void VaultzAudioProcessor::decodeLoop() {
         WaveformSnapshot wave;
         String err;
 
+        try { // an exception escaping this thread would take the whole host down
         if (!f.existsAsFile()) {
             err = "File not found on disk";
         } else {
@@ -643,6 +670,9 @@ void VaultzAudioProcessor::decodeLoop() {
                 wave.sampleRate = static_cast<int>(reader->sampleRate);
                 wave.numChannels = static_cast<int>(reader->numChannels);
             }
+        }
+        } catch (...) {
+            err = "Couldn't decode this file";
         }
 
         {
@@ -715,10 +745,18 @@ void VaultzAudioProcessor::retireOldClips(bool forceAll) {
         retiredClips_.clear();
         return;
     }
+    // shortcut: retired clips wait while the host isn't calling processBlock; freed on the next block or at teardown.
     for (auto it = retiredClips_.begin(); it != retiredClips_.end();) {
-        if (++(it->ageTicks) >= 4) it = retiredClips_.erase(it);
+        if (engine_.clipAdopted(it->freeAfterGen)) it = retiredClips_.erase(it);
         else ++it;
     }
+}
+
+void VaultzAudioProcessor::publishClipLocked(std::unique_ptr<vaultz::AuditionClip> clip, bool startNow) {
+    auto old = std::move(activeClip_);
+    activeClip_ = std::move(clip);
+    const unsigned gen = engine_.setClip(activeClip_.get(), startNow);
+    if (old) retiredClips_.push_back({ std::move(old), gen });
 }
 
 void VaultzAudioProcessor::timerCallback() {
@@ -751,12 +789,8 @@ void VaultzAudioProcessor::timerCallback() {
         {
             std::lock_guard<std::mutex> ck(clipMutex_);
             if (newId == selectedId_) {
-                if (activeClip_ != nullptr) {
-                    retiredClips_.push_back({ std::move(activeClip_), 0 });
-                }
+                publishClipLocked(ok ? std::move(newClip) : nullptr, ok && autoTrig);
                 if (ok) {
-                    activeClip_ = std::move(newClip);
-                    engine_.setClip(activeClip_.get(), autoTrig);
                     waveform_.waveLo = std::move(newWave.waveLo);
                     waveform_.waveHi = std::move(newWave.waveHi);
                     waveform_.waveRms = std::move(newWave.waveRms);
@@ -766,7 +800,6 @@ void VaultzAudioProcessor::timerCallback() {
                     ++waveform_.serial;
                     auditionStatus_ = {};
                 } else {
-                    engine_.setClip(nullptr, false);
                     waveform_.waveLo.clear();
                     waveform_.waveHi.clear();
                     waveform_.waveRms.clear();
@@ -806,6 +839,7 @@ void VaultzAudioProcessor::getStateInformation(MemoryBlock& destData) {
         state.setProperty("selPackType", String(filterState_.selectedPackType), nullptr);
         state.setProperty("formFilter", filterState_.formFilter, nullptr);
         state.setProperty("catFilter", filterState_.categoryFilter, nullptr);
+        state.setProperty("subTypeFilter", String(filterState_.subTypeFilter), nullptr);
         state.setProperty("keyFilter", String(filterState_.keyFilter), nullptr);
         state.setProperty("bpmRange", filterState_.bpmRangeIdx, nullptr);
         state.setProperty("favOnly", filterState_.favoritesOnly, nullptr);
@@ -829,7 +863,8 @@ void VaultzAudioProcessor::setStateInformation(const void* data, int sizeInBytes
             fs.selectedPack = tree.getProperty("selPack", "").toString().toStdString();
             fs.selectedPackType = tree.getProperty("selPackType", "").toString().toStdString();
             fs.formFilter = static_cast<int>(tree.getProperty("formFilter", -1));
-            fs.categoryFilter = static_cast<int>(tree.getProperty("catFilter", -1));
+            fs.categoryFilter = vaultz::savedCategory(static_cast<int>(tree.getProperty("catFilter", -1)));
+            fs.subTypeFilter = tree.getProperty("subTypeFilter", "").toString().toStdString();
             fs.keyFilter = tree.getProperty("keyFilter", "").toString().toStdString();
             fs.bpmRangeIdx = static_cast<int>(tree.getProperty("bpmRange", 0));
             fs.favoritesOnly = static_cast<bool>(tree.getProperty("favOnly", false));
@@ -880,6 +915,11 @@ void VaultzAudioProcessor::loadDemoLibraryForSnapshot() {
         r.bitsPerSample = 24;
         r.favorite = fav;
         r.cloudOnly = cloud;
+        vaultz::AudioFeatures heard;
+        heard.valid = true;
+        heard.sideRatio = 0.05f;
+        r.subTypes = vaultz::detectSubTypes(r, &heard);
+        r.classifierVersion = vaultz::kClassifierVersion;
         return r;
     };
 
@@ -912,7 +952,7 @@ void VaultzAudioProcessor::loadDemoLibraryForSnapshot() {
         mk("Sample Magic", "Minimal & Deep Tech", "Minimal / Deep Tech", vaultz::SampleForm::OneShot, vaultz::SampleCategory::Percussion, "SM_MDT_Wood_Perc_03", 0.0, "", 0.22, "Splice"),
         // Black Octopus
         mk("Black Octopus", "Leviathan 3", "Dubstep / Bass", vaultz::SampleForm::OneShot, vaultz::SampleCategory::Kicks, "BOS_Lev3_Kick_Sub_05", 0.0, "", 0.41, "iCloud Drive"),
-        mk("Black Octopus", "Leviathan 3", "Dubstep / Bass", vaultz::SampleForm::OneShot, vaultz::SampleCategory::Cymbals, "BOS_Lev3_Crash_Long_02", 0.0, "", 2.40, "iCloud Drive"),
+        mk("Black Octopus", "Leviathan 3", "Dubstep / Bass", vaultz::SampleForm::OneShot, vaultz::SampleCategory::Percussion, "BOS_Lev3_Crash_Long_02", 0.0, "", 2.40, "iCloud Drive"),
         mk("Black Octopus", "Leviathan 3", "Dubstep / Bass", vaultz::SampleForm::OneShot, vaultz::SampleCategory::Toms, "BOS_Lev3_Floor_Tom_01", 0.0, "", 0.55, "iCloud Drive"),
         // Splice Originals
         mk("Splice Originals", "Midnight UKG", "UK Garage", vaultz::SampleForm::Loop, vaultz::SampleCategory::FullDrums, "SO_UKG_132_Skippy_Beat_03", 132.0, "", 3.64, "Splice"),
@@ -966,8 +1006,7 @@ void VaultzAudioProcessor::loadDemoLibraryForSnapshot() {
         waveform_.sampleRate = 48000;
         waveform_.numChannels = 2;
         ++waveform_.serial;
-        activeClip_ = std::move(clip);
-        engine_.setClip(activeClip_.get(), false);
+        publishClipLocked(std::move(clip), false);
         engine_.ui.playheadNorm.store(0.37f, std::memory_order_relaxed);
     }
 

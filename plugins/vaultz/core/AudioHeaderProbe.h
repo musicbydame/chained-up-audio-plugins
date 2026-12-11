@@ -33,6 +33,7 @@ struct AudioFeatures {
     float centroidHz = 0.0f;
     float zcr = 0.0f;
     float tonality = 0.0f;    // spectral flatness complement (0 = noisy, 1 = tonal)
+    float sideRatio = -1.0f;  // side / (mid + side) energy: 0 = mono, 0.5 = fully wide, -1 = unknown
 };
 
 /// Fast header-only binary probe (reads <= 64 KB) for WAV, AIFF/AIFC, FLAC, and MP3.
@@ -41,7 +42,7 @@ HeaderInfo probeAudioHeader(const std::string& filePath);
 /// Compute acoustic descriptors on a mono PCM buffer using shared/dsp/Fft.
 AudioFeatures analyzeAudioFeatures(const float* mono, std::size_t count, double sampleRate);
 
-/// Quick PCM reader for WAV files (16/24/32-float) used as classification fallback when metadata is ambiguous.
-AudioFeatures extractWavFeaturesQuick(const std::string& filePath, double maxSeconds = 2.5);
+/// Quick PCM reader for WAV and AIFF files (16/24/32-bit, 32-bit float): tone, envelope and stereo width of the first seconds.
+AudioFeatures extractFeaturesQuick(const std::string& filePath, double maxSeconds = 2.5);
 
 } // namespace vaultz

@@ -8,6 +8,19 @@
 
 namespace vaultz {
 
+/// Raise when the sorting rules change, so libraries indexed by an older version are sorted again.
+inline constexpr int kClassifierVersion = 1;
+
+/// Subtypes of one category in display order, then the ones every category shares (Mono, Stereo, Wide...).
+/// SampleCategory::Count lists every subtype there is.
+std::vector<std::string> subTypesFor(SampleCategory category);
+
+/// Subtypes of a classified record: names first (file, then its two parent folders), then how it sounds.
+/// Width comes from the audio when there is any. Without a cue or audio: "Not Downloaded" or "Unsorted".
+std::vector<std::string> detectSubTypes(const SampleRecord& rec, const AudioFeatures* features);
+
+bool isWidthSubType(const std::string& subType);
+
 /// True if the extension (case-insensitive, with leading dot) is a supported audio sample extension.
 bool isSupportedAudioExtension(const std::string& extWithDot);
 

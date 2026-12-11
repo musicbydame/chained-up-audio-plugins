@@ -6,6 +6,7 @@
 #include "LibraryScanner.h"
 #include "SampleClassifier.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -126,6 +127,10 @@ void writeTestWav(const fs::path& filePath,
     os.write(reinterpret_cast<const char*>(riff.data()), static_cast<std::streamsize>(riff.size()));
 }
 
+bool hasSub(const vaultz::SampleRecord& r, const char* s) {
+    return std::find(r.subTypes.begin(), r.subTypes.end(), s) != r.subTypes.end();
+}
+
 } // namespace
 
 TEST(SpliceAndVendorPrefixClassification) {
@@ -222,7 +227,8 @@ TEST(AllCategoriesAndPackRefinement) {
     CHECK(clp.category == vaultz::SampleCategory::Claps);
     CHECK(snr.category == vaultz::SampleCategory::Snares);
     CHECK(prc.category == vaultz::SampleCategory::Percussion);
-    CHECK(cym.category == vaultz::SampleCategory::Cymbals);
+    CHECK(cym.category == vaultz::SampleCategory::Percussion);
+    CHECK(hasSub(cym, "Cymbals") && hasSub(cym, "Crashes"));
     CHECK(tom.category == vaultz::SampleCategory::Toms);
     CHECK(inst.category == vaultz::SampleCategory::Instruments);
     CHECK(inst.form == vaultz::SampleForm::Loop);
@@ -261,7 +267,7 @@ TEST(HeaderProbeAndAudioFeatureFallback) {
     CHECK(hdrKick.acidLoopHint == 0);
     CHECK(std::abs(hdrKick.durationSec - 0.35) < 0.02);
 
-    auto featKick = vaultz::extractWavFeaturesQuick(kickPath.string());
+    auto featKick = vaultz::extractFeaturesQuick(kickPath.string());
     CHECK(featKick.valid);
     CHECK(featKick.subRatio > 0.45f);
     auto rKick = vaultz::classifySample(kickPath.string(), tmp.path.string(), "Test", false, hdrKick, &featKick);
@@ -282,7 +288,7 @@ TEST(HeaderProbeAndAudioFeatureFallback) {
     const fs::path hatPath = tmp.path / "MysteryPack" / "audio_002.wav";
     writeTestWav(hatPath, hat, sr);
     auto hdrHat = vaultz::probeAudioHeader(hatPath.string());
-    auto featHat = vaultz::extractWavFeaturesQuick(hatPath.string());
+    auto featHat = vaultz::extractFeaturesQuick(hatPath.string());
     auto rHat = vaultz::classifySample(hatPath.string(), tmp.path.string(), "Test", false, hdrHat, &featHat);
     CHECK(rHat.category == vaultz::SampleCategory::Hats);
 }
@@ -405,9 +411,135 @@ TEST(ScannerIncrementalCacheAndExporterNonDestructive) {
     CHECK(fs::exists(p2));
     CHECK(fs::exists(pCloud));
 
+    const std::size_t kick = static_cast<std::size_t>(std::find_if(res1.records.begin(), res1.records.end(), [](const vaultz::SampleRecord& r) {
+        return r.category == vaultz::SampleCategory::Kicks; }) - res1.records.begin());
+    // A library sorted by an older version is sorted again instead of reused
+    CHECK(!cacheIdx.needsResort());
+    cacheIdx.mutableRecords()[0].classifierVersion = 0;
+    CHECK(cacheIdx.needsResort());
+    CHECK(vaultz::LibraryScanner::scan(srcs, &cacheIdx, cancel).newlyProbed == 1);
+
     // Organized folder hierarchy exists at exact expected structure
-    CHECK(fs::exists(destDir / "KSHMR" / "Vol 4" / "One-Shots" / "Kicks" / "KSHMR_Kick_01.wav"));
-    CHECK(fs::exists(destDir / "Toolroom" / "Tech House Essentials [Tech House]" / "Loops" / "Tops" / "TR_126_Top_01.wav"));
+    CHECK(fs::exists(destDir / "KSHMR" / "Vol 4" / "One-Shots" / "Kicks" / res1.records[kick].subTypes[0] / "KSHMR_Kick_01.wav"));
+    CHECK(fs::exists(destDir / "Toolroom" / "Tech House Essentials [Tech House]" / "Loops" / "Tops" / "Stripped" / "TR_126_Top_01.wav"));
+}
+
+TEST(SubTypesFromNames) {
+    vaultz::HeaderInfo hdr;
+    const auto at = [&](const std::string& path, bool cloud = false) { return vaultz::classifySample("/src/" + path, "/src", "T", cloud, hdr); };
+    using Cat = vaultz::SampleCategory;
+
+    // file name first, then the folders above it; the same for loops
+    CHECK(hasSub(at("A/P/Claps/Wide_Clap_01.wav"), "Wide"));
+    CHECK(hasSub(at("A/P/Kicks/Kick Punchy 02.wav"), "Punchy"));
+    CHECK(hasSub(at("A/P/Open Hats/Hat Loop 03 - 128BPM.wav"), "Open Hats"));
+    CHECK(hasSub(at("A/P/Hats/CH04.wav"), "Closed Hats"));
+    for (auto [file, sub] : { std::pair { "Tambourine Loop 1", "Tambourines" }, { "Cowbell_3", "Cowbells" }, { "Ride 2", "Cymbals" }, { "Rimshot 4", "Rim Shots" } }) {
+        const auto r = at(std::string("A/P/Perc/") + file + ".wav");
+        CHECK(r.category == Cat::Percussion);
+        CHECK(hasSub(r, sub));
+    }
+
+    // risers and downers are told apart and never mixed up with the sound they are made of
+    const auto up = at("A/P/FX/Sub Riser 4bar.wav"), down = at("A/P/FX/Downlifter 2.wav");
+    CHECK(up.category == Cat::FxRisers && hasSub(up, "Risers") && !hasSub(up, "Downers"));
+    CHECK(down.category == Cat::FxRisers && hasSub(down, "Downers") && !hasSub(down, "Risers"));
+
+    // a pack called "Kick & Bass" does not make its vocals kicks, and a finished track is not a drum loop
+    CHECK(at("KICK & BASS VOL.1/Vocals/Kick & Bass Vol.1 - Vox 03.wav").category == Cat::Vocals);
+    const auto track = at("music/Dame - The Break (Extended Mix).wav");
+    CHECK(track.category == Cat::Other && hasSub(track, "Full Tracks"));
+
+    // nothing to go on
+    CHECK(at("A/P/Claps/Clap 17.wav", true).subTypes == std::vector<std::string> { "Not Downloaded" });
+    CHECK(at("A/P/Claps/Clap 17.wav").subTypes == std::vector<std::string> { "Unsorted" });
+}
+
+TEST(SubTypesFromAudio) {
+    TempDirGuard tmp("subaudio");
+    const int sr = 48000;
+    qt::Rng rng(7);
+    const auto tone = [&](double seconds, auto fn) {
+        std::vector<float> v(static_cast<std::size_t>(sr * seconds));
+        for (std::size_t i = 0; i < v.size(); ++i) v[i] = static_cast<float>(fn(static_cast<double>(i) / sr));
+        return v;
+    };
+    writeTestWav(tmp.path / "P" / "Hats" / "Hat 1.wav", tone(0.3, [&](double t) { return 0.6 * std::exp(-t * 60.0) * rng.bipolar(); }));
+    writeTestWav(tmp.path / "P" / "Hats" / "Hat 2.wav", tone(1.0, [&](double t) { return 0.6 * std::exp(-t * 4.0) * rng.bipolar(); }));
+    writeTestWav(tmp.path / "P" / "FX" / "FX 1.wav", tone(6.0, [&](double t) { return 0.1 * t * rng.bipolar(); }));
+    writeTestWav(tmp.path / "P" / "FX" / "FX 2.wav", tone(6.0, [&](double t) { return 0.1 * (6.0 - t) * rng.bipolar(); }));
+
+    std::atomic<bool> cancel { false };
+    const auto res = vaultz::LibraryScanner::scan({ { tmp.path.string(), "T", true } }, nullptr, cancel);
+    CHECK(res.records.size() == 4);
+    for (const auto& r : res.records) {
+        CHECK(hasSub(r, "Mono"));
+        CHECK(hasSub(r, r.displayName == "Hat 1" ? "Closed Hats" : r.displayName == "Hat 2" ? "Open Hats" : r.displayName == "FX 1" ? "Risers" : "Downers"));
+    }
+
+    // AIFF is read too: 16-bit big-endian stereo, right channel inverted
+    std::vector<std::uint8_t> aiff;
+    const auto be = [&](std::uint32_t x, int bytes) { for (int b = bytes - 1; b >= 0; --b) aiff.push_back(static_cast<std::uint8_t>(x >> (8 * b))); };
+    const std::uint32_t frames = 4800;
+    writeTag(aiff, "FORM"); be(4 + 26 + 16 + frames * 4, 4); writeTag(aiff, "AIFF");
+    writeTag(aiff, "COMM"); be(18, 4); be(2, 2); be(frames, 4); be(16, 2);
+    for (std::uint8_t b : { 0x40, 0x0E, 0xBB, 0x80, 0, 0, 0, 0, 0, 0 }) aiff.push_back(b); // 48000 as an 80-bit float
+    writeTag(aiff, "SSND"); be(8 + frames * 4, 4); be(0, 4); be(0, 4);
+    for (std::uint32_t i = 0; i < frames; ++i) {
+        const int v = static_cast<int>(12000.0 * std::sin(0.05 * i));
+        be(static_cast<std::uint16_t>(v), 2); be(static_cast<std::uint16_t>(-v / 2), 2);
+    }
+    const fs::path path = tmp.path / "x.aif";
+    { std::ofstream os(path, std::ios::binary); os.write(reinterpret_cast<const char*>(aiff.data()), static_cast<std::streamsize>(aiff.size())); }
+    const auto f = vaultz::extractFeaturesQuick(path.string());
+    CHECK(f.valid && std::abs(f.durationSec - 0.1) < 1e-3);
+    CHECK(std::abs(f.sideRatio - 0.9f) < 0.01f);
+}
+
+TEST(SubTypeFilterOverrideAndRoundTrip) {
+    TempDirGuard tmp("subindex");
+    vaultz::HeaderInfo hdr;
+    hdr.numChannels = 1;
+    std::vector<vaultz::SampleRecord> recs;
+    for (const char* n : { "Thin Clap 1", "Flat Clap 2", "Punchy Kick 1" })
+        recs.push_back(vaultz::classifySample(std::string("/root/A/P/One-Shots/") + n + ".wav", "/root", "S", false, hdr));
+    vaultz::LibraryIndex idx;
+    idx.setRecords(recs);
+
+    vaultz::FilterState fs;
+    fs.categoryFilter = static_cast<int>(vaultz::SampleCategory::Claps);
+    const auto subs = idx.subTypes(fs);
+    CHECK(subs.size() == 4 && subs[0].count == 2); // All, Thin, Flat, Mono
+    CHECK(subs[1].name == "Thin" && subs[2].name == "Flat" && subs[3].name == "Mono" && subs[3].count == 2);
+    fs.subTypeFilter = "Thin";
+    CHECK(idx.matchingIndices(fs).size() == 1);
+
+    // a subtype set by hand keeps the width; changing the type drops subtypes of the old one
+    vaultz::SampleOverride ov;
+    ov.hasSubType = true;
+    ov.subType = "Fat";
+    idx.setSampleOverride(recs[0].id, ov);
+    CHECK((idx.findById(recs[0].id)->subTypes == std::vector<std::string> { "Fat", "Mono" }));
+    vaultz::SampleOverride toSnare;
+    toSnare.hasCategory = true;
+    toSnare.category = vaultz::SampleCategory::Snares;
+    idx.setSampleOverride(recs[1].id, toSnare);
+    CHECK(!hasSub(*idx.findById(recs[1].id), "Flat"));
+
+    const std::string lib = (tmp.path / "library.json").string(), ovs = (tmp.path / "overrides.json").string();
+    CHECK(idx.saveLibraryJson(lib) && idx.saveOverridesJson(ovs));
+    vaultz::LibraryIndex back;
+    CHECK(back.loadOverridesJson(ovs) && back.loadLibraryJson(lib));
+    CHECK(back.findById(recs[0].id)->subTypes == idx.findById(recs[0].id)->subTypes);
+    CHECK(back.findById(recs[2].id)->subTypes == recs[2].subTypes);
+    CHECK(!back.needsResort());
+
+    // a file from 2.0.8: no subtypes yet, and Cymbals (5) was its own type
+    { std::ofstream os(lib); os << R"({"version":1,"records":[{"id":"a","filePath":"/x/Ride.wav","form":0,"category":5,"bpm":0}]})"; }
+    vaultz::LibraryIndex old;
+    CHECK(old.loadLibraryJson(lib));
+    CHECK(old.needsResort());
+    CHECK(old.findById("a")->category == vaultz::SampleCategory::Percussion);
 }
 
 TEST(AuditionEnginePassthroughTempoSyncAndBypass) {
@@ -444,4 +576,27 @@ TEST(AuditionEnginePassthroughTempoSyncAndBypass) {
     CHECK(!eng.isPlaying());
     CHECK(std::abs(bypL[100] - 0.123f) < 1e-6f);
     CHECK(std::abs(bypR[100] + 0.456f) < 1e-6f);
+}
+
+// A replaced clip may only be freed once the audio thread has switched away from it, however
+// long the host waits between blocks.
+TEST(AuditionEngineReportsClipAdoptionOnlyAfterTheAudioThreadSwitches) {
+    vaultz::AuditionEngine eng;
+    eng.prepare(48000.0, 64);
+    vaultz::AuditionClip a, b;
+    a.L.assign(4800, 0.5f);
+    b.L.assign(4800, 0.25f);
+    std::vector<float> l(64, 0.0f), r(64, 0.0f);
+    vaultz::AuditionEngine::PlayParams p;
+
+    const unsigned ga = eng.setClip(&a, true);
+    CHECK(!eng.clipAdopted(ga));
+    eng.process(l.data(), r.data(), 64, p);
+    CHECK(eng.clipAdopted(ga));
+
+    const unsigned gb = eng.setClip(&b, true); // `a` is now retired
+    for (int tick = 0; tick < 10; ++tick) CHECK(!eng.clipAdopted(gb)); // no block yet: `a` must stay alive
+    eng.process(l.data(), r.data(), 64, p);
+    CHECK(eng.clipAdopted(gb));
+    CHECK(eng.clipAdopted(ga));
 }

@@ -87,7 +87,7 @@ Glues a sub and a mid/top bass into one sound. It has two modes: put it on the b
 ![FUZION](docs/images/fuzion.png)
 
 ### IMPLOZION
-Reverse-reverb risers that end exactly on the hit. In live mode it delays the track a few seconds (Ableton compensates) so it can hear each hit early. It then builds that hit's riser and schedules it to the sample. In sample mode you drop a sample to get its riser. Preview it, play it from MIDI so it lands on the note, or drag the WAV straight into Live.
+Reverse-reverb risers that end exactly on the hit. In live mode it delays the track a few seconds (Ableton compensates) so it can hear each hit early. It then builds that hit's riser and schedules it to the sample. In sample mode you drop a sample to get its riser. Preview it, play it from MIDI (the riser starts on the note, the hit lands at its end, no latency), or drag the WAV straight into Live.
 
 - **Seven spaces:** hall, plate, cathedral, room, dark, shimmer, air. Each is a smooth, dense reverb tail with no metallic ringing.
 - **Tempo-synced lengths**, from a 1/16 note to 2 bars.
@@ -141,7 +141,23 @@ Auto-vocal warper that locks any acapella dead-on the metronome at any BPM. Drop
 ![CHRONOZ](docs/images/chronoz.png)
 
 ### VAULTZ
-Sample library organizer and browser for **Splice**, **iCloud Drive** (including evicted `.icloud` placeholders), and local sample folders. Indexes every sample non-destructively into a 4-level hierarchy (**Author → Pack / Pack Type → Loops / One-Shots → Sample Type** such as `Kicks`, `Snares`, `Claps`, `Hats`, `Percussion`, `Tops`, `Full Drums`, `808 & Sub`, `Bass`, `Synths & Leads`, `Vocals`, `FX & Risers`), with DAW-synced auditioning, direct drag-to-DAW, inline sample/pack re-tagging, and optional non-destructive organized folder export via hardlinks or copies.
+Sample library organizer for **Splice**, **iCloud Drive** and any local folder. It sorts every one-shot and loop by author, pack, type and subtype, and never moves or changes your files.
+
+- **Subtypes for every sample type**, loops included. A sample can have several, such as `Thin` and `Mono`:
+
+  | Type | Some of its subtypes |
+  |---|---|
+  | Claps | Thin, Flat, Fat, Crisp, Layered |
+  | Kicks | Punchy, Toppy, Smooth, Subby, Distorted |
+  | Hats | Closed, Open, Pedal, Hi-Hats |
+  | Percussion | Tambourines, Cowbells, Cymbals, Rim Shots, Shakers |
+  | FX | Risers, Downers, Impacts, Sweeps |
+  | Any type | Mono, Stereo, Wide |
+
+- **Sorted by name, then by sound:** file and folder names come first. When they give no clue, VAULTZ listens to the WAV or AIFF file. Labels based on sound are estimates, and Re-Tag changes any of them.
+- **iCloud samples stay in iCloud:** they are sorted by name without downloading. One with no clue in its name shows as `Not Downloaded` until you download it and scan again.
+- **Audition and drag:** previews play in sync with your DAW, and any sample drags straight onto a track.
+- **Organized export:** builds a tidy folder tree, down to the subtype, from hardlinks or copies.
 
 ![VAULTZ](docs/images/vaultz.png)
 

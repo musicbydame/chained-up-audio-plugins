@@ -15,6 +15,7 @@ struct FilterState {
     std::string selectedPackType; // empty = All Pack Types
     int formFilter = -1;          // -1 = All, 0 = One-Shots, 1 = Loops
     int categoryFilter = -1;      // -1 = All, >=0 = SampleCategory enum index
+    std::string subTypeFilter;    // empty = All Subtypes
     std::string keyFilter;        // empty = All Keys
     int bpmRangeIdx = 0;          // 0=All, 1=<100, 2=100-120, 3=120-132, 4=132-150, 5=150+
     bool favoritesOnly = false;
@@ -46,12 +47,13 @@ public:
     bool addSource(const SourceFolder& s);
     void removeSource(std::size_t index);
 
-    // ---- Faceted 4-level hierarchy queries ----
+    // ---- Faceted hierarchy queries ----
     std::vector<FacetItem> authors(const FilterState& state) const;
     std::vector<FacetItem> packs(const FilterState& state) const;
     std::vector<FacetItem> forms(const FilterState& state) const;
     std::vector<FacetItem> categories(const FilterState& state) const;
-    std::vector<int> matchingIndices(const FilterState& state) const;
+    std::vector<FacetItem> subTypes(const FilterState& state) const;
+    std::vector<int> matchingIndices(const FilterState& state, bool sorted = true) const;
 
     // ---- Global summaries for filter dropdowns ----
     std::vector<std::string> uniquePackTypes() const;
@@ -62,6 +64,7 @@ public:
     int loopCount() const;
     int oneShotCount() const;
     int cloudOnlyCount() const;
+    bool needsResort() const; // some records were classified by an older version
 
     // ---- User metadata overrides & favorites ----
     void setSampleOverride(const std::string& sampleId, const SampleOverride& ov);

@@ -154,11 +154,12 @@ public:
 
 private:
     juce::Rectangle<int> dialogRect() const;
+    void fillSubTypes();
 
     vaultz::SampleRecord target_;
-    juce::Label authorLbl_, packLbl_, packTypeLbl_, formLbl_, catLbl_, bpmLbl_, keyLbl_;
+    juce::Label authorLbl_, packLbl_, packTypeLbl_, formLbl_, catLbl_, subLbl_, bpmLbl_, keyLbl_;
     juce::TextEditor authorEdit_, packEdit_, bpmEdit_, keyEdit_;
-    juce::ComboBox packTypeBox_, formBox_, catBox_;
+    juce::ComboBox packTypeBox_, formBox_, catBox_, subBox_;
     juce::TextButton saveSampleBtn_ { "SAVE SAMPLE" };
     juce::TextButton applyPackBtn_ { "APPLY TO PACK" };
     juce::TextButton cancelBtn_ { "CANCEL" };
@@ -240,13 +241,14 @@ private:
     juce::TextButton editTagsBtn_ { "Re-Tag" };
     juce::TextButton exportBtn_ { "Export" };
 
-    // Stage: search, four facet columns, sample table
+    // Stage: search, five facet columns, sample table
     juce::TextEditor searchEditor_;
     juce::TextButton favFilterBtn_ { "Fav" };
     FacetListComponent authorList_;
     FacetListComponent packList_;
     FacetListComponent formList_;
     FacetListComponent categoryList_;
+    FacetListComponent subTypeList_;
     SampleTableComponent sampleTable_;
 
     // Deck left: how samples are auditioned

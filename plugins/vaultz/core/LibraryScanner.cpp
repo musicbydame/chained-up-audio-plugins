@@ -157,7 +157,8 @@ ScanResult LibraryScanner::scan(const std::vector<SourceFolder>& sources,
         if (it != cachedByPath.end()) {
             const SampleRecord* prev = it->second;
             if (prev->fileSizeBytes == df.fileSize && prev->mtimeEpochMs == df.mtimeMs &&
-                prev->cloudOnly == df.cloudOnly && prev->sourceRoot == df.sourceRoot) {
+                prev->cloudOnly == df.cloudOnly && prev->sourceRoot == df.sourceRoot &&
+                prev->classifierVersion == kClassifierVersion) {
                 res.records.push_back(*prev);
                 ++res.cacheHits;
                 ++prog.cacheHits;
@@ -168,21 +169,21 @@ ScanResult LibraryScanner::scan(const std::vector<SourceFolder>& sources,
         }
 
         HeaderInfo hdr;
-        AudioFeatures feats;
-        const AudioFeatures* featPtr = nullptr;
         if (!df.cloudOnly) {
             hdr = probeAudioHeader(df.filePath);
         }
 
         SampleRecord rec = classifySample(df.filePath, df.sourceRoot, df.sourceLabel, df.cloudOnly, hdr, nullptr);
 
-        // Only read PCM for audio-feature fallback when path/filename left category ambiguous (`Other`)
-        // on local uncompressed WAV files.
-        if (!df.cloudOnly && rec.category == SampleCategory::Other && rec.extension == ".wav") {
-            feats = extractWavFeaturesQuick(df.filePath, 2.5);
+        // Listen to local PCM files: subtypes come from the sound when no name gives one, and so does the category.
+        // An effect needs its whole length to tell a riser from a downer. A minute or more is a track, not a sample.
+        if (!df.cloudOnly && (rec.extension == ".wav" || rec.extension == ".aif" || rec.extension == ".aiff")) {
+            const AudioFeatures feats = extractFeaturesQuick(df.filePath, rec.category == SampleCategory::FxRisers ? 30.0 : 2.5);
             if (feats.valid) {
-                featPtr = &feats;
-                rec = classifySample(df.filePath, df.sourceRoot, df.sourceLabel, df.cloudOnly, hdr, featPtr);
+                if (rec.category == SampleCategory::Other && rec.durationSec < 60.0)
+                    rec = classifySample(df.filePath, df.sourceRoot, df.sourceLabel, df.cloudOnly, hdr, &feats);
+                else
+                    rec.subTypes = detectSubTypes(rec, &feats);
             }
         }
 

@@ -30,18 +30,19 @@ std::string LibraryExporter::relativeTargetPath(const SampleRecord& r, ExportLay
     const std::string pType = r.packType.empty() ? "General" : r.packType;
     const std::string formDir = formName(r.form);
     const std::string catDir = sanitizePathComponent(categoryName(r.category));
+    const std::string subDir = sanitizePathComponent(r.subTypes.empty() ? "Unsorted" : r.subTypes.front());
 
     std::string fileName = sanitizePathComponent(r.displayName) + r.extension;
     if (fileName.empty()) fileName = "sample.wav";
 
     fs::path rel;
     if (layout == ExportLayout::AuthorTypePack) {
-        rel = fs::path(author) / sanitizePathComponent(pType) / packBase / formDir / catDir / fileName;
+        rel = fs::path(author) / sanitizePathComponent(pType) / packBase / formDir / catDir / subDir / fileName;
     } else {
         std::string packFolder = packBase;
         if (pType != "General")
             packFolder += " [" + sanitizePathComponent(pType) + "]";
-        rel = fs::path(author) / packFolder / formDir / catDir / fileName;
+        rel = fs::path(author) / packFolder / formDir / catDir / subDir / fileName;
     }
     return rel.lexically_normal().string();
 }

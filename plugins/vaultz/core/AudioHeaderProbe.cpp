@@ -513,86 +513,99 @@ AudioFeatures analyzeAudioFeatures(const float* mono, std::size_t count, double 
     return feat;
 }
 
-AudioFeatures extractWavFeaturesQuick(const std::string& filePath, double maxSeconds) {
+AudioFeatures extractFeaturesQuick(const std::string& filePath, double maxSeconds) {
     std::ifstream f(filePath, std::ios::binary);
     if (!f) return {};
 
-    std::uint8_t riff[12];
-    f.read(reinterpret_cast<char*>(riff), 12);
-    if (f.gcount() != 12 || !tagEq(riff, "RIFF") || !tagEq(riff + 8, "WAVE")) return {};
+    std::uint8_t head[12];
+    f.read(reinterpret_cast<char*>(head), 12);
+    if (f.gcount() != 12) return {};
+    const bool aiff = tagEq(head, "FORM") && (tagEq(head + 8, "AIFF") || tagEq(head + 8, "AIFC"));
+    if (!aiff && !(tagEq(head, "RIFF") && tagEq(head + 8, "WAVE"))) return {};
 
-    int formatTag = 0, ch = 0, sr = 0, bps = 0;
-    std::uint32_t dataPos = 0, dataSize = 0;
+    bool bigEndian = aiff, isFloat = false, pcm = aiff;
+    int ch = 0, sr = 0, bps = 0;
+    std::uint64_t dataPos = 0, dataSize = 0;
 
-    while (f) {
+    // AIFF may put COMM after SSND, so stop only once both are known
+    while (f && (dataPos == 0 || ch == 0)) {
         std::uint8_t chdr[8];
         f.read(reinterpret_cast<char*>(chdr), 8);
         if (f.gcount() != 8) break;
-        std::uint32_t ckSize = readLE32(chdr + 4);
-        if (tagEq(chdr, "fmt ") && ckSize >= 16) {
-            std::vector<std::uint8_t> fmt(std::min<std::uint32_t>(ckSize, 64));
-            f.read(reinterpret_cast<char*>(fmt.data()), static_cast<std::streamsize>(fmt.size()));
-            formatTag = static_cast<int>(readLE16(fmt.data()));
-            ch = static_cast<int>(readLE16(fmt.data() + 2));
-            sr = static_cast<int>(readLE32(fmt.data() + 4));
-            bps = static_cast<int>(readLE16(fmt.data() + 14));
-            if (ckSize > fmt.size())
-                f.seekg(static_cast<std::streamoff>(ckSize - fmt.size()), std::ios::cur);
-            if (ckSize & 1u) f.seekg(1, std::ios::cur);
-        } else if (tagEq(chdr, "data")) {
-            dataPos = static_cast<std::uint32_t>(f.tellg());
-            dataSize = ckSize;
-            break;
-        } else {
-            f.seekg(static_cast<std::streamoff>(ckSize + (ckSize & 1u)), std::ios::cur);
+        const std::uint32_t ckSize = aiff ? readBE32(chdr + 4) : readLE32(chdr + 4);
+        const std::uint64_t payload = static_cast<std::uint64_t>(f.tellg());
+        std::uint8_t d[40] = {};
+        if (tagEq(chdr, "fmt ") && !aiff && ckSize >= 16) {
+            f.read(reinterpret_cast<char*>(d), std::min<std::uint32_t>(ckSize, sizeof(d)));
+            int tag = static_cast<int>(readLE16(d));
+            if (tag == 0xFFFE && ckSize >= 26) tag = static_cast<int>(readLE16(d + 24)); // WAVE_FORMAT_EXTENSIBLE
+            pcm = tag == 1;
+            isFloat = tag == 3;
+            ch = static_cast<int>(readLE16(d + 2));
+            sr = static_cast<int>(readLE32(d + 4));
+            bps = static_cast<int>(readLE16(d + 14));
+        } else if (tagEq(chdr, "COMM") && aiff && ckSize >= 18) {
+            f.read(reinterpret_cast<char*>(d), std::min<std::uint32_t>(ckSize, sizeof(d)));
+            ch = static_cast<int>(readBE16(d));
+            bps = static_cast<int>(readBE16(d + 6));
+            const double rate = decodeIeee80(d + 8);
+            sr = rate > 1000.0 && rate < 768000.0 ? static_cast<int>(std::llround(rate)) : 0;
+            if (tagEq(head + 8, "AIFC") && ckSize >= 22) {
+                bigEndian = !tagEq(d + 18, "sowt");
+                isFloat = tagEq(d + 18, "fl32") || tagEq(d + 18, "FL32");
+                pcm = tagEq(d + 18, "NONE") || tagEq(d + 18, "twos") || tagEq(d + 18, "sowt");
+            }
+        } else if (tagEq(chdr, aiff ? "SSND" : "data")) {
+            const std::uint64_t skip = aiff ? 8 : 0; // SSND starts with offset and block size
+            if (ckSize <= skip) return {};
+            dataPos = payload + skip;
+            dataSize = ckSize - skip;
         }
+        f.clear();
+        f.seekg(static_cast<std::streamoff>(payload + ckSize + (ckSize & 1u)), std::ios::beg);
     }
+    f.clear();
 
-    if ((formatTag != 1 && formatTag != 3) || ch <= 0 || ch > 8 || sr < 8000 || dataSize == 0)
-        return {};
-    if (bps != 16 && bps != 24 && bps != 32)
-        return {};
+    if (pcm == isFloat || ch <= 0 || ch > 8 || sr < 8000 || dataSize == 0) return {};
+    if (isFloat ? bps != 32 : (bps != 16 && bps != 24 && bps != 32)) return {};
 
-    const int bytesPerSample = bps / 8;
-    const int frameBytes = bytesPerSample * ch;
-    const std::size_t totalFrames = dataSize / static_cast<std::size_t>(frameBytes);
-    const std::size_t maxFrames = static_cast<std::size_t>(std::max(0.25, maxSeconds) * sr);
-    const std::size_t readFrames = std::min(totalFrames, maxFrames);
+    const std::size_t bytesPerSample = static_cast<std::size_t>(bps / 8);
+    const std::size_t frameBytes = bytesPerSample * static_cast<std::size_t>(ch);
+    const std::size_t totalFrames = static_cast<std::size_t>(dataSize / frameBytes);
+    const std::size_t readFrames = std::min(totalFrames, static_cast<std::size_t>(std::max(0.25, maxSeconds) * sr));
     if (readFrames < 256) return {};
 
-    std::vector<std::uint8_t> raw(readFrames * static_cast<std::size_t>(frameBytes));
+    std::vector<std::uint8_t> raw(readFrames * frameBytes);
     f.seekg(static_cast<std::streamoff>(dataPos), std::ios::beg);
     f.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()));
-    const std::size_t actualFrames = static_cast<std::size_t>(f.gcount()) / static_cast<std::size_t>(frameBytes);
+    const std::size_t actualFrames = static_cast<std::size_t>(f.gcount()) / frameBytes;
     if (actualFrames < 256) return {};
 
-    std::vector<float> mono(actualFrames, 0.0f);
-    const float invCh = 1.0f / static_cast<float>(ch);
-    for (std::size_t i = 0; i < actualFrames; ++i) {
-        double sum = 0.0;
-        const std::uint8_t* frame = raw.data() + i * static_cast<std::size_t>(frameBytes);
-        for (int c = 0; c < ch; ++c) {
-            const std::uint8_t* sp = frame + c * bytesPerSample;
-            if (formatTag == 1 && bps == 16) {
-                std::int16_t v = static_cast<std::int16_t>(readLE16(sp));
-                sum += static_cast<double>(v) / 32768.0;
-            } else if (formatTag == 1 && bps == 24) {
-                std::int32_t v = static_cast<std::int32_t>(sp[0])
-                               | (static_cast<std::int32_t>(sp[1]) << 8)
-                               | (static_cast<std::int32_t>(static_cast<std::int8_t>(sp[2])) << 16);
-                sum += static_cast<double>(v) / 8388608.0;
-            } else if (formatTag == 1 && bps == 32) {
-                std::int32_t v = static_cast<std::int32_t>(readLE32(sp));
-                sum += static_cast<double>(v) / 2147483648.0;
-            } else if (formatTag == 3 && bps == 32) {
-                sum += static_cast<double>(readLEFloat(sp));
-            }
+    const auto sampleAt = [&](const std::uint8_t* p) -> float {
+        std::uint32_t u = 0; // left-aligned
+        for (std::size_t b = 0; b < bytesPerSample; ++b)
+            u |= static_cast<std::uint32_t>(p[b]) << (bigEndian ? 24 - 8 * b : 32 - 8 * (bytesPerSample - b));
+        if (isFloat) {
+            float v;
+            std::memcpy(&v, &u, sizeof(v));
+            return std::isfinite(v) ? v : 0.0f;
         }
-        mono[i] = static_cast<float>(sum) * invCh;
+        return static_cast<float>(static_cast<std::int32_t>(u) / 2147483648.0);
+    };
+
+    std::vector<float> mono(actualFrames, 0.0f);
+    double midE = 0.0, sideE = 0.0;
+    for (std::size_t i = 0; i < actualFrames; ++i) {
+        const std::uint8_t* frame = raw.data() + i * frameBytes;
+        const float l = sampleAt(frame), r = ch > 1 ? sampleAt(frame + bytesPerSample) : l;
+        mono[i] = 0.5f * (l + r);
+        midE += static_cast<double>(l + r) * (l + r);
+        sideE += static_cast<double>(l - r) * (l - r);
     }
 
     auto feat = analyzeAudioFeatures(mono.data(), mono.size(), static_cast<double>(sr));
     feat.durationSec = static_cast<double>(totalFrames) / static_cast<double>(sr);
+    if (midE + sideE > 1e-9) feat.sideRatio = static_cast<float>(sideE / (midE + sideE));
     return feat;
 }
 

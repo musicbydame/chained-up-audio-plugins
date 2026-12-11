@@ -17,7 +17,7 @@ enum class SampleCategory : int {
     Claps,
     Hats,
     Percussion,
-    Cymbals,
+    Cymbals, // retired: cymbals are filed under Percussion; the slot stays because saved files store the number
     Toms,
     Tops,
     FullDrums,
@@ -32,8 +32,8 @@ enum class SampleCategory : int {
 };
 
 enum class ExportLayout : int {
-    AuthorPackBracketType = 0, // <Author>/<PackName> [<PackType>]/<Loops|One-Shots>/<Category>/<file>
-    AuthorTypePack = 1         // <Author>/<PackType>/<PackName>/<Loops|One-Shots>/<Category>/<file>
+    AuthorPackBracketType = 0, // <Author>/<PackName> [<PackType>]/<Loops|One-Shots>/<Category>/<Subtype>/<file>
+    AuthorTypePack = 1         // <Author>/<PackType>/<PackName>/<Loops|One-Shots>/<Category>/<Subtype>/<file>
 };
 
 enum class ExportMode : int {
@@ -80,12 +80,18 @@ inline const char* categoryName(SampleCategory c) noexcept {
         case SampleCategory::Bass:        return "Bass";
         case SampleCategory::Synths:      return "Synths & Leads";
         case SampleCategory::Vocals:      return "Vocals";
-        case SampleCategory::FxRisers:    return "FX & Risers";
+        case SampleCategory::FxRisers:    return "FX";
         case SampleCategory::Instruments: return "Instruments";
         case SampleCategory::Other:
         case SampleCategory::Count:
         default:                          return "Other";
     }
+}
+
+/// Category from a number in a saved file, or -1 when it is out of range.
+inline int savedCategory(int c) noexcept {
+    if (c < 0 || c >= static_cast<int>(SampleCategory::Count)) return -1;
+    return c == static_cast<int>(SampleCategory::Cymbals) ? static_cast<int>(SampleCategory::Percussion) : c;
 }
 
 inline SampleCategory categoryFromString(const std::string& s) {
@@ -139,7 +145,8 @@ struct SampleRecord {
     std::string packType;
     SampleForm form = SampleForm::OneShot;
     SampleCategory category = SampleCategory::Other;
-    std::string subDetail;
+    std::vector<std::string> subTypes; // most telling first, e.g. { "Thin", "Mono" }; never empty once classified
+    int classifierVersion = 0;         // older than kClassifierVersion: the next scan sorts it again
 
     double bpm = 0.0;         // 0 = unknown
     std::string musicalKey;
@@ -170,6 +177,9 @@ struct SampleOverride {
 
     bool hasCategory = false;
     SampleCategory category = SampleCategory::Other;
+
+    bool hasSubType = false;
+    std::string subType;
 
     bool hasBpm = false;
     double bpm = 0.0;

@@ -13,6 +13,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
+#include <condition_variable>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -106,6 +107,7 @@ public:
                       std::vector<vaultz::FacetItem>& outPacks,
                       std::vector<vaultz::FacetItem>& outForms,
                       std::vector<vaultz::FacetItem>& outCategories,
+                      std::vector<vaultz::FacetItem>& outSubTypes,
                       std::vector<vaultz::SampleRecord>& outMatchingRows,
                       std::vector<std::string>& outPackTypes,
                       std::vector<std::string>& outKeys,
@@ -130,6 +132,7 @@ public:
     // ---- Background scanning ----
     void startScan();
     void cancelScan();
+    void rescanIfOutdated(); // sorts a library from an older version again, once
     bool isScanning() const { return scanning_.load(std::memory_order_relaxed); }
     vaultz::ScanProgress scanProgress() const;
     juce::String lastScanSummary() const;
@@ -185,10 +188,13 @@ private:
     void persistSourcesLocked() const;
     void persistLibraryLocked() const;
     void persistOverridesLocked() const;
+    void reloadOverridesLocked();
     void decodeLoop();
     void installCompletedScan();
     void installCompletedExport();
+    void run(juce::AudioBuffer<float>&, bool forceBypass);
     void retireOldClips(bool forceAll);
+    void publishClipLocked(std::unique_ptr<vaultz::AuditionClip> clip, bool startNow); // hold clipMutex_
 
     juce::AudioParameterBool* bypassParam_ = nullptr;
     std::unique_ptr<cua::PresetManager> presets_; // after apvts, so it goes first
@@ -211,13 +217,14 @@ private:
     std::unique_ptr<vaultz::AuditionClip> activeClip_;
     struct RetiredClip {
         std::unique_ptr<vaultz::AuditionClip> clip;
-        int ageTicks = 0;
+        unsigned freeAfterGen = 0; // safe to free once the engine has adopted this generation
     };
     std::vector<RetiredClip> retiredClips_;
 
     // Background audio decode worker
     std::thread decodeThread_;
     std::mutex decodeMutex_;
+    std::condition_variable decodeWake_;
     std::atomic<bool> stopDecode_ { false };
     std::atomic<unsigned> decodeReqGen_ { 0 };
     struct DecodeJob {

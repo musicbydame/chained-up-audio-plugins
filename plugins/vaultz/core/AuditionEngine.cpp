@@ -41,10 +41,10 @@ void AuditionEngine::reset() {
     ui.peakR.store(0.0f, std::memory_order_relaxed);
 }
 
-void AuditionEngine::setClip(const AuditionClip* clip, bool startNow) {
+unsigned AuditionEngine::setClip(const AuditionClip* clip, bool startNow) {
     pendingClip_.store(clip, std::memory_order_release);
     pendingStartNow_.store(startNow, std::memory_order_release);
-    clipGen_.fetch_add(1, std::memory_order_acq_rel);
+    return clipGen_.fetch_add(1, std::memory_order_acq_rel) + 1;
 }
 
 void AuditionEngine::trigger() {
@@ -97,6 +97,8 @@ void AuditionEngine::process(float* outL, float* outR, int numSamples, const Pla
     if (cg != seenClipGen_) {
         seenClipGen_ = cg;
         activeClip_ = pendingClip_.load(std::memory_order_acquire);
+        // release: every earlier read of the previous clip happens before the message thread frees it
+        adoptedClipGen_.store(cg, std::memory_order_release);
         const bool startNow = pendingStartNow_.load(std::memory_order_acquire);
         playPos_ = 0.0;
         grainPhase_ = 0.0;

@@ -50,10 +50,20 @@ std::vector<std::string> splitSearchTerms(const std::string& q) {
     return terms;
 }
 
+std::string joinSubTypes(const SampleRecord& r) {
+    std::string out;
+    for (const auto& t : r.subTypes) out += (out.empty() ? "" : ", ") + t;
+    return out;
+}
+
+bool hasSubType(const SampleRecord& r, const std::string& t) {
+    return std::find(r.subTypes.begin(), r.subTypes.end(), t) != r.subTypes.end();
+}
+
 bool matchesSearch(const SampleRecord& r, const std::vector<std::string>& terms) {
     if (terms.empty()) return true;
     std::string hay = toLower(r.displayName + " " + r.author + " " + r.packName + " " +
-                              r.packType + " " + categoryName(r.category) + " " +
+                              r.packType + " " + categoryName(r.category) + " " + joinSubTypes(r) + " " +
                               formName(r.form) + " " + r.musicalKey + " " + r.sourceLabel);
     if (r.bpm > 0.0) hay += " " + std::to_string(static_cast<int>(r.bpm + 0.5)) + " bpm";
     for (const auto& t : terms) {
@@ -386,14 +396,30 @@ std::vector<FacetItem> LibraryIndex::categories(const FilterState& state) const 
     std::vector<FacetItem> out;
     out.push_back({ "All Types", "", total, -1 });
     for (int i = 0; i < kCatCount; ++i) {
-        if (counts[i] > 0) {
+        if (counts[i] > 0 || i == state.categoryFilter) { // the selection stays visible when nothing matches
             out.push_back({ categoryName(static_cast<SampleCategory>(i)), "", counts[i], i });
         }
     }
     return out;
 }
 
-std::vector<int> LibraryIndex::matchingIndices(const FilterState& state) const {
+std::vector<FacetItem> LibraryIndex::subTypes(const FilterState& state) const {
+    FilterState all = state;
+    all.subTypeFilter.clear();
+    std::unordered_map<std::string, int> counts;
+    const auto matches = matchingIndices(all, false);
+    for (int i : matches)
+        for (const auto& t : records_[static_cast<std::size_t>(i)].subTypes) ++counts[t];
+
+    std::vector<FacetItem> out;
+    out.push_back({ "All Subtypes", "", static_cast<int>(matches.size()), -1 });
+    const auto category = state.categoryFilter >= 0 ? static_cast<SampleCategory>(state.categoryFilter) : SampleCategory::Count;
+    for (const auto& name : subTypesFor(category))
+        if (const int n = counts[name]; n > 0 || name == state.subTypeFilter) out.push_back({ name, "", n, -1 });
+    return out;
+}
+
+std::vector<int> LibraryIndex::matchingIndices(const FilterState& state, bool sorted) const {
     std::vector<int> out;
     out.reserve(records_.size());
     auto terms = splitSearchTerms(state.searchQuery);
@@ -408,9 +434,12 @@ std::vector<int> LibraryIndex::matchingIndices(const FilterState& state) const {
         if (!state.selectedPack.empty() && r.packName != state.selectedPack) continue;
         if (state.formFilter >= 0 && static_cast<int>(r.form) != state.formFilter) continue;
         if (state.categoryFilter >= 0 && static_cast<int>(r.category) != state.categoryFilter) continue;
+        if (!state.subTypeFilter.empty() && !hasSubType(r, state.subTypeFilter)) continue;
         if (!matchesSearch(r, terms)) continue;
         out.push_back(i);
     }
+
+    if (!sorted) return out;
 
     auto cmp = [&](int ia, int ib) {
         const auto& a = records_[static_cast<std::size_t>(ia)];
@@ -425,6 +454,7 @@ std::vector<int> LibraryIndex::matchingIndices(const FilterState& state) const {
                 break;
             case SortBy::Category:
                 res = static_cast<int>(a.category) - static_cast<int>(b.category);
+                if (res == 0) res = joinSubTypes(a).compare(joinSubTypes(b));
                 break;
             case SortBy::Bpm:
                 if (a.bpm != b.bpm) res = a.bpm < b.bpm ? -1 : 1;
@@ -493,17 +523,30 @@ int LibraryIndex::cloudOnlyCount() const {
     return n;
 }
 
+bool LibraryIndex::needsResort() const {
+    return std::any_of(records_.begin(), records_.end(), [](const SampleRecord& r) { return r.classifierVersion < kClassifierVersion; });
+}
+
 void LibraryIndex::applyOverrideToRecord(SampleRecord& r, const SampleOverride& ov) {
     if (ov.hasAuthor && !ov.author.empty()) r.author = ov.author;
     if (ov.hasPackName && !ov.packName.empty()) r.packName = ov.packName;
     if (ov.hasPackType && !ov.packType.empty()) r.packType = ov.packType;
     if (ov.hasForm) r.form = ov.form;
-    if (ov.hasCategory) r.category = ov.category;
+    if (ov.hasCategory && r.category != ov.category) {
+        r.category = ov.category;
+        r.subTypes = detectSubTypes(r, nullptr); // the old type's subtypes mean nothing here
+    }
+    if (ov.hasSubType) { // replaces the detected character, keeps the measured width
+        std::vector<std::string> subs { ov.subType };
+        for (const auto& t : r.subTypes)
+            if (isWidthSubType(t) && t != ov.subType) subs.push_back(t);
+        r.subTypes = std::move(subs);
+    }
     if (ov.hasBpm) r.bpm = ov.bpm;
     if (ov.hasMusicalKey) r.musicalKey = ov.musicalKey;
     if (ov.hasFavorite) r.favorite = ov.favorite;
     r.hasUserOverride = ov.hasAuthor || ov.hasPackName || ov.hasPackType || ov.hasForm ||
-                        ov.hasCategory || ov.hasBpm || ov.hasMusicalKey;
+                        ov.hasCategory || ov.hasSubType || ov.hasBpm || ov.hasMusicalKey;
 }
 
 void LibraryIndex::reapplyOverrides() {
@@ -524,6 +567,7 @@ void LibraryIndex::setSampleOverride(const std::string& sampleId, const SampleOv
     if (ov.hasPackType) { dst.hasPackType = true; dst.packType = ov.packType; }
     if (ov.hasForm) { dst.hasForm = true; dst.form = ov.form; }
     if (ov.hasCategory) { dst.hasCategory = true; dst.category = ov.category; }
+    if (ov.hasSubType) { dst.hasSubType = true; dst.subType = ov.subType; }
     if (ov.hasBpm) { dst.hasBpm = true; dst.bpm = ov.bpm; }
     if (ov.hasMusicalKey) { dst.hasMusicalKey = true; dst.musicalKey = ov.musicalKey; }
     if (ov.hasFavorite) { dst.hasFavorite = true; dst.favorite = ov.favorite; }
@@ -581,6 +625,8 @@ bool LibraryIndex::saveLibraryJson(const std::string& path) const {
            << "\"packType\":" << jsonEscape(r.packType) << ","
            << "\"form\":" << static_cast<int>(r.form) << ","
            << "\"category\":" << static_cast<int>(r.category) << ","
+           << "\"subTypes\":" << jsonEscape(joinSubTypes(r)) << ","
+           << "\"classifierVersion\":" << r.classifierVersion << ","
            << "\"bpm\":" << r.bpm << ","
            << "\"musicalKey\":" << jsonEscape(r.musicalKey) << ","
            << "\"durationSec\":" << r.durationSec << ","
@@ -632,9 +678,14 @@ bool LibraryIndex::loadLibraryJson(const std::string& path) {
                         else if (fk == "musicalKey" && c.parseString(sval)) r.musicalKey = sval;
                         else if (fk == "form" && c.parseNumberToken(ntok)) r.form = static_cast<SampleForm>(std::stoi(ntok));
                         else if (fk == "category" && c.parseNumberToken(ntok)) {
-                            int ci = std::stoi(ntok);
-                            if (ci >= 0 && ci < static_cast<int>(SampleCategory::Count))
-                                r.category = static_cast<SampleCategory>(ci);
+                            if (int ci = savedCategory(std::stoi(ntok)); ci >= 0) r.category = static_cast<SampleCategory>(ci);
+                        } else if (fk == "classifierVersion" && c.parseNumberToken(ntok)) r.classifierVersion = std::stoi(ntok);
+                        else if (fk == "subTypes" && c.parseString(sval)) {
+                            for (std::size_t a = 0; a < sval.size();) {
+                                const std::size_t b = std::min(sval.find(", ", a), sval.size());
+                                r.subTypes.push_back(sval.substr(a, b - a));
+                                a = b + 2;
+                            }
                         } else if (fk == "bpm" && c.parseNumberToken(ntok)) r.bpm = std::stod(ntok);
                         else if (fk == "durationSec" && c.parseNumberToken(ntok)) r.durationSec = std::stod(ntok);
                         else if (fk == "sampleRate" && c.parseNumberToken(ntok)) r.sampleRate = std::stoi(ntok);
@@ -677,6 +728,7 @@ bool LibraryIndex::saveOverridesJson(const std::string& path) const {
         if (ov.hasPackType)   ss << ",\"packType\":" << jsonEscape(ov.packType);
         if (ov.hasForm)       ss << ",\"form\":" << static_cast<int>(ov.form);
         if (ov.hasCategory)   ss << ",\"category\":" << static_cast<int>(ov.category);
+        if (ov.hasSubType)    ss << ",\"subType\":" << jsonEscape(ov.subType);
         if (ov.hasBpm)        ss << ",\"bpm\":" << ov.bpm;
         if (ov.hasMusicalKey) ss << ",\"musicalKey\":" << jsonEscape(ov.musicalKey);
         if (ov.hasFavorite)   ss << ",\"favorite\":" << (ov.favorite ? "true" : "false");
@@ -714,12 +766,12 @@ bool LibraryIndex::loadOverridesJson(const std::string& path) {
                         else if (fk == "packName" && c.parseString(sval)) { ov.hasPackName = true; ov.packName = sval; }
                         else if (fk == "packType" && c.parseString(sval)) { ov.hasPackType = true; ov.packType = sval; }
                         else if (fk == "musicalKey" && c.parseString(sval)) { ov.hasMusicalKey = true; ov.musicalKey = sval; }
+                        else if (fk == "subType" && c.parseString(sval)) { ov.hasSubType = true; ov.subType = sval; }
                         else if (fk == "form" && c.parseNumberToken(ntok)) {
                             ov.hasForm = true;
                             ov.form = static_cast<SampleForm>(std::stoi(ntok));
                         } else if (fk == "category" && c.parseNumberToken(ntok)) {
-                            int ci = std::stoi(ntok);
-                            if (ci >= 0 && ci < static_cast<int>(SampleCategory::Count)) {
+                            if (int ci = savedCategory(std::stoi(ntok)); ci >= 0) {
                                 ov.hasCategory = true;
                                 ov.category = static_cast<SampleCategory>(ci);
                             }

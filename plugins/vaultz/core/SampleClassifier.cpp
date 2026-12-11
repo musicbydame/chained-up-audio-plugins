@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <map>
 #include <sstream>
@@ -147,6 +148,30 @@ bool hasTwoTokenPhrase(const std::vector<std::string>& words, const char* a, con
     for (std::size_t i = 0; i + 1 < words.size(); ++i)
         if (words[i] == a && words[i + 1] == b) return true;
     return false;
+}
+
+// Pack and genre names that contain category words ("Kick & Bass Vol.1 - Vox 03", "Full Bundle", "Bass House").
+std::string withoutPackNoise(const std::string& text) {
+    static const char* const kNoise[] = {
+        "kick & bass", "kick and bass", "drum & bass", "drum and bass", "full bundle", "bass house", "deep house",
+        "acid house", "hard house", "deep tech", "acid techno", "hard techno", "melodic techno", "melodic house",
+        "minimal techno", "bass music"
+    };
+    std::string out = text, low = toLower(text);
+    for (char& c : low) if (c == '_') c = ' ';
+    for (const char* n : kNoise)
+        for (std::size_t p; (p = low.find(n)) != std::string::npos;) {
+            std::fill_n(low.begin() + static_cast<std::ptrdiff_t>(p), std::strlen(n), ' ');
+            std::fill_n(out.begin() + static_cast<std::ptrdiff_t>(p), std::strlen(n), ' ');
+        }
+    return out;
+}
+
+// "Artist - Title (Somebody Remix)": a finished track, whatever words its title contains
+bool looksLikeTrackTitle(const std::string& name) {
+    if (name.empty() || (name.back() != ')' && name.back() != ']') || name.find(" - ") == std::string::npos) return false;
+    return hasAnyToken(tokenizeWords(name), tokenizeRaw(toLower(name)),
+                       { "remix", "mashup", "bootleg", "extended", "edit", "vip", "mix", "master" });
 }
 
 // Canonical vendor dictionary (prefixes & full names found across Splice, Loopmasters, Beatport Sounds, etc.)
@@ -713,12 +738,16 @@ SampleCategory classifyCategoryFromTokens(const std::vector<std::string>& words,
         return SampleCategory::Claps;
     }
 
-    // 3. Snares
-    if (hasAnyToken(words, rawLower, { "snare", "snares", "snr", "sd", "rimshot", "rimshots", "sidestick", "crossstick" })) {
+    // 3. Rim shots and cymbals are percussion; a snare with a rim in its name stays a snare
+    if (hasAnyToken(words, rawLower, { "rimshot", "rimshots", "sidestick", "crossstick" }))
+        return SampleCategory::Percussion;
+
+    // 4. Snares
+    if (hasAnyToken(words, rawLower, { "snare", "snares", "snr", "sd" })) {
         return SampleCategory::Snares;
     }
 
-    // 4. Hats
+    // 5. Hats
     if (hasAnyToken(words, rawLower, { "hat", "hats", "hihat", "hihats", "hh", "oh", "ch", "openhat", "closedhat",
                                        "pedalhat", "hatloop", "hatloops" }) ||
         hasTwoTokenPhrase(words, "hi", "hat") || hasTwoTokenPhrase(words, "hi", "hats") ||
@@ -727,10 +756,8 @@ SampleCategory classifyCategoryFromTokens(const std::vector<std::string>& words,
         return SampleCategory::Hats;
     }
 
-    // 5. Cymbals
-    if (hasAnyToken(words, rawLower, { "cymbal", "cymbals", "cym", "crash", "crashes", "ride", "rides", "splash", "china", "gong" })) {
-        return SampleCategory::Cymbals;
-    }
+    if (hasAnyToken(words, rawLower, { "cymbal", "cymbals", "cym", "crash", "crashes", "ride", "rides", "splash", "china", "gong" }))
+        return SampleCategory::Percussion;
 
     // 6. Toms
     if (hasAnyToken(words, rawLower, { "tom", "toms", "floortom", "racktom", "rototom" })) {
@@ -749,17 +776,23 @@ SampleCategory classifyCategoryFromTokens(const std::vector<std::string>& words,
                                        "tamb", "tambourine", "conga", "congas", "bongo", "bongos",
                                        "clave", "claves", "cowbell", "woodblock", "rim", "timbale", "timbales",
                                        "djembe", "tabla", "maraca", "maracas", "guiro", "cabasa", "agogo",
-                                       "triangle", "vibra", "vibraslap", "castanet", "chime", "chimes", "bell", "bells" })) {
+                                       "triangle", "vibra", "vibraslap", "castanet", "chime", "chimes", "bell", "bells",
+                                       "rims", "tambo", "tambourines", "cowbells", "darbuka", "djembes" })) {
         return SampleCategory::Percussion;
     }
 
-    // 9. Full Drums / Breaks / Grooves
-    if (hasAnyToken(words, rawLower, { "full", "drumloop", "drumloops", "break", "breaks", "breakbeat", "groove", "grooves",
+    // 9. Full Drums / Breaks / Grooves (a "synth fill" or "full vocal" is not drums)
+    if (!hasAnyToken(words, rawLower, { "synth", "synths", "bass", "vocal", "vocals", "vox" }) &&
+        (hasAnyToken(words, rawLower, { "full", "drumloop", "drumloops", "break", "breaks", "breakbeat", "groove", "grooves",
                                        "fill", "fills", "drumfill", "drumfills", "beat", "beats", "drums" }) ||
         hasTwoTokenPhrase(words, "drum", "loop") || hasTwoTokenPhrase(words, "drum", "loops") ||
-        hasTwoTokenPhrase(words, "full", "drum") || hasTwoTokenPhrase(words, "full", "drums")) {
+        hasTwoTokenPhrase(words, "full", "drum") || hasTwoTokenPhrase(words, "full", "drums"))) {
         return SampleCategory::FullDrums;
     }
+
+    // a "sub riser" or "bass downlifter" is an effect
+    if (hasAnyToken(words, rawLower, { "riser", "risers", "uplifter", "uplifters", "downlifter", "downlifters", "downer", "downers", "subdrop" }))
+        return SampleCategory::FxRisers;
 
     // 10. 808 & Sub
     if (hasAnyToken(words, rawLower, { "808", "808s", "sub", "subs", "subbass", "sub808", "909sub", "reese" }) ||
@@ -768,7 +801,7 @@ SampleCategory classifyCategoryFromTokens(const std::vector<std::string>& words,
     }
 
     // 11. Bass
-    if (hasAnyToken(words, rawLower, { "bass", "basses", "bassline", "basslines", "bs", "wobble", "growl", "donk", "acid" })) {
+    if (hasAnyToken(words, rawLower, { "bass", "basses", "bassline", "basslines", "bs", "ba", "wobble", "growl", "donk", "acid" })) {
         return SampleCategory::Bass;
     }
 
@@ -791,7 +824,8 @@ SampleCategory classifyCategoryFromTokens(const std::vector<std::string>& words,
     // 14. Synths & Leads
     if (hasAnyToken(words, rawLower, { "synth", "synths", "lead", "leads", "ld", "pad", "pads", "arp", "arps",
                                        "chord", "chords", "pluck", "plucks", "stab", "stabs", "melody", "melodic",
-                                       "seq", "sequence", "sequences", "supersaw", "saw", "poly", "anthem", "riff" })) {
+                                       "seq", "sequence", "sequences", "supersaw", "saw", "poly", "anthem", "riff",
+                                       "sy", "pl", "pd", "earcandy" })) {
         return SampleCategory::Synths;
     }
 
@@ -802,6 +836,8 @@ SampleCategory classifyCategoryFromTokens(const std::vector<std::string>& words,
                                        "steeldrum", "ukulele", "acoustic", "epiano" })) {
         return SampleCategory::Instruments;
     }
+
+    if (hasAnyToken(words, rawLower, { "closed" })) return SampleCategory::Hats; // "Closed 3"
 
     outMatched = false;
     return SampleCategory::Other;
@@ -832,7 +868,7 @@ SampleCategory classifyFromAudioFeatures(const AudioFeatures& f) {
 
     // Longer cymbals / crashes
     if (f.durationSec >= 1.15 && f.centroidHz > 3800.0f && f.highRatio > 0.42f && f.tonality < 0.40f)
-        return SampleCategory::Cymbals;
+        return SampleCategory::Percussion;
 
     // Sustained bass / 808 / synths
     if ((f.subRatio + f.lowMidRatio) > 0.52f && f.tonality > 0.50f)
@@ -951,6 +987,328 @@ std::string makeSampleId(const std::string& filePath) {
         out[static_cast<std::size_t>(i)] = kHex[h & 0xFu];
         h >>= 4;
     }
+    return out;
+}
+
+// ============================================================================
+// Subtypes
+// ============================================================================
+
+namespace {
+
+struct SubRow {
+    SampleCategory category; // Count: every category
+    const char* name;
+    const char* cues;        // words in a file or folder name; "a+b" = those words in a row; plurals match too
+};
+
+using C = SampleCategory;
+constexpr SubRow kSubRows[] = {
+    { C::Kicks, "Punchy", "punch punchy knock hard tight" },
+    { C::Kicks, "Toppy", "top toppy click clicky snappy bright" },
+    { C::Kicks, "Smooth", "smooth soft warm round clean" },
+    { C::Kicks, "Subby", "sub subby boom boomy low deep" },
+    { C::Kicks, "Distorted", "dist distorted distortion dirty crunch crunchy industrial saturated gritty" },
+    { C::Kicks, "Rumble", "rumble" },
+    { C::Kicks, "808 / 909", "808 909 707 606 analog analogue" },
+    { C::Kicks, "Acoustic", "acoustic live vinyl" },
+    { C::Kicks, "Rolls & Fills", "roll fill build buildup" },
+
+    { C::Snares, "Tight", "tight short snappy" },
+    { C::Snares, "Fat", "fat phat thick big heavy" },
+    { C::Snares, "Crisp", "crisp bright crack sharp" },
+    { C::Snares, "Long", "long reverb verb room hall" },
+    { C::Snares, "Balanced", "" },
+    { C::Snares, "Rolls & Builds", "roll build buildup riser fill" },
+    { C::Snares, "Ghost", "ghost" },
+    { C::Snares, "Brushed", "brush brushed" },
+    { C::Snares, "Layered", "layer layered stack stacked" },
+    { C::Snares, "Distorted", "dist distorted distortion dirty crunch crunchy industrial" },
+    { C::Snares, "808 / 909", "808 909 707 606 analog analogue" },
+    { C::Snares, "Acoustic", "acoustic live" },
+
+    { C::Claps, "Thin", "thin small light tight" },
+    { C::Claps, "Flat", "flat" },
+    { C::Claps, "Fat", "fat phat thick big heavy" },
+    { C::Claps, "Crisp", "crisp bright crack sharp" },
+    { C::Claps, "Roomy", "room roomy reverb verb hall" },
+    { C::Claps, "Snaps", "snap fingersnap finger" },
+    { C::Claps, "Layered", "layer layered stack stacked snare" },
+    { C::Claps, "Rolls & Builds", "roll build buildup riser fill" },
+    { C::Claps, "Distorted", "dist distorted distortion dirty crunch crunchy" },
+    { C::Claps, "808 / 909", "808 909 707 606 analog analogue" },
+
+    { C::Hats, "Closed Hats", "closed closedhat ch" },
+    { C::Hats, "Open Hats", "open openhat oh" },
+    { C::Hats, "Pedal Hats", "pedal pedalhat foot" },
+    { C::Hats, "Hi-Hats", "" },
+    { C::Hats, "Rolls", "roll triplet" },
+    { C::Hats, "Shuffled", "shuffle shuffled swing" },
+
+    { C::Percussion, "Tambourines", "tamb tambo tambourine tamborine" },
+    { C::Percussion, "Cowbells", "cowbell cow+bell" },
+    { C::Percussion, "Cymbals", "cymbal cym crash crashe ride splash china gong" },
+    { C::Percussion, "Crashes", "crash crashe" },
+    { C::Percussion, "Rides", "ride" },
+    { C::Percussion, "Rim Shots", "rim rimshot sidestick crossstick side+stick" },
+    { C::Percussion, "Shakers", "shaker shk shake maraca cabasa" },
+    { C::Percussion, "Congas", "conga" },
+    { C::Percussion, "Bongos", "bongo" },
+    { C::Percussion, "Claves", "clave" },
+    { C::Percussion, "Wood Blocks", "woodblock wood wooden block" },
+    { C::Percussion, "Timbales", "timbale" },
+    { C::Percussion, "Djembes & Tablas", "djembe tabla darbuka" },
+    { C::Percussion, "Bells & Chimes", "bell chime triangle agogo" },
+    { C::Percussion, "Guiros", "guiro" },
+    { C::Percussion, "Latin", "latin" },
+    { C::Percussion, "Tribal", "tribal afro ethnic" },
+    { C::Percussion, "Metallic", "metal metallic tin glass" },
+    { C::Percussion, "Electronic", "electric electronic electro digital synth" },
+    { C::Percussion, "High Percussion", "high" },
+    { C::Percussion, "Mid Percussion", "mid" },
+    { C::Percussion, "Low Percussion", "low" },
+
+    { C::Toms, "High Toms", "high hi" },
+    { C::Toms, "Mid Toms", "mid" },
+    { C::Toms, "Low Toms", "low lo" },
+    { C::Toms, "Floor Toms", "floor floortom" },
+    { C::Toms, "Rolls & Fills", "roll fill" },
+    { C::Toms, "With Tops", "top" },
+    { C::Toms, "Electronic", "electric electronic electro synth 808 909" },
+    { C::Toms, "Acoustic", "acoustic live" },
+
+    { C::Tops, "With Hats", "hat hihat" },
+    { C::Tops, "With Percussion", "perc percussion" },
+    { C::Tops, "With Shakers", "shaker" },
+    { C::Tops, "With Claps", "clap snare" },
+    { C::Tops, "Grooves", "groove shuffle swing" },
+    { C::Tops, "Busy", "busy full" },
+    { C::Tops, "Steady", "" },
+    { C::Tops, "Stripped", "stripped minimal" },
+
+    { C::FullDrums, "Fills", "fill drumfill" },
+    { C::FullDrums, "Short Fills", "short+fill short+drum+fill" },
+    { C::FullDrums, "Long Fills", "long+fill long+drum+fill" },
+    { C::FullDrums, "Breaks", "break breakbeat amen" },
+    { C::FullDrums, "Grooves", "groove" },
+    { C::FullDrums, "Builds", "build buildup roll" },
+    { C::FullDrums, "Full Loops", "full" },
+    { C::FullDrums, "With Kick", "" },
+    { C::FullDrums, "No Kick", "no+kick" },
+
+    { C::Sub808, "808s", "808" },
+    { C::Sub808, "Subs", "sub subbass" },
+    { C::Sub808, "Reese", "reese" },
+    { C::Sub808, "Clean", "clean sine" },
+    { C::Sub808, "Distorted", "dist distorted distortion dirty crunch" },
+    { C::Sub808, "Slides", "slide glide" },
+
+    { C::Bass, "Acid", "acid 303" },
+    { C::Bass, "Rolling", "rolling roller" },
+    { C::Bass, "Mid Bass", "mid midbass" },
+    { C::Bass, "Sub Bass", "sub deep" },
+    { C::Bass, "Warm", "warm" },
+    { C::Bass, "Plucky", "pluck plucky" },
+    { C::Bass, "Stabs", "stab" },
+    { C::Bass, "Donk", "donk" },
+    { C::Bass, "Wobble", "wobble wub" },
+    { C::Bass, "Growl", "growl" },
+    { C::Bass, "Reese", "reese" },
+    { C::Bass, "Offbeat", "offbeat" },
+    { C::Bass, "Synth Bass", "synth analog analogue" },
+    { C::Bass, "Slap & Live", "slap slapped electric live finger acoustic" },
+    { C::Bass, "Distorted", "dist distorted distortion dirty" },
+
+    { C::Synths, "Leads", "lead ld" },
+    { C::Synths, "Pads", "pad pd" },
+    { C::Synths, "Arps", "arp arpeggio" },
+    { C::Synths, "Chords", "chord" },
+    { C::Synths, "Plucks", "pluck plucky pl" },
+    { C::Synths, "Stabs", "stab" },
+    { C::Synths, "Sequences", "seq sequence" },
+    { C::Synths, "Melodies", "melody melodic melodie riff" },
+    { C::Synths, "Poly", "poly" },
+    { C::Synths, "Wubs", "wub wobble" },
+    { C::Synths, "Saws", "saw supersaw" },
+    { C::Synths, "Ear Candy", "earcandy ear+candy" },
+    { C::Synths, "Fills", "fill" },
+    { C::Synths, "Short", "" },
+    { C::Synths, "Sustained", "" },
+    { C::Synths, "Bright", "bright" },
+    { C::Synths, "Warm", "warm" },
+    { C::Synths, "Dark", "dark" },
+
+    { C::Vocals, "Hooks", "hook" },
+    { C::Vocals, "Phrases", "phrase" },
+    { C::Vocals, "Ad-Libs", "adlib ad+lib" },
+    { C::Vocals, "Chops", "chop chopped" },
+    { C::Vocals, "Chants", "chant shout crowd" },
+    { C::Vocals, "Acapellas", "acapella acappella" },
+    { C::Vocals, "Verses", "verse" },
+    { C::Vocals, "Spoken", "spoken word speech talk" },
+    { C::Vocals, "Breaths & Whispers", "breath whisper sigh" },
+    { C::Vocals, "Choirs", "choir" },
+    { C::Vocals, "Vocal FX", "fx" },
+    { C::Vocals, "Male", "male" },
+    { C::Vocals, "Female", "female" },
+    { C::Vocals, "Dry", "dry" },
+    { C::Vocals, "Wet", "wet" },
+
+    { C::FxRisers, "Risers", "riser rise rising uplifter uplift build buildup tension up" },
+    { C::FxRisers, "Downers", "downer downlifter downlift down fall falling" },
+    { C::FxRisers, "Impacts", "impact hit boom slam" },
+    { C::FxRisers, "Sub Drops", "subdrop sub+drop" },
+    { C::FxRisers, "Sweeps", "sweep" },
+    { C::FxRisers, "Whooshes", "whoosh woosh swish" },
+    { C::FxRisers, "Atmospheres", "atmo atmos atmosphere athmosphere ambient ambience" },
+    { C::FxRisers, "Textures & Drones", "texture drone" },
+    { C::FxRisers, "Noise", "noise whitenoise" },
+    { C::FxRisers, "Glitches", "glitch glitchy stutter" },
+    { C::FxRisers, "Lasers & Zaps", "laser zap zip" },
+    { C::FxRisers, "Sirens & Horns", "siren horn alarm" },
+    { C::FxRisers, "Reverses", "reverse reversed rev" },
+    { C::FxRisers, "Transitions", "transition" },
+    { C::FxRisers, "Foley & Vinyl", "foley vinyl crackle" },
+    { C::FxRisers, "Sequences", "seq sequence" },
+
+    { C::Instruments, "Pianos", "piano" },
+    { C::Instruments, "Electric Pianos", "rhodes wurli epiano" },
+    { C::Instruments, "Organs", "organ" },
+    { C::Instruments, "Guitars", "guitar gtr ukulele" },
+    { C::Instruments, "Strings", "string violin cello" },
+    { C::Instruments, "Brass", "brass trumpet trombone horn" },
+    { C::Instruments, "Woodwinds", "sax saxophone flute clarinet" },
+    { C::Instruments, "Mallets", "marimba kalimba mallet steeldrum" },
+    { C::Instruments, "Harps", "harp" },
+    { C::Instruments, "Bright", "bright" },
+    { C::Instruments, "Warm", "warm" },
+    { C::Instruments, "Dark", "dark" },
+
+    { C::Other, "Full Tracks", "remix mashup bootleg extended edit mix mixes" },
+
+    { C::Count, "Mono", "mono" },
+    { C::Count, "Stereo", "stereo" },
+    { C::Count, "Wide", "wide widened" },
+    { C::Count, "Full-Length", "" }, // a minute or longer: stems and bounces
+    { C::Count, "Unsorted", "" },
+    { C::Count, "Not Downloaded", "" },
+};
+
+bool cuesMatch(const char* cues, const std::vector<std::string>& words, const std::vector<std::string>& rawLower) {
+    const auto same = [](const std::string& word, const std::string& cue) { return word == cue || word == cue + "s"; };
+    std::istringstream in(cues);
+    for (std::string cue; in >> cue;) {
+        std::vector<std::string> seq;
+        std::istringstream parts(cue);
+        for (std::string part; std::getline(parts, part, '+');) seq.push_back(part);
+        for (std::size_t i = 0; i + seq.size() <= words.size(); ++i) {
+            std::size_t k = 0;
+            while (k < seq.size() && same(words[i + k], seq[k])) ++k;
+            if (k == seq.size()) return true;
+        }
+        if (seq.size() == 1) // "oh04", "808"
+            for (const auto& r : rawLower)
+                if (same(r, cue) || same(stripTrailingDigits(r), cue)) return true;
+    }
+    return false;
+}
+
+// How a sample sounds, when no name says so. Thresholds sit near the quartiles of a 4,400-file house and techno library.
+const char* subTypeFromAudio(const SampleRecord& r, const AudioFeatures& f) {
+    const bool shot = r.form == SampleForm::OneShot;
+    const float top = f.midRatio + f.highRatio;
+    switch (r.category) {
+        case C::Kicks:
+            return top >= 0.015f ? "Toppy" : f.lowMidRatio >= 0.13f ? "Punchy" : f.subRatio >= 0.93f ? "Subby" : "Smooth";
+        case C::Snares:
+            return f.highRatio >= 0.35f ? "Crisp" : f.lowMidRatio >= 0.72f ? "Fat" : !shot ? "Balanced" : f.decay20dBMs < 130.0f ? "Tight" : "Long";
+        case C::Claps:
+            return f.highRatio >= 0.43f ? "Crisp" : f.lowMidRatio >= 0.12f ? "Fat" : f.lowMidRatio < 0.01f ? "Thin" : "Flat";
+        case C::Hats:
+            return !shot ? "Hi-Hats" : f.decay20dBMs < 150.0f ? "Closed Hats" : "Open Hats";
+        case C::Percussion:
+            if (shot && f.centroidHz >= 4000.0f && f.decay20dBMs >= 500.0f && f.tonality < 0.92f) return "Cymbals";
+            return f.centroidHz >= 4000.0f ? "High Percussion" : f.centroidHz >= 700.0f ? "Mid Percussion" : "Low Percussion";
+        case C::Toms:
+            return f.centroidHz >= 250.0f ? "High Toms" : f.centroidHz >= 110.0f ? "Mid Toms" : "Low Toms";
+        case C::Tops:
+            return f.onsetCount >= 7 ? "Busy" : f.onsetCount >= 3 ? "Steady" : "Stripped";
+        case C::FullDrums:
+            return f.subRatio >= 0.08f ? "With Kick" : "No Kick";
+        case C::Sub808:
+            return top >= 0.02f ? "Distorted" : "Clean";
+        case C::Bass:
+            return f.subRatio >= 0.65f ? "Sub Bass" : top >= 0.06f ? "Mid Bass" : "Warm";
+        case C::Synths:
+            if (shot) return f.decay20dBMs < 600.0f ? "Short" : "Sustained";
+            [[fallthrough]];
+        case C::Instruments:
+            return f.centroidHz >= 1000.0f ? "Bright" : f.centroidHz >= 400.0f ? "Warm" : "Dark";
+        case C::FxRisers: { // where the loudest moment sits tells a riser from a downer
+            const double peak = f.attackMs / 1000.0 / std::max(0.05, f.durationSec);
+            if (peak >= 0.55) return "Risers";
+            if (peak > 0.25) return nullptr;
+            return f.decay20dBMs < 1200.0f ? "Impacts" : "Downers";
+        }
+        default:
+            return nullptr;
+    }
+}
+
+} // namespace
+
+std::vector<std::string> subTypesFor(SampleCategory category) {
+    std::vector<std::string> out;
+    for (const auto& row : kSubRows)
+        if ((category == C::Count || row.category == category || row.category == C::Count) &&
+            std::find(out.begin(), out.end(), row.name) == out.end())
+            out.push_back(row.name);
+    return out;
+}
+
+bool isWidthSubType(const std::string& s) { return s == "Mono" || s == "Stereo" || s == "Wide"; }
+
+std::vector<std::string> detectSubTypes(const SampleRecord& rec, const AudioFeatures* features) {
+    std::vector<std::string> out, width;
+    const AudioFeatures* audio = features != nullptr && features->valid ? features : nullptr;
+
+    // Nearest name that says something wins: the file, its folder, the folder above (never past the source)
+    fs::path dir = fs::path(rec.filePath).parent_path();
+    const fs::path root = fs::path(rec.sourceRoot).lexically_normal();
+    std::string name = rec.displayName;
+    for (int level = 0; level < 3; ++level) {
+        const std::string clean = withoutPackNoise(name);
+        const auto words = tokenizeWords(clean);
+        const auto raw = tokenizeRaw(toLower(clean));
+        const bool needType = out.empty(), needWidth = width.empty();
+        for (const auto& row : kSubRows) {
+            auto& dst = row.category == rec.category ? out : width;
+            if (row.category != rec.category && row.category != C::Count) continue;
+            if ((&dst == &out ? needType : needWidth) && cuesMatch(row.cues, words, raw)) dst.push_back(row.name);
+        }
+        if (dir.empty() || dir == root || dir == dir.root_path()) break;
+        name = dir.filename().string();
+        dir = dir.parent_path();
+    }
+
+    const bool fullLength = rec.durationSec >= 60.0;
+    if (fullLength) {
+        const char* label = rec.category == C::Other ? "Full Tracks" : "Full-Length";
+        if (std::find(out.begin(), out.end(), label) == out.end()) out.push_back(label);
+    } else if (out.empty()) {
+        if (rec.category == C::Vocals && rec.durationSec > 0.0) out.push_back(rec.durationSec < 1.2 ? "Chops" : "Phrases");
+        else if (const char* heard = audio != nullptr ? subTypeFromAudio(rec, *audio) : nullptr) out.push_back(heard);
+        else if (rec.category == C::Hats) out.push_back("Hi-Hats");
+    }
+
+    if (width.empty()) {
+        if (audio != nullptr && audio->sideRatio >= 0.0f)
+            width.push_back(audio->sideRatio < 0.003f ? "Mono" : audio->sideRatio < 0.15f ? "Stereo" : "Wide");
+        else if (rec.numChannels > 0)
+            width.push_back(rec.numChannels == 1 ? "Mono" : "Stereo");
+    }
+    if (out.empty()) out.push_back(rec.cloudOnly ? "Not Downloaded" : "Unsorted");
+    out.insert(out.end(), width.begin(), width.end());
     return out;
 }
 
@@ -1168,17 +1526,20 @@ SampleRecord classifySample(const std::string& filePath,
         for (const auto& d : packPathDirs) folderCombined += d + " ";
     }
 
-    auto fileWords = tokenizeWords(rec.displayName);
-    auto fileRawLower = tokenizeRaw(toLower(rec.displayName));
+    const std::string cleanName = withoutPackNoise(rec.displayName);
+    auto fileWords = tokenizeWords(cleanName);
+    auto fileRawLower = tokenizeRaw(toLower(cleanName));
+    folderCombined = withoutPackNoise(folderCombined);
     auto folderWords = tokenizeWords(folderCombined);
     auto folderRawLower = tokenizeRaw(toLower(folderCombined));
 
     // Category: Filename -> Folder -> Audio Feature Fallback -> Other
-    bool matched = false;
-    SampleCategory cat = classifyCategoryFromTokens(fileWords, fileRawLower, matched);
-    if (!matched) {
-        cat = classifyCategoryFromTokens(folderWords, folderRawLower, matched);
-    }
+    bool matched = looksLikeTrackTitle(rec.displayName);
+    SampleCategory cat = SampleCategory::Other;
+    if (!matched) cat = classifyCategoryFromTokens(fileWords, fileRawLower, matched);
+    if (!matched) cat = classifyCategoryFromTokens(folderWords, folderRawLower, matched);
+    if (!matched) // only the pack name says anything
+        cat = classifyCategoryFromTokens(tokenizeWords(rec.displayName), tokenizeRaw(toLower(rec.displayName)), matched);
     if (!matched && features != nullptr && features->valid) {
         cat = classifyFromAudioFeatures(*features);
     }
@@ -1199,6 +1560,8 @@ SampleRecord classifySample(const std::string& filePath,
     rec.bpm = parseBpmFromTokens(fileRawTokens, fileWords, hdr, rec.form, rec.durationSec);
     rec.musicalKey = parseKeyFromTokens(fileRawTokens, hdr);
 
+    rec.subTypes = detectSubTypes(rec, features);
+    rec.classifierVersion = kClassifierVersion;
     return rec;
 }
 

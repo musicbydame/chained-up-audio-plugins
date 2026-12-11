@@ -1,6 +1,7 @@
 #include "VaultzEditor.h"
 #include "ChainedUpWindow.h"
 #include "CuaV6Data.h"
+#include "SampleClassifier.h"
 
 #include <algorithm>
 #include <cmath>
@@ -165,10 +166,10 @@ void FacetListComponent::listBoxItemClicked(int row, const MouseEvent&) {
 
 namespace {
 constexpr float kColStarX   = kTextX;
-constexpr float kColNameX   = 45.0f,   kColNameW   = 330.0f;
-constexpr float kColPackX   = 391.0f,  kColPackW   = 262.0f;
-constexpr float kColFolderX = 669.0f,  kColFolderW = 90.0f;
-constexpr float kColTypeX   = 775.0f,  kColTypeW   = 130.0f;
+constexpr float kColNameX   = 45.0f,   kColNameW   = 290.0f;
+constexpr float kColPackX   = 351.0f,  kColPackW   = 236.0f;
+constexpr float kColFolderX = 603.0f,  kColFolderW = 68.0f;
+constexpr float kColTypeX   = 687.0f,  kColTypeW   = 218.0f;
 constexpr float kColBpmX    = 921.0f,  kColBpmW    = 56.0f;
 constexpr float kColKeyX    = 993.0f,  kColKeyW    = 56.0f;
 constexpr float kColLenX    = 1065.0f, kColLenW    = 76.0f;
@@ -213,7 +214,9 @@ void SampleTableComponent::RowComp::paint(Graphics& g) {
          selected_ ? v6::col::ink1 : rec_.cloudOnly ? v6::col::ink3 : Colour(0xffc4cddb));
     line(g, String(rec_.author) + " / " + String(rec_.packName), kColPackX, kColPackW, h, text, selected_ ? v6::col::ink2 : v6::col::ink3);
     line(g, String(vaultz::formName(rec_.form)), kColFolderX, kColFolderW, h, text, dim);
-    line(g, String(vaultz::categoryName(rec_.category)), kColTypeX, kColTypeW, h, text, dim);
+    String type = vaultz::categoryName(rec_.category);
+    for (std::size_t i = 0; i < rec_.subTypes.size(); ++i) type += (i == 0 ? kDot : String(", ")) + String(rec_.subTypes[i]);
+    line(g, type, kColTypeX, kColTypeW, h, text, dim);
 
     const bool hasBpm = rec_.bpm > 0.0, hasKey = !rec_.musicalKey.empty();
     line(g, hasBpm ? String(roundToInt(rec_.bpm)) : kDash, kColBpmX, kColBpmW, h, number, hasBpm ? dim : v6::col::ink4);
@@ -299,7 +302,7 @@ void SampleTableComponent::paint(Graphics& g) {
     columnHeadBg(g, getWidth());
     star(g, kColStarX, kHeadH * 0.5f, true, v6::col::ink3);
     for (const auto& [x, label] : { std::pair { kColNameX, "SAMPLE" }, { kColPackX, "AUTHOR / PACK" }, { kColFolderX, "FOLDER" },
-                                    { kColTypeX, "TYPE" }, { kColBpmX, "BPM" }, { kColKeyX, "KEY" }, { kColLenX, "LEN" } })
+                                    { kColTypeX, "TYPE / SUBTYPE" }, { kColBpmX, "BPM" }, { kColKeyX, "KEY" }, { kColLenX, "LEN" } })
         line(g, label, x, 160, kHeadH, headFont(), v6::col::ink2);
 
     if (rows_.empty())
@@ -495,6 +498,7 @@ EditTagsOverlay::EditTagsOverlay() {
     setupLbl(packTypeLbl_, "PACK TYPE");
     setupLbl(formLbl_, "FOLDER");
     setupLbl(catLbl_, "SAMPLE TYPE");
+    setupLbl(subLbl_, "SUBTYPE");
     setupLbl(bpmLbl_, "BPM");
     setupLbl(keyLbl_, "KEY");
 
@@ -515,8 +519,10 @@ EditTagsOverlay::EditTagsOverlay() {
     addAndMakeVisible(formBox_);
 
     for (int i = 0; i < static_cast<int>(vaultz::SampleCategory::Count); ++i)
-        catBox_.addItem(String(vaultz::categoryName(static_cast<vaultz::SampleCategory>(i))), i + 1);
+        if (vaultz::savedCategory(i) == i) catBox_.addItem(String(vaultz::categoryName(static_cast<vaultz::SampleCategory>(i))), i + 1);
+    catBox_.onChange = [this] { fillSubTypes(); };
     addAndMakeVisible(catBox_);
+    addAndMakeVisible(subBox_);
 
     saveSampleBtn_.setToggleState(true, dontSendNotification);
     saveSampleBtn_.onClick = [this] {
@@ -531,6 +537,9 @@ EditTagsOverlay::EditTagsOverlay() {
         ov.form = (formBox_.getSelectedId() == 2) ? vaultz::SampleForm::Loop : vaultz::SampleForm::OneShot;
         ov.hasCategory = true;
         ov.category = static_cast<vaultz::SampleCategory>(jmax(0, catBox_.getSelectedId() - 1));
+        const auto subType = subBox_.getText().toStdString();
+        ov.hasSubType = subType.size() > 0 && (ov.category != target_.category || target_.subTypes.empty() || subType != target_.subTypes.front());
+        ov.subType = subType;
         ov.hasBpm = true;
         ov.bpm = bpmEdit_.getText().getDoubleValue();
         ov.hasMusicalKey = true;
@@ -555,7 +564,16 @@ EditTagsOverlay::EditTagsOverlay() {
 }
 
 Rectangle<int> EditTagsOverlay::dialogRect() const {
-    return Rectangle<int>(0, 0, 500, 344).withCentre(getLocalBounds().getCentre());
+    return Rectangle<int>(0, 0, 500, 376).withCentre(getLocalBounds().getCentre());
+}
+
+void EditTagsOverlay::fillSubTypes() {
+    const auto category = static_cast<vaultz::SampleCategory>(jmax(0, catBox_.getSelectedId() - 1));
+    subBox_.clear(dontSendNotification);
+    int id = 1;
+    for (const auto& s : vaultz::subTypesFor(category)) subBox_.addItem(String(s), id++);
+    if (category == target_.category && !target_.subTypes.empty()) subBox_.setText(String(target_.subTypes.front()), dontSendNotification);
+    else subBox_.setSelectedId(1, dontSendNotification);
 }
 
 void EditTagsOverlay::openFor(const vaultz::SampleRecord& rec) {
@@ -574,6 +592,7 @@ void EditTagsOverlay::openFor(const vaultz::SampleRecord& rec) {
     packTypeBox_.setSelectedId(ptFound, dontSendNotification);
     formBox_.setSelectedId(rec.form == vaultz::SampleForm::Loop ? 2 : 1, dontSendNotification);
     catBox_.setSelectedId(static_cast<int>(rec.category) + 1, dontSendNotification);
+    fillSubTypes();
     bpmEdit_.setText(rec.bpm > 0.0 ? String(rec.bpm, 1) : "", dontSendNotification);
     keyEdit_.setText(String(rec.musicalKey), dontSendNotification);
 
@@ -607,6 +626,7 @@ void EditTagsOverlay::resized() {
     row(packTypeLbl_, packTypeBox_);
     row(formLbl_, formBox_);
     row(catLbl_, catBox_);
+    row(subLbl_, subBox_);
 
     bpmLbl_.setBounds(lx, y, 96, 26);
     bpmEdit_.setBounds(fx, y, 120, 26);
@@ -666,8 +686,8 @@ ExportOverlay::ExportOverlay(VaultzAudioProcessor& proc) : proc_(proc) {
     scopeBox_.onChange = [this] { updatePreview(); };
     addAndMakeVisible(scopeBox_);
 
-    layoutBox_.addItem("Author / Pack [Type] / Loops|One-Shots / Type", 1);
-    layoutBox_.addItem("Author / Pack Type / Pack / Loops|One-Shots / Type", 2);
+    layoutBox_.addItem("Author / Pack [Type] / Loops|One-Shots / Type / Subtype", 1);
+    layoutBox_.addItem("Author / Pack Type / Pack / Loops|One-Shots / Type / Subtype", 2);
     layoutBox_.setSelectedId(1, dontSendNotification);
     layoutBox_.onChange = [this] { updatePreview(); };
     addAndMakeVisible(layoutBox_);
@@ -735,8 +755,8 @@ void ExportOverlay::open(const vaultz::FilterState& filter, int allCount, int fi
 void ExportOverlay::updatePreview() {
     const bool t2 = layoutBox_.getSelectedId() == 2;
     const String ex = t2
-        ? "Preview: <Dest>/Toolroom/Tech House/Mark Knight/Loops/Tops/TR_MK_126_Top_01.wav"
-        : "Preview: <Dest>/Toolroom/Mark Knight [Tech House]/Loops/Tops/TR_MK_126_Top_01.wav";
+        ? "Preview: <Dest>/Toolroom/Tech House/Mark Knight/Loops/Tops/Busy/TR_MK_126_Top_01.wav"
+        : "Preview: <Dest>/Toolroom/Mark Knight [Tech House]/Loops/Tops/Busy/TR_MK_126_Top_01.wav";
     previewLbl_.setText(ex, dontSendNotification);
 }
 
@@ -856,8 +876,9 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
       header_("VAULTZ", v6::loadImage(CuaV6Data::vaultz96_png, CuaV6Data::vaultz96_pngSize), p.presetManager(), p.apvts, p.undo),
       authorList_("Author", false),
       packList_("Pack / Pack Type", false),
-      formList_("Loops / One-Shots", true),
+      formList_("Folder", true),
       categoryList_("Sample Type", true),
+      subTypeList_("Subtype", false),
       sampleTable_(p),
       waveformView_(p),
       dragHandle_(p),
@@ -868,7 +889,7 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
     proc_.waveformChanged.addChangeListener(this);
 
     // ---- Header ----
-    editTagsBtn_.setTooltip("Re-tag the selected sample or pack (Author, Pack, Type, Loops/One-Shots).");
+    editTagsBtn_.setTooltip("Re-tag the selected sample or pack (Author, Pack, Type, Subtype, Loops/One-Shots).");
     editTagsBtn_.onClick = [this] {
         vaultz::SampleRecord rec;
         if (proc_.selectedSampleRecord(rec)) openTagsFor(rec);
@@ -905,7 +926,7 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
     };
     addAndMakeVisible(favFilterBtn_);
 
-    // ---- Stage: 4-column browser ----
+    // ---- Stage: 5-column browser ----
     authorList_.onSelect = [this](int row, const vaultz::FacetItem& item) {
         filter_.selectedAuthor = (row == 0) ? "" : item.name;
         filter_.selectedPack.clear();
@@ -924,10 +945,16 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
     };
     categoryList_.onSelect = [this](int, const vaultz::FacetItem& item) {
         filter_.categoryFilter = item.enumId;
+        filter_.subTypeFilter.clear();
         proc_.setFilterState(filter_);
         refreshLibraryView();
     };
-    for (Component* c : std::initializer_list<Component*> { &authorList_, &packList_, &formList_, &categoryList_ })
+    subTypeList_.onSelect = [this](int row, const vaultz::FacetItem& item) {
+        filter_.subTypeFilter = (row == 0) ? "" : item.name;
+        proc_.setFilterState(filter_);
+        refreshLibraryView();
+    };
+    for (Component* c : std::initializer_list<Component*> { &authorList_, &packList_, &formList_, &categoryList_, &subTypeList_ })
         addAndMakeVisible(c);
 
     // ---- Stage: sample table ----
@@ -1088,6 +1115,7 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
     timerCallback();
     vblank_.setFps(30.0);
     startTimerHz(15);
+    proc_.rescanIfOutdated();
 }
 
 VaultzPanel::~VaultzPanel() {
@@ -1164,15 +1192,16 @@ void VaultzPanel::timerCallback() {
 }
 
 void VaultzPanel::refreshLibraryView() {
-    std::vector<vaultz::FacetItem> authors, packs, forms, cats;
+    std::vector<vaultz::FacetItem> authors, packs, forms, cats, subs;
     std::vector<std::string> packTypes, keys;
-    proc_.queryLibrary(filter_, authors, packs, forms, cats, visibleRows_, packTypes, keys,
+    proc_.queryLibrary(filter_, authors, packs, forms, cats, subs, visibleRows_, packTypes, keys,
                        totalLibraryCount_, totalAuthors_, totalPacks_);
 
     authorList_.setItems(std::move(authors), String(filter_.selectedAuthor), -1, formatWithCommas(totalLibraryCount_));
     packList_.setItems(std::move(packs), String(filter_.selectedPack));
     formList_.setItems(std::move(forms), {}, filter_.formFilter);
     categoryList_.setItems(std::move(cats), {}, filter_.categoryFilter);
+    subTypeList_.setItems(std::move(subs), String(filter_.subTypeFilter));
 
     // Sync Splice & iCloud source buttons + per-source counts
     const auto srcs = proc_.getSources();
@@ -1334,7 +1363,7 @@ void VaultzPanel::paint(Graphics& g) {
     g.fillRect(1, 57, 1158, 434);
     g.setColour(v6::col::line);
     for (int y : { kFacetY - 1, kTableY - 1, kStageBottom }) g.fillRect(1, y, 1158, 1);
-    for (const auto* list : { &packList_, &formList_, &categoryList_ }) g.fillRect(list->getX() - 1, kFacetY, 1, kTableY - 1 - kFacetY);
+    for (const auto* list : { &packList_, &formList_, &categoryList_, &subTypeList_ }) g.fillRect(list->getX() - 1, kFacetY, 1, kTableY - 1 - kFacetY);
 
     v6::deckBg(g, { 314, 844 });
     for (const auto& [box, label] : { std::pair { &keyBox_, "KEY" }, { &bpmBox_, "BPM" }, { &sortBox_, "SORT" } })
@@ -1351,10 +1380,11 @@ void VaultzPanel::resized() {
     const int favW = VaultzLookAndFeel::buttonWidth(favFilterBtn_.getButtonText());
     favFilterBtn_.setBounds(1143 - favW, 64, favW, 28);
     searchEditor_.setBounds(17, 64, 1143 - favW - 10 - 17, 28);
-    FacetListComponent* lists[] = { &authorList_, &packList_, &formList_, &categoryList_ };
-    for (int i = 0; i < 4; ++i) {
-        const int x = 1 + roundToInt(289.5 * i), right = 1 + roundToInt(289.5 * (i + 1)) - (i < 3 ? 1 : 0); // 1 px divider
-        lists[i]->setBounds(x, kFacetY, right - x, kTableY - 1 - kFacetY);
+    int x = 1;
+    for (auto [list, w] : { std::pair<FacetListComponent*, int> { &authorList_, 214 }, { &packList_, 262 }, { &formList_, 186 },
+                            { &categoryList_, 216 }, { &subTypeList_, 281 } }) { // the last divider falls on the panel border
+        list->setBounds(x, kFacetY, w - 1, kTableY - 1 - kFacetY); // 1 px divider
+        x += w;
     }
     sampleTable_.setBounds(1, kTableY, 1158, kStageBottom - kTableY);
 

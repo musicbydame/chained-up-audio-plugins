@@ -238,7 +238,7 @@
       "category": "Sample library organizer",
       "role": "Writing",
       "tagline": "Sample library organizer for Splice & iCloud Drive",
-      "description": "Scans your Splice, iCloud Drive, and custom sample folders into an Author -> Pack / Pack Type -> Loops / One-Shots -> Sample Type browser with DAW-synced auditioning, drag-to-DAW, inline re-tagging, and non-destructive organized disk export.",
+      "description": "Scans your Splice, iCloud Drive, and custom sample folders into an Author -> Pack / Pack Type -> Loops / One-Shots -> Sample Type -> Subtype browser with DAW-synced auditioning, drag-to-DAW, inline re-tagging, and non-destructive organized disk export.",
       "formats": ["vst3", "au"],
       "supportsPresets": false,
       "cmakeTarget": "Vaultz",

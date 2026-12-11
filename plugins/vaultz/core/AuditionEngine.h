@@ -42,8 +42,12 @@ public:
     void prepare(double sampleRate, int maxBlockSize);
     void reset();
 
-    /// Lock-free handoff: the caller keeps `clip` alive until a later clip is retired on the message thread.
-    void setClip(const AuditionClip* clip, bool startNow);
+    /// Lock-free handoff. Returns this handoff's generation: the clip it replaces may still be read by
+    /// the audio thread until clipAdopted(generation) is true, so keep the old clip alive until then.
+    unsigned setClip(const AuditionClip* clip, bool startNow);
+    bool clipAdopted(unsigned generation) const noexcept {
+        return static_cast<int>(adoptedClipGen_.load(std::memory_order_acquire) - generation) >= 0;
+    }
     void trigger();
     void stop();
     void seekNormalized(double norm01);
@@ -73,6 +77,7 @@ private:
     std::atomic<const AuditionClip*> pendingClip_ { nullptr };
     std::atomic<bool> pendingStartNow_ { false };
     std::atomic<unsigned> clipGen_ { 0 };
+    std::atomic<unsigned> adoptedClipGen_ { 0 }; // audio thread: last generation it switched to
     std::atomic<unsigned> triggerGen_ { 0 };
     std::atomic<unsigned> stopGen_ { 0 };
     std::atomic<unsigned> seekGen_ { 0 };
