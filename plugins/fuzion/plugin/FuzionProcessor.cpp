@@ -153,6 +153,7 @@ void FuzionAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     engine.setParams(readParams());
     engine.prepare(sampleRate, juce::jlimit(1, 2, getMainBusNumInputChannels()));
     dryCopy.setSize(2, juce::jmax(1, samplesPerBlock), false, false, true);
+    scClean.prepare(samplesPerBlock);
     bypassStep = (float) (1.0 / (0.02 * sampleRate)); // 20 ms crossfade
     bypassMix = bypassParam->get() ? 1.0f : 0.0f;
     setLatencySamples(0);
@@ -161,6 +162,7 @@ void FuzionAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 void FuzionAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypass) {
     juce::ScopedNoDenormals noDenormals;
     auto main = getBusBuffer(buffer, true, 0);
+    cua::dropNonFinite(main);
     const int numCh = juce::jmin(2, main.getNumChannels());
     const int n = buffer.getNumSamples();
     for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c) buffer.clear(c, 0, n);
@@ -172,6 +174,7 @@ void FuzionAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypas
         auto scBuf = getBusBuffer(buffer, true, 1);
         numSc = juce::jmin(2, scBuf.getNumChannels());
         for (int c = 0; c < numSc; ++c) sc[c] = scBuf.getReadPointer(c);
+        scClean.apply(sc, numSc, n);
     }
     scConnected.store(numSc > 0, std::memory_order_relaxed);
 

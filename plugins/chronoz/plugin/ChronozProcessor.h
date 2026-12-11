@@ -85,7 +85,10 @@ public:
     cua::PresetManager& presetManager() { return *presets_; }
 
     // ---- vocal loading & warping (message thread) ----
-    void loadVocalFile(const juce::File& file);
+    bool loadVocalFile(const juce::File& file, std::vector<chronoz::WarpMarker> markers = {}); // false: kept the old vocal
+    // Session restore: the vocal and its markers change together. A missing or unreadable file (or no
+    // path) clears the vocal but keeps the path and markers, so the next save doesn't lose them.
+    void restoreVocal(const juce::String& path, std::vector<chronoz::WarpMarker> markers);
     bool hasVocal() const { return sourceAudio_ != nullptr && !sourceAudio_->empty(); }
     bool isBusy() const { return busy_.load(std::memory_order_relaxed); }
     juce::String vocalName() const { return sourceFile_.getFileNameWithoutExtension(); }
@@ -177,8 +180,17 @@ private:
     std::vector<chronoz::WarpMarker> userMarkers_;
     int sourceSerial_ = 0;
     int userMarkerSerial_ = 0;
+    void clearVocal();
 
-    // Active & retired warped clips (lock-free audio thread handoff)
+    // A restore waiting for the message thread: saves made before it runs write this instead
+    std::mutex restoreMutex_;
+    bool restorePending_ = false;
+    int restoreGen_ = 0;
+    juce::String restorePath_;
+    std::vector<chronoz::WarpMarker> restoreMarkers_;
+
+    // Active & retired warped clips (lock-free audio thread handoff): a retired one is freed once no block runs
+    std::atomic<bool> inBlock_ { false };
     std::unique_ptr<chronoz::WarpedClip> activeClip_;
     std::vector<std::unique_ptr<chronoz::WarpedClip>> retiredClips_;
 
@@ -195,8 +207,9 @@ private:
     RenderKey lastRenderedKey_;
     RenderKey lastSeenKey_;
     int debounceTicks_ = 0;
-    bool pendingFullAnalysis_ = false;
+    bool pendingFullAnalysis_ = false; // until a clip made from the current vocal is installed
     DisplayData display_;
 
+    JUCE_DECLARE_WEAK_REFERENCEABLE(ChronozAudioProcessor)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChronozAudioProcessor)
 };

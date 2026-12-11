@@ -98,5 +98,6 @@ private:
     std::atomic<bool> scConnected { false };
     // bypass crossfade (the engine keeps running so switching back is seamless)
     juce::AudioBuffer<float> dryCopy;
+    cua::CleanSidechain scClean;
     float bypassMix = 0.0f, bypassStep = 0.001f;
 };

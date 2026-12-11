@@ -723,6 +723,16 @@ if(CHAINEDUP_BUILD_PLUGINS)
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 
+  if(CHAINEDUP_BUILD_TESTS)
+    # the real processor: session restore
+    juce_add_console_app(PryzmStateTests PRODUCT_NAME "pryzm_state_tests")
+    target_sources(PryzmStateTests PRIVATE plugins/pryzm/tests/test_state.cpp shared/testing/main.cpp ${PRYZM_UI_SOURCES})
+    target_include_directories(PryzmStateTests PRIVATE ${CHAINEDUP_SHARED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/shared/testing)
+    target_compile_definitions(PryzmStateTests PRIVATE ${PRYZM_DEFS} JucePlugin_Name="PRYZM" JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(PryzmStateTests PRIVATE pryzm_core juce::juce_audio_utils juce::juce_recommended_config_flags)
+    add_test(NAME pryzm_state_tests COMMAND PryzmStateTests)
+  endif()
+
   # ---------------------------------------------------------------- STARBURZT plug-in
   juce_add_plugin(Starburzt
     VERSION ${CHAINEDUP_VERSION_STARBURZT}
@@ -946,6 +956,16 @@ if(CHAINEDUP_BUILD_PLUGINS)
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 
+  if(CHAINEDUP_BUILD_TESTS)
+    # the real processor: session restore
+    juce_add_console_app(ChronozStateTests PRODUCT_NAME "chronoz_state_tests")
+    target_sources(ChronozStateTests PRIVATE plugins/chronoz/tests/test_state.cpp shared/testing/main.cpp ${CHRONOZ_UI_SOURCES})
+    target_include_directories(ChronozStateTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugins/chronoz/plugin ${CHAINEDUP_SHARED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/shared/testing)
+    target_compile_definitions(ChronozStateTests PRIVATE JucePlugin_Name="CHRONOZ" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(ChronozStateTests PRIVATE chronoz_core juce::juce_audio_utils juce::juce_recommended_config_flags)
+    add_test(NAME chronoz_state_tests COMMAND ChronozStateTests)
+  endif()
+
   # ---------------------------------------------------------------- VAULTZ plug-in (VST3 + AU)
   juce_add_plugin(Vaultz
     VERSION ${CHAINEDUP_VERSION_VAULTZ}
@@ -1017,4 +1037,10 @@ if(CHAINEDUP_BUILD_PLUGINS)
     target_sources(SeizmicFxAu PRIVATE ${CHAINEDUP_V6_SOURCES})
     target_link_libraries(SeizmicFxAu PRIVATE cua_v6_data)
   endif()
+  foreach(t ChronozStateTests PryzmStateTests) # test builds only
+    if(TARGET ${t})
+      target_sources(${t} PRIVATE ${CHAINEDUP_V6_SOURCES})
+      target_link_libraries(${t} PRIVATE cua_v6_data)
+    endif()
+  endforeach()
 endif()

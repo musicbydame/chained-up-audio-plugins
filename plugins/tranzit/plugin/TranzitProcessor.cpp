@@ -183,7 +183,8 @@ DuckerParams TranzitAudioProcessor::readParams(bool bypassed) const {
     return p;
 }
 
-void TranzitAudioProcessor::prepareToPlay(double sampleRate, int) {
+void TranzitAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+    scClean.prepare(samplesPerBlock);
     sampleRateForUi = sampleRate;
     ducker.setParams(readParams(bypass->load() > 0.5f));
     ducker.prepare(sampleRate, juce::jlimit(1, 2, getMainBusNumInputChannels()));
@@ -195,6 +196,7 @@ void TranzitAudioProcessor::prepareToPlay(double sampleRate, int) {
 void TranzitAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypass) {
     juce::ScopedNoDenormals noDenormals;
     auto main = getBusBuffer(buffer, true, 0);
+    cua::dropNonFinite(main);
     const int numCh = juce::jmin(2, main.getNumChannels());
     const int n = buffer.getNumSamples();
 
@@ -204,6 +206,7 @@ void TranzitAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypa
         auto scBuf = getBusBuffer(buffer, true, 1);
         numSc = juce::jmin(2, scBuf.getNumChannels());
         for (int c = 0; c < numSc; ++c) sc[c] = scBuf.getReadPointer(c);
+        scClean.apply(sc, numSc, n);
     }
     scConnected.store(numSc > 0, std::memory_order_relaxed);
 

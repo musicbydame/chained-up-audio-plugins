@@ -106,6 +106,7 @@ void Engine::prepare(double sampleRate, int numChannels) {
     jobCap = (int) ((kSourceMax + kPreroll) * fs) + 64;
     int idx;
     while (readyJobs.pop(idx)) {}
+    inFlight.store(0);
     while (freeJobs.pop(idx)) {}
     // live mode now (or used before): allocate here; else the render thread does it when asked
     const bool needJobs = !live.sampleMode || jobsReady.load();
@@ -143,7 +144,18 @@ void Engine::reset() {
 
 void Engine::setMaxRiser(double seconds) {
     maxRiser = std::clamp(seconds, 0.25, kMaxRiserCap);
-    latency = (int) ((maxRiser + kSourceMax + kMargin) * fs);
+    lookahead = (int) ((maxRiser + kSourceMax + kMargin) * fs);
+    latency = live.sampleMode ? 0 : lookahead;
+}
+
+void Engine::setParams(const LiveParams& lp, const RenderParams& rp) {
+    // live mode plays a whole lookahead later: a sample still sounding would start over there
+    if (live.sampleMode && !lp.sampleMode)
+        for (auto& v : voices)
+            if (v.src != nullptr) v = {};
+    live = lp;
+    render = rp;
+    latency = lp.sampleMode ? 0 : lookahead;
 }
 
 void Engine::finish(Voice& v) {
@@ -190,56 +202,72 @@ void Engine::dispatch(Pending& p) {
     j.params = render;
     j.riserLen = (int) std::clamp(std::round(live.riserSec * fs), 16.0, maxRiser * fs);
     j.gap = (int) (std::clamp((double) live.gapMs, 0.0, 250.0) * 0.001 * fs);
+    inFlight.fetch_add(1);
     readyJobs.push(idx);
+}
+
+void Engine::collectResults() {
+    Result r;
+    while (results.pop(r)) {
+        auto it = std::find_if(voices.begin(), voices.end(), [](const Voice& v) { return v.riser == nullptr && v.src == nullptr; });
+        if (it != voices.end()) {
+            it->riser = r.riser;
+            it->start = r.start;
+            it->end = r.start + r.riser->length();
+            continue;
+        }
+        ui.dropped.fetch_add(1, std::memory_order_relaxed);
+        if (!done.push(r.riser)) delete r.riser;
+    }
+}
+
+void Engine::waitForRenderer() {
+    const auto giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(10); // never hang an export
+    while ((inFlight.load() > 0 || (!live.sampleMode && !jobsReady.load())) && running.load() && std::chrono::steady_clock::now() < giveUp)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
 }
 
 void Engine::process(float* const* io, int numCh, int n, const int* midiNotes, int numMidi) {
     blockRunning.store(true);
     numCh = std::clamp(numCh, 1, 2);
     if (!live.sampleMode && !jobsReady.load(std::memory_order_relaxed)) wantJobs.store(true, std::memory_order_relaxed);
+    if (offline) waitForRenderer();
 
     // sample mode: a new sample replaces the old one; voices still playing the old one stop here,
     // before anything reads them, so the owner may free it once this block has ended
-    const SampleSource* s = sample.load(std::memory_order_acquire);
+    const SampleSource* s = sample.load();
     if (s != lastSample) {
         for (auto& v : voices)
             if (v.src != nullptr) v = {};
         lastSample = s;
     }
-    auto startSampleVoice = [&](int64_t hitAt) {
-        if (s == nullptr) return;
-        for (auto& v : voices)
-            if (v.riser == nullptr && v.src == nullptr) {
-                const int gap = (int) (std::clamp((double) live.gapMs, 0.0, 250.0) * 0.001 * fs);
-                v.src = s;
-                v.hitAt = hitAt;
-                v.start = hitAt - gap - s->riser.length();
-                v.end = hitAt + (int64_t) s->hitLength();
-                return;
-            }
+    int top = 0; // voices past this one are free
+    for (int k = 0; k < kVoices; ++k)
+        if (voices[(size_t) k].riser != nullptr || voices[(size_t) k].src != nullptr) top = k + 1;
+    auto freeVoice = [&]() -> Voice* {
+        for (int k = 0; k < kVoices; ++k)
+            if (auto& v = voices[(size_t) k]; v.riser == nullptr && v.src == nullptr) { top = std::max(top, k + 1); return &v; }
+        return nullptr;
     };
-    if (previewRequest.exchange(false, std::memory_order_acq_rel) && s != nullptr) {
-        // play it now: the riser starts at the current output position
-        const int gap = (int) (std::clamp((double) live.gapMs, 0.0, 250.0) * 0.001 * fs);
-        startSampleVoice(pos - latency + s->riser.length() + gap);
-    }
+    // the riser starts now (at the output position) and the hit lands at its end
+    auto startSampleVoice = [&] {
+        if (s == nullptr) return;
+        if (auto* v = freeVoice()) {
+            const int gap = (int) (std::clamp((double) live.gapMs, 0.0, 250.0) * 0.001 * fs);
+            v->src = s;
+            v->start = pos - latency;
+            v->hitAt = v->start + s->riser.length() + gap;
+            v->end = v->hitAt + (int64_t) s->hitLength();
+        }
+    };
+    if (previewRequest.exchange(false, std::memory_order_acq_rel)) startSampleVoice();
 
-    Result r;
-    while (results.pop(r)) {
-        bool placed = false;
-        for (auto& v : voices)
-            if (v.riser == nullptr && v.src == nullptr) {
-                v.riser = r.riser;
-                v.start = r.start;
-                v.end = r.start + r.riser->length();
-                placed = true;
-                break;
-            }
-        if (!placed && !done.push(r.riser)) delete r.riser;
-    }
+    collectResults();
+    for (int k = 0; k < kVoices; ++k)
+        if (voices[(size_t) k].riser != nullptr) top = std::max(top, k + 1);
 
     const double thr = std::pow(10.0, live.thresholdDb / 20.0);
-    const int64_t spacing = (int64_t) (std::max(0.0f, live.spacingSec) * fs);
+    const int64_t spacing = (int64_t) (std::max(kMinSpacing, (double) live.spacingSec) * fs); // pending is sized for this floor
     const double targetOut = std::pow(10.0, live.outputDb / 20.0), targetDry = live.dry ? 1.0 : 0.0, targetRiser = live.risers ? 1.0 : 0.0;
     const double glide = 1.0 - std::exp(-1.0 / (0.01 * fs));
     const bool detect = !live.sampleMode && !live.midiTrigger;
@@ -263,12 +291,25 @@ void Engine::process(float* const* io, int numCh, int n, const int* midiNotes, i
             }
         }
         while (mi < numMidi && midiNotes[mi] <= i) {
-            if (live.sampleMode) startSampleVoice(pos);
+            if (live.sampleMode) startSampleVoice();
             else if (live.midiTrigger && pos - lastTrigger >= spacing) trigger(pos);
             ++mi;
         }
+        bool dispatched = false;
         for (auto& p : pending)
-            if (p.used && pos >= p.readyAt) dispatch(p);
+            if (p.used && pos >= p.readyAt) {
+                // offline: render each riser now, so a long block never runs out of job slots or
+                // passes the moment the riser must start
+                if (offline && dispatched) { waitForRenderer(); collectResults(); }
+                dispatch(p);
+                dispatched = true;
+            }
+        if (offline && dispatched) {
+            waitForRenderer();
+            collectResults();
+            for (int k = 0; k < kVoices; ++k)
+                if (voices[(size_t) k].riser != nullptr) top = std::max(top, k + 1);
+        }
 
         // the delayed timeline
         const int64_t t = pos - latency;
@@ -284,7 +325,8 @@ void Engine::process(float* const* io, int numCh, int n, const int* midiNotes, i
         y[0] *= dryGain;
         y[1] *= dryGain;
         double add[2] = { 0.0, 0.0 };
-        for (auto& v : voices) {
+        for (int q = 0; q < top; ++q) {
+            auto& v = voices[(size_t) q];
             if (v.riser == nullptr && v.src == nullptr) continue;
             const Riser& rz = v.riser != nullptr ? *v.riser : v.src->riser;
             const int64_t j = t - v.start;
@@ -352,8 +394,10 @@ void Engine::worker() {
             handedBack = true;
             // hand the riser over first: the spectrum below is display-only and must never delay it
             const bool delivered = results.push(res);
+            inFlight.fetch_sub(1);
             const int riserLen = r->length();
             if (delivered) r = nullptr; // the audio thread owns it now (it comes back through `done`)
+            else ui.dropped.fetch_add(1, std::memory_order_relaxed);
             if (delivered) spectrum(rr, 2, riserLen, wfs, s.specDb, s.spectro); // only this thread deletes risers
             {
                 std::lock_guard<std::mutex> g(shownLock);
@@ -367,12 +411,13 @@ void Engine::worker() {
         }
         } catch (...) {
             delete r; // (only set while this thread still owns it)
-            if (idx >= 0 && !handedBack) freeJobs.push(idx);
+            if (idx >= 0 && !handedBack) { freeJobs.push(idx); inFlight.fetch_sub(1); }
             ui.dropped.fetch_add(1, std::memory_order_relaxed);
         }
         Riser* d;
         while (done.pop(d)) delete d;
-        if (!any) std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        // sample mode (the default) has nothing to render here: don't wake 300 times a second for it
+        if (!any) std::this_thread::sleep_for(std::chrono::milliseconds(wantJobs.load(std::memory_order_relaxed) || jobsReady.load() ? 3 : 20));
     }
 }
 

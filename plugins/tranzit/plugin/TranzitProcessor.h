@@ -5,6 +5,7 @@
 #include "ChainedUpLicense.h"
 #include "ChainedUpMeter.h"
 #include "ChainedUpPresets.h"
+#include "ChainedUpState.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace TzIds {
@@ -114,6 +115,7 @@ private:
     tranzit::DuckerParams readParams(bool bypassed) const;
 
     tranzit::Ducker ducker;
+    cua::CleanSidechain scClean;
     std::atomic<float>* depth = nullptr; std::atomic<float>* threshold = nullptr; std::atomic<float>* range = nullptr;
     std::atomic<float>* precision = nullptr;
     std::atomic<float>* attack = nullptr; std::atomic<float>* hold = nullptr; std::atomic<float>* release = nullptr;

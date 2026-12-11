@@ -82,6 +82,7 @@ class Engine {
 public:
     static constexpr double kSourceMax = 1.0, kMargin = 0.5, kPreroll = 0.002; // margin: time the renderer has
     static constexpr double kMaxRiserCap = 8.0; // the buffers allow up to this
+    static constexpr double kMinSpacing = 0.05; // the Spacing control's floor
 
     Engine() = default;
     ~Engine();
@@ -91,17 +92,21 @@ public:
     // Allocates and (re)starts the render thread. Not concurrent with process().
     void prepare(double sampleRate, int numChannels);
     void reset();
-    // Lookahead = maxRiser + kSourceMax + kMargin. Audio thread; no allocation.
+    // Lookahead = maxRiser + kSourceMax + kMargin, live mode only: sample mode needs none. Audio thread; no allocation.
     void setMaxRiser(double seconds);
     double maxRiserSeconds() const { return maxRiser; }
     int latencySamples() const { return latency; }
-    void setParams(const LiveParams& lp, const RenderParams& rp) { live = lp; render = rp; }
+    void setParams(const LiveParams& lp, const RenderParams& rp);
+
+    // Exports run far faster than real time: wait for the render thread there, or its risers come too
+    // late. Audio thread, before process(). Never set it for live playback.
+    void setOffline(bool o) { offline = o; }
 
     // midiNotes: sample positions in this block of note-ons (hits in live MIDI mode, sample triggers)
     void process(float* const* io, int numCh, int n, const int* midiNotes, int numMidi);
 
     // sample mode (the owner keeps the SampleSource alive; see sampleInUse())
-    void setSample(const SampleSource* s) { sample.store(s, std::memory_order_release); }
+    void setSample(const SampleSource* s) { sample.store(s); } // seq_cst, with blockRunning: see inBlock()
     void previewSample() { previewRequest.store(true, std::memory_order_release); }
     bool inBlock() const { return blockRunning.load(); }
 
@@ -139,11 +144,12 @@ private:
     void trigger(int64_t at);
     void dispatch(Pending&);
     void finish(Voice&);
+    void collectResults();
 
     double fs = 48000.0;
     int channels = 2;
     double maxRiser = 4.0;
-    int latency = 0;
+    int lookahead = 0, latency = 0;
     LiveParams live;
     RenderParams render;
 
@@ -154,18 +160,24 @@ private:
     double fastEnv = 0, slowEnv = 0, fastA = 0, fastR = 0, slowA = 0, slowR = 0;
     bool armed = true;
     int64_t lastTrigger = INT64_MIN / 2;
-    std::array<Pending, 8> pending {};
+    // hits still being captured: one per kMinSpacing over the longest capture, plus one
+    std::array<Pending, (int) (kSourceMax / kMinSpacing) + 4> pending {};
     // jobs and results
-    static constexpr int kJobs = 6, kVoices = 8;
+    // Live risers hold a voice from the moment they are rendered until they play, a whole lookahead later.
+    // At the densest settings that is (lookahead / kMinSpacing) of them: 9.5 s / 50 ms = 190.
+    static constexpr int kJobs = 6, kVoices = 256;
     // The job buffers (kJobs x 2 x jobCap) are only needed in live mode, so sample mode (the
     // default) never allocates them: the render thread does, the first time live mode asks.
     std::array<Job, kJobs> jobs;
     int jobCap = 0;
     std::atomic<bool> jobsReady { false }, wantJobs { false };
+    bool offline = false;
+    std::atomic<int> inFlight { 0 }; // jobs handed to the render thread and not yet back
+    void waitForRenderer();
     void allocateJobs(); // render thread (or prepare, with the thread stopped)
     Spsc<int, 16> freeJobs, readyJobs;
     Spsc<Result, 16> results;
-    Spsc<Riser*, 32> done;
+    Spsc<Riser*, kVoices + 64> done; // larger than kVoices
     std::array<Voice, kVoices> voices {};
     // sample mode
     std::atomic<const SampleSource*> sample { nullptr };

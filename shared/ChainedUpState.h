@@ -63,4 +63,43 @@ inline void restoreExactParameterValues(juce::AudioProcessorValueTreeState& apvt
         }
 }
 
+inline bool badSample(float x) noexcept { return !(std::abs(x) <= 1000.0f); } // true for NaN too
+
+// Zeroes NaN, infinity and absurd samples (over +60 dBFS) from a broken plug-in upstream. One such
+// sample would otherwise stay in the filters' and meters' memory for good and leave the plug-in
+// silent until it is reloaded. Call before any DSP reads the block. Writes in place, so pass only
+// writable channels (the main bus); clean an input-only sidechain with CleanSidechain instead.
+inline void dropNonFinite(juce::AudioBuffer<float>& b) noexcept {
+    const int n = b.getNumSamples();
+    for (int c = 0; c < b.getNumChannels(); ++c) {
+        float* x = b.getWritePointer(c);
+        bool bad = false;
+        for (int i = 0; i < n; ++i) bad |= badSample(x[i]);
+        if (bad)
+            for (int i = 0; i < n; ++i)
+                if (badSample(x[i])) x[i] = 0.0f;
+    }
+}
+
+// dropNonFinite for read-only sidechain channels: the host may own that memory, so a channel with a
+// bad sample is copied, cleaned, into preallocated scratch and its pointer swapped to the copy.
+class CleanSidechain {
+public:
+    void prepare(int maxBlock) { scratch.setSize(2, juce::jmax(1, maxBlock), false, false, true); }
+    void apply(const float** ch, int numCh, int n) {
+        for (int c = 0; c < juce::jmin(numCh, 2); ++c) {
+            const float* x = ch[c];
+            bool bad = false;
+            for (int i = 0; i < n; ++i) bad |= badSample(x[i]);
+            if (!bad) continue;
+            if (scratch.getNumSamples() < n) scratch.setSize(2, n, false, false, true); // only if the host broke its block-size promise
+            float* d = scratch.getWritePointer(c);
+            for (int i = 0; i < n; ++i) d[i] = badSample(x[i]) ? 0.0f : x[i];
+            ch[c] = d;
+        }
+    }
+private:
+    juce::AudioBuffer<float> scratch;
+};
+
 } // namespace cua

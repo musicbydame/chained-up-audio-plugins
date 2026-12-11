@@ -5,6 +5,7 @@
 
 #include "ChainedUpLicense.h"
 #include "ChainedUpMeter.h"
+#include "ChainedUpState.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace ParamIDs {
@@ -94,6 +95,7 @@ private:
     // dry path for bypass, delayed by the plug-in latency so bypass never shifts timing
     std::vector<std::vector<float>> bypassRing, bypassScratch;
     int bypassPos = 0, scratchSize = 0, numMainChannels = 2;
+    cua::CleanSidechain scClean;
     double bypassMix = 0.0, bypassStep = 0.0;
     std::atomic<double> sampleRateForUi { 48000.0 };
 };

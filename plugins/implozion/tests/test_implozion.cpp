@@ -256,6 +256,12 @@ TEST(live_mode_after_sample_mode_allocates_its_jobs_and_still_lands) {
     const size_t hitAt = (size_t) (0.05 * fs); // soon after the switch
     auto hit = makeHit(fs, 0, 0.3, 0.5);
     for (size_t i = 0; i < hit.size(); ++i) l[hitAt + i] = r[hitAt + i] = hit[i];
+    // this test runs far faster than real time: first let the render thread (it naps up to 20 ms in
+    // sample mode) see the switch, as it would before any real hit has played its source length
+    std::vector<float> a(64, 0.0f), b = a;
+    runEngine(e, a, b, 64);
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    e.reset();
     runEngine(e, l, r, 512);
     CHECK(e.ui.risers.load() == 1);
     CHECK(e.ui.dropped.load() == 0);
@@ -299,7 +305,7 @@ TEST(spacing_and_midi_triggers) {
     }
 }
 
-TEST(sample_mode_lands_on_the_midi_note) {
+TEST(sample_mode_starts_the_riser_on_the_midi_note) {
     const double fs = 48000.0;
     SampleSource s;
     s.fs = fs;
@@ -317,11 +323,11 @@ TEST(sample_mode_lands_on_the_midi_note) {
     e.setParams(lp, {});
     e.reset();
     e.setSample(&s);
-    const int L = e.latencySamples();
-    std::vector<float> l((size_t) (2 * fs) + (size_t) L, 0.0f), r = l;
+    CHECK(e.latencySamples() == 0); // sample mode adds no latency
+    std::vector<float> l((size_t) (2 * fs), 0.0f), r = l;
     const int64_t note = (int64_t) fs;
     runEngine(e, l, r, 512, { note });
-    const size_t hitOut = (size_t) note + (size_t) L;
+    const size_t hitOut = (size_t) note + (size_t) (0.4 * fs); // the riser starts on the note, the hit follows it
     CHECK(std::abs(l[hitOut - 1] - 0.1f) < 1e-6f);                       // the riser's last sample
     CHECK(std::abs(l[hitOut] - 0.5f) < 1e-6f);                           // the hit, on the note
     CHECK(std::abs(l[hitOut - (size_t) (0.4 * fs)] - 0.1f) < 1e-6f);     // the riser's first
@@ -456,4 +462,106 @@ TEST(every_fx_stays_finite_and_audible) {
             for (float v : c) { finite = finite && std::isfinite(v); e += (double) v * v; }
         CHECK_MSG(finite && e > 1e-6, "fx %d", f);
     }
+}
+
+TEST(dense_hits_with_long_risers_all_get_one) {
+    // hits every 0.3 s with the longest lookahead: every riser waits ~9 s for its slot, so ~30 overlap
+    const double fs = 44100.0;
+    Engine e;
+    LiveParams lp;
+    lp.riserSec = 0.1; lp.spacingSec = 0.25f; lp.sourceSec = 0.02f; lp.midiTrigger = true; lp.dry = false;
+    e.setParams(lp, {});
+    e.setMaxRiser(8.0);
+    e.prepare(fs, 2);
+    const int L = e.latencySamples(), gap = (int) (0.3 * fs), hits = 24;
+    std::vector<float> l((size_t) (L + (hits + 1) * gap), 0.0f), r = l;
+    std::vector<int64_t> notes;
+    const auto hit = makeHit(fs, 0, 0.02, 0.5);
+    for (int h = 0; h < hits; ++h) {
+        notes.push_back((h + 1) * (int64_t) gap);
+        for (size_t i = 0; i < hit.size(); ++i) l[(size_t) notes.back() + i] = r[(size_t) notes.back() + i] = hit[i];
+    }
+    runEngine(e, l, r, 512, notes);
+    CHECK(e.ui.dropped.load() == 0);
+    for (auto n : notes) // each riser's loudest part sits right before its hit
+        CHECK(rms(l, (size_t) (n + L) - (size_t) (0.02 * fs), (size_t) (n + L)) > 1e-3);
+}
+
+TEST(switching_to_live_mode_does_not_replay_the_sample) {
+    const double fs = 48000.0;
+    SampleSource s;
+    s.fs = fs;
+    s.riser.ch[0].assign((size_t) (0.4 * fs), 0.1f);
+    s.riser.ch[1] = s.riser.ch[0];
+    Engine e;
+    e.prepare(fs, 2);
+    LiveParams lp;
+    lp.sampleMode = true; lp.dry = false;
+    e.setParams(lp, {});
+    e.reset();
+    e.setSample(&s);
+    std::vector<float> l((size_t) (0.2 * fs), 0.0f), r = l;
+    runEngine(e, l, r, 512, { 0 });
+    CHECK(std::abs(l.back()) > 0.05f); // playing
+    lp.sampleMode = false;
+    e.setParams(lp, {});
+    std::vector<float> l2((size_t) (8 * fs), 0.0f), r2 = l2;
+    runEngine(e, l2, r2, 512);
+    CHECK(rms(l2, 0, l2.size()) < 1e-9);
+    e.setSample(nullptr);
+}
+
+TEST(offline_export_has_the_same_risers_as_playback) {
+    const double fs = 44100.0;
+    Engine e;
+    LiveParams lp;
+    lp.sampleMode = true; // prepared in sample mode: the job buffers come late, too
+    e.setParams(lp, {});
+    e.prepare(fs, 2);
+    e.setMaxRiser(1.0);
+    lp.sampleMode = false; lp.riserSec = 0.4; lp.spacingSec = 0.5f; lp.dry = false;
+    e.setParams(lp, {});
+    e.setOffline(true);
+    const int L = e.latencySamples(), hits = 4;
+    std::vector<float> l((size_t) (hits * fs) + (size_t) L, 0.0f), r = l;
+    const auto hit = makeHit(fs, 0, 0.2, 0.5);
+    for (int h = 0; h < hits; ++h)
+        for (size_t i = 0; i < hit.size(); ++i) l[(size_t) (h * fs) + 64 + i] = r[(size_t) (h * fs) + 64 + i] = hit[i];
+    for (size_t at = 0; at < l.size(); at += 512) { // as fast as it goes
+        float* io[2] = { l.data() + at, r.data() + at };
+        e.process(io, 2, (int) std::min<size_t>(512, l.size() - at), nullptr, 0);
+    }
+    CHECK(e.ui.dropped.load() == 0);
+    for (int h = 0; h < hits; ++h) {
+        const size_t out = (size_t) (h * fs) + 64 + (size_t) L;
+        CHECK(rms(l, out - (size_t) (0.1 * fs), out) > 1e-3);
+    }
+}
+
+TEST(offline_dense_hits_in_huge_blocks_all_land) {
+    // 50 ms spacing (the floor) with a 1 s capture keeps 20 hits capturing at once, and the longest
+    // lookahead keeps ~190 risers waiting. 1 s export blocks hold many hits each, whose risers must
+    // start inside the same block.
+    const double fs = 44100.0;
+    Engine e;
+    LiveParams lp;
+    lp.riserSec = 0.1; lp.spacingSec = 0.05f; lp.sourceSec = 1.0f; lp.midiTrigger = true; lp.dry = false;
+    e.setParams(lp, {});
+    e.setMaxRiser(8.0);
+    e.prepare(fs, 2);
+    e.setOffline(true);
+    const int L = e.latencySamples(), gap = (int) (0.05 * fs), hits = 200;
+    std::vector<float> l((size_t) (L + (hits + 2) * gap + fs), 0.0f), r = l;
+    std::vector<int64_t> notes;
+    const auto hit = makeHit(fs, 0, 0.02, 0.5);
+    for (int h = 0; h < hits; ++h) {
+        notes.push_back((h + 1) * (int64_t) gap);
+        for (size_t i = 0; i < hit.size(); ++i) l[(size_t) notes.back() + i] = r[(size_t) notes.back() + i] = hit[i];
+    }
+    runEngine(e, l, r, (int) fs, notes);
+    CHECK(e.ui.dropped.load() == 0);
+    CHECK(e.ui.risers.load() == hits);
+    int landed = 0;
+    for (auto n : notes) landed += rms(l, (size_t) (n + L) - (size_t) (0.02 * fs), (size_t) (n + L)) > 1e-3;
+    CHECK(landed == hits);
 }

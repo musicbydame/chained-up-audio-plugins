@@ -120,6 +120,7 @@ void UmbraAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) 
 
     const int maxN = fftSizeFor(Quality::High, sampleRate);
     scratchSize = juce::jmax(64, samplesPerBlock);
+    scClean.prepare(scratchSize);
     bypassRing.assign((size_t) numMainChannels, std::vector<float>((size_t) maxN, 0.0f));
     bypassScratch.assign((size_t) numMainChannels, std::vector<float>((size_t) scratchSize, 0.0f));
     bypassPos = 0;
@@ -186,6 +187,7 @@ void UmbraAudioProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBy
     applyQuality();
 
     auto main = getBusBuffer(buffer, true, 0);
+    cua::dropNonFinite(main);
     const int numCh = juce::jmin(main.getNumChannels(), numMainChannels);
     const float* sc[2] = { nullptr, nullptr };
     int numSc = 0;
@@ -193,6 +195,7 @@ void UmbraAudioProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBy
         auto scBuf = getBusBuffer(buffer, true, 1);
         numSc = juce::jmin(2, scBuf.getNumChannels());
         for (int c = 0; c < numSc; ++c) sc[c] = scBuf.getReadPointer(c);
+        scClean.apply(sc, numSc, main.getNumSamples());
     }
     suppressor.setParams(readSuppressor());
     const bool bypassed = forceBypass || p[pBypass]->load() > 0.5f;

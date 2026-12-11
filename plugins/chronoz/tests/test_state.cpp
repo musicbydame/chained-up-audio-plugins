@@ -1,0 +1,113 @@
+// A restored session's vocal and warp markers change together, and a save before the restore runs
+// writes the restored session, not the previous one.
+#include "../plugin/ChronozProcessor.h"
+#include "TestHarness.h"
+
+#include <juce_events/juce_events.h>
+#include <thread>
+
+namespace {
+struct Juce { Juce() { static auto* i = new juce::ScopedJuceInitialiser_GUI(); (void) i; } };
+
+juce::File writeVocal(const juce::String& name) {
+    const double fs = 44100.0;
+    juce::AudioBuffer<float> b(1, (int) (2 * fs));
+    for (int i = 0; i < b.getNumSamples(); ++i) b.setSample(0, i, (i % 22050 < 2000) ? 0.4f * std::sin(0.06f * (float) i) : 0.0f);
+    auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile(name);
+    f.deleteFile();
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::OutputStream> os(f.createOutputStream().release());
+    std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(os, juce::AudioFormatWriterOptions().withSampleRate(fs).withNumChannels(1).withBitsPerSample(16)));
+    w->writeFromAudioSampleBuffer(b, 0, b.getNumSamples());
+    return f;
+}
+
+// p's current state with the vocal path (empty: none) and `markers` warp markers
+juce::MemoryBlock session(ChronozAudioProcessor& p, const juce::String& path, int markers) {
+    juce::MemoryBlock mb;
+    p.getStateInformation(mb);
+    auto state = juce::ValueTree::fromXml(*juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int) mb.getSize()));
+    if (path.isEmpty()) state.removeProperty("vocalPath", nullptr);
+    else state.setProperty("vocalPath", path, nullptr);
+    state.removeChild(state.getChildWithName("UserMarkers"), nullptr);
+    juce::ValueTree um("UserMarkers");
+    for (int i = 0; i < markers; ++i) {
+        juce::ValueTree m("M");
+        m.setProperty("srcSec", 0.5 + i, nullptr);
+        m.setProperty("targetBeat", 1.0 + i, nullptr);
+        um.addChild(m, -1, nullptr);
+    }
+    state.addChild(um, -1, nullptr);
+    juce::MemoryBlock out;
+    juce::AudioProcessor::copyXmlToBinary(*state.createXml(), out);
+    return out;
+}
+
+juce::ValueTree saved(ChronozAudioProcessor& p) {
+    juce::MemoryBlock mb;
+    p.getStateInformation(mb);
+    return juce::ValueTree::fromXml(*juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int) mb.getSize()));
+}
+
+void restoreFromHostThread(ChronozAudioProcessor& p, const juce::MemoryBlock& mb) {
+    std::thread t([&] { p.setStateInformation(mb.getData(), (int) mb.getSize()); }); // deferred to the message thread
+    t.join();
+}
+void settle(ChronozAudioProcessor& p) {
+    for (int i = 0; i < 100; ++i) {
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+        if (!p.isBusy() && i > 2) break;
+    }
+}
+} // namespace
+
+TEST(missing_vocal_restore_clears_the_old_vocal_and_keeps_path_and_markers) {
+    Juce j;
+    ChronozAudioProcessor p;
+    const auto a = writeVocal("chronoz_state_a.wav");
+    CHECK(p.loadVocalFile(a));
+    const juce::String missing = "/nonexistent/chronoz_missing.wav";
+    const auto mb = session(p, missing, 2);
+
+    restoreFromHostThread(p, mb);
+    auto s = saved(p); // the host saves before the restore has run
+    CHECK(s.getProperty("vocalPath").toString() == missing);
+    CHECK(s.getChildWithName("UserMarkers").getNumChildren() == 2);
+
+    settle(p);
+    CHECK(!p.hasVocal());               // not the old vocal under the new markers
+    CHECK(p.lastError().isNotEmpty());
+    s = saved(p);
+    CHECK(s.getProperty("vocalPath").toString() == missing); // still findable next time
+    CHECK(s.getChildWithName("UserMarkers").getNumChildren() == 2);
+    a.deleteFile();
+}
+
+TEST(empty_path_restore_clears_the_old_vocal) {
+    Juce j;
+    ChronozAudioProcessor p;
+    const auto a = writeVocal("chronoz_state_b.wav");
+    CHECK(p.loadVocalFile(a));
+    restoreFromHostThread(p, session(p, {}, 0));
+    settle(p);
+    CHECK(!p.hasVocal());
+    CHECK(!saved(p).hasProperty("vocalPath"));
+    a.deleteFile();
+}
+
+TEST(good_restore_loads_the_vocal_with_its_markers) {
+    Juce j;
+    ChronozAudioProcessor p;
+    const auto a = writeVocal("chronoz_state_c.wav"), b = writeVocal("chronoz_state_d.wav");
+    CHECK(p.loadVocalFile(a));
+    restoreFromHostThread(p, session(p, b.getFullPathName(), 1));
+    CHECK(saved(p).getProperty("vocalPath").toString() == b.getFullPathName());
+    settle(p);
+    CHECK(p.hasVocal());
+    CHECK(p.vocalName() == "chronoz_state_d");
+    const auto s = saved(p);
+    CHECK(s.getProperty("vocalPath").toString() == b.getFullPathName());
+    CHECK(s.getChildWithName("UserMarkers").getNumChildren() == 1);
+    a.deleteFile();
+    b.deleteFile();
+}
