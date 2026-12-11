@@ -32,7 +32,6 @@ private:
 
     // header right
     cua::v6::LatencyLabel latency;
-    cua::v6::Seg quality { { "LOW", "STD", "HIGH" }, {} };
     cua::v6::Button sidechain { "SIDECHAIN", {} };
 
     // deck left

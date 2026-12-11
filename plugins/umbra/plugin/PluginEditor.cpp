@@ -33,13 +33,10 @@ UmbraPanel::UmbraPanel(UmbraAudioProcessor& p)
     passband.active = [this] { return raw(proc, ParamIDs::resOn) > 0.5f && raw(proc, ParamIDs::bypass) < 0.5f; };
     for (auto* id : { ParamIDs::skirt, ParamIDs::resOn, ParamIDs::bypass }) passband.repaintOn(s, id);
 
-    quality.attach(s, ParamIDs::quality, nullptr); // FFT size: not automatable, not in presets or A/B
-    quality.setTooltip("FFT size. Changes the plug-in latency, so it is not automatable.");
     sidechain.attach(s, ParamIDs::sidechain, u);
     sidechain.setTooltip("Detect on the sidechain input, cut on the main input.");
-    header.right = { &latency, &quality, &sidechain };
+    header.right = { &latency, &sidechain };
     latency.setSize(50, 14);
-    quality.setSize(roundToInt(quality.naturalWidth()), 28);
     sidechain.setSize(roundToInt(sidechain.naturalWidth()), 28);
     addAndMakeVisible(header);
     addAndMakeVisible(display);

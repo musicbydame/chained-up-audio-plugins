@@ -23,7 +23,7 @@ juce::MemoryBlock v5Session(float resOn, int stereo) {
     add("res_on", resOn); add("depth", 11); add("sharpness", 5); add("selectivity", 6); add("attack", 5);
     add("release", 100); add("mode", 1); add("focus_lo_on", 1); add("focus_lo", 300); add("focus_hi_on", 1);
     add("focus_hi", 9000); add("mix", 80); add("delta", 0); add("output", 0); add("stereo", (float) stereo);
-    add("link", 100); add("sidechain", 0); add("quality", 1); add("bypass", 0);
+    add("link", 100); add("sidechain", 0); add("quality", 2); add("bypass", 0); // quality: no longer a parameter
     juce::MemoryBlock mb;
     juce::AudioProcessor::copyXmlToBinary(xml, mb);
     return mb;
@@ -70,7 +70,7 @@ TEST(state_round_trips_including_skirt) {
     CHECK(raw(b, ParamIDs::skirt) < 0.5f);
 }
 
-TEST(ab_compare_swaps_settings_but_not_quality) {
+TEST(ab_compare_swaps_settings_but_not_routing) {
     Juce juce;
     UmbraAudioProcessor p;
     auto& presets = p.presetManager();
@@ -85,33 +85,15 @@ TEST(ab_compare_swaps_settings_but_not_quality) {
     ab.select(1); // B starts as a copy of A
     CHECK(std::abs(value(ParamIDs::depth) - 5.0f) < 0.01f);
     set(ParamIDs::depth, 12.0f);
-    set(ParamIDs::quality, 2.0f);
+    set(ParamIDs::sidechain, 1.0f);
     extra = "b";
     ab.select(0);
     CHECK(std::abs(value(ParamIDs::depth) - 5.0f) < 0.01f);
-    CHECK(value(ParamIDs::quality) > 1.5f); // the window is not part of A/B
+    CHECK(value(ParamIDs::sidechain) > 0.5f); // routing is not part of A/B
     CHECK(extra == "a");
     ab.select(1);
     CHECK(std::abs(value(ParamIDs::depth) - 12.0f) < 0.01f);
     CHECK(extra == "b");
-}
-
-TEST(undo_steps_over_quality) {
-    Juce juce;
-    UmbraAudioProcessor p;
-    p.undo.clearUndoHistory();
-    cua::v6::Binding depth, quality;
-    depth.bind(p.apvts, ParamIDs::depth, nullptr, &p.undo);
-    quality.bind(p.apvts, ParamIDs::quality, nullptr, nullptr);
-    const float before = raw(p, ParamIDs::depth);
-    depth.setValue(15.0f);
-    p.apvts.copyState(); // what the APVTS timer does: moves changed values into the undoable tree
-    quality.setValue(2.0f);
-    p.apvts.copyState();
-    CHECK(raw(p, ParamIDs::quality) > 1.5f);
-    CHECK(p.undo.undo());
-    CHECK(std::abs(raw(p, ParamIDs::depth) - before) < 0.01f); // one undo reaches DEPTH
-    CHECK(raw(p, ParamIDs::quality) > 1.5f);
 }
 
 namespace {

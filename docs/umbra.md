@@ -44,7 +44,7 @@ Core only (no JUCE, fast): `cmake -S . -B build/core -DCHAINEDUP_BUILD_PLUGINS=O
 | `targeted_cut_…`, `leaves_noise_alone`, `depth_is_a_hard_ceiling`, `sidechain_drives_detection` | The §9 behaviour checks. |
 
 `umbra_state_tests` runs the real processor: old (2.0.7) sessions load as they were saved, fresh
-instances open with the V6 defaults, and A/B swaps the sound but not Quality.
+instances open with the V6 defaults, and A/B swaps the sound but not the sidechain routing.
 
 The V6 VST3 passes headless [pluginval](https://github.com/Tracktion/pluginval)
 at strictness 10. Use `auval` to check the installed AU.
@@ -65,8 +65,8 @@ drawn gap is exaggerated 2.35x so small cuts read; the numbers are exact.
 
 **Resonance:** RESONANCE switches the suppressor on or off (BYPASS is separate). DEPTH is the most
 any frequency can be cut; SHARP, SELECT, LINK, ATTACK, RELEASE, SOFT / HARD and L/R / M/S shape it.
-SIDECHAIN detects on the sidechain input. LOW / STD / HIGH is the FFT size (1024 / 2048 / 4096 at
-48 kHz): it changes the latency, so it isn't automatable and A/B, presets and undo leave it alone.
+SIDECHAIN detects on the sidechain input. The FFT size is fixed at 2048 (4096 at 96 kHz), so the
+latency only changes with the sample rate.
 The meter shows the deepest cut now, its recent peak and the DEPTH ceiling.
 
 **Range:** LOW CUT and HIGH CUT switch each edge. Nothing at or outside an edge is cut; the effect
