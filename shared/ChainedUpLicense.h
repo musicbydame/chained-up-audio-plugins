@@ -108,7 +108,7 @@ inline bool startTrial() {
     return trialFile().replaceWithText(juce::JSON::toString(juce::var(obj)));
 }
 
-/// Offline-only license check for a Chained Up Audio product ID (e.g. "umbra", "seizmic").
+/// Offline-only license check for a Chained Up Audio product ID (e.g. "umbra", "fuzion").
 /// Call on processor/editor construction or UI timer only — NEVER on the audio thread.
 #if CHAINEDUP_ENABLE_LICENSING
 inline LicenseCheckResult checkLifetimeOffline() {

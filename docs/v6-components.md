@@ -57,7 +57,7 @@ middle knob row y 546.5 (557.5 with a 26 px toggle row at y 520 above it); right
   mono 10.5 labels `#6a7383`, cryo `#48beff` for what is active, white core for the main trace.
 - Keep `VBlank60`, `AdaptiveRate`, `RedrawGate` and the static cache. Nothing redraws when still.
 
-## Presets, A/B and undo in plug-ins that had none (ECLIPZE, TRANZIT, VAULTZ; QUAZAR)
+## Presets, A/B and undo in plug-ins that had none (TRANZIT, VAULTZ)
 
 The spec puts the preset box, A/B, save and undo/redo in every header. This is the one processor
 change allowed, and it must not change sound, parameters or defaults:
@@ -70,8 +70,6 @@ change allowed, and it must not change sound, parameters or defaults:
   Call `undo.clearUndoHistory()` after restoring a session.
 - Sound state that is not a parameter (TRANZIT's drawn curve): set `presets->getExtra` /
   `setExtra`, so A/B and saved presets carry it.
-- QUAZAR has its own preset code: write a small `cua::PresetSource` adapter over it in
-  `plugins/quazar/`. Its files, names and folder stay as they are.
 - Old sessions without preset properties must load exactly as before (name shows "Init").
 
 ## Rules

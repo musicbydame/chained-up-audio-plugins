@@ -345,13 +345,9 @@ Image pluginIcon(const String& name) {
     const auto n = name.toUpperCase();
     if (n == "UMBRA") return finishIcon(umbra, (int) umbraSize);
     if (n == "TRANZIT") return finishIcon(tranzit, (int) tranzitSize);
-    if (n == "ECLIPZE") return finishIcon(eclipze, (int) eclipzeSize);
-    if (n == "QUAZAR") return finishIcon(quazar, (int) quazarSize);
     if (n == "FUZION") return finishIcon(fuzion, (int) fuzionSize);
     if (n == "IMPLOZION") return finishIcon(implozion, (int) implozionSize);
-    if (n == "PRYZM") return finishIcon(pryzm, (int) pryzmSize);
     if (n == "STARBURZT") return finishIcon(starburzt, (int) starburztSize);
-    if (n == "SEIZMIC" || n == "SEIZMIC FX") return finishIcon(seizmic, (int) seizmicSize);
     if (n == "CHRONOZ") return finishIcon(chronoz, (int) chronozSize);
     return ImageCache::getFromMemory(cuMonogram, (int) cuMonogramSize);
 }
@@ -359,7 +355,7 @@ Image pluginIcon(const String& name) {
 void paintBrand(Graphics& g, const String& name, const String&, float y, int sideW) {
     const auto ir = Rectangle<float>(22, y - 1, 44, 44);
     const auto n = name.toUpperCase();
-    const bool hasTileIcon = n == "UMBRA" || n == "TRANZIT" || n == "ECLIPZE" || n == "QUAZAR" || n == "FUZION" || n == "IMPLOZION" || n == "PRYZM" || n == "STARBURZT" || n == "SEIZMIC" || n == "SEIZMIC FX" || n == "CHRONOZ";
+    const bool hasTileIcon = n == "UMBRA" || n == "TRANZIT" || n == "FUZION" || n == "IMPLOZION" || n == "STARBURZT" || n == "CHRONOZ";
     const auto icon = pluginIcon(name);
     if (icon.isValid()) {
         if (hasTileIcon) {

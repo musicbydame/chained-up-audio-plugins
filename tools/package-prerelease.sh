@@ -43,7 +43,7 @@ PKG_NAME="ChainedUpAudioHub-v${VERSION}-macOS-unsigned"
 STAGE_DIR="$ROOT_DIR/dist/$PKG_NAME"
 ZIP_PATH="$ROOT_DIR/dist/${PKG_NAME}.zip"
 
-# Each catalog entry ships both formats. SEIZMIC FX builds them separately.
+# Each catalog entry ships both formats; auCmakeTarget builds the AU separately.
 products="$(node -e '
   const { plugins } = require(process.argv[1]);
   if (!plugins.length || new Set(plugins.map(p => p.productName)).size !== plugins.length)

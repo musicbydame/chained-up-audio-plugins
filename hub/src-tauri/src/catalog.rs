@@ -9,7 +9,7 @@ pub fn load_catalog() -> Result<Catalog, String> {
 #[test]
 fn catalog_matches_suite() {
     let catalog = load_catalog().unwrap();
-    assert_eq!(catalog.plugins.len(), 12);
+    assert_eq!(catalog.plugins.len(), 7);
     for plugin in catalog.plugins {
         assert_eq!(plugin.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(plugin.formats.len(), 2);

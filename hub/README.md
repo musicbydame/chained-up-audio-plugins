@@ -6,7 +6,7 @@ Desktop plugin manager, selective installer, and offline Ed25519 license hub for
 
 Change the package version in [Cargo.toml](src-tauri/Cargo.toml) and refresh Cargo.lock. Tauri, the catalog, CMake and the packager use that version.
 
-[The catalog](catalog.json) lists the products and build targets. Rebuild the Hub after editing it. Each target supplies both AU and VST3 unless the product specifies a separate `auCmakeTarget`, as SEIZMIC FX does.
+[The catalog](catalog.json) lists the products and build targets. Rebuild the Hub after editing it. Each target supplies both AU and VST3 unless the product specifies a separate `auCmakeTarget`.
 
 ## Features
 

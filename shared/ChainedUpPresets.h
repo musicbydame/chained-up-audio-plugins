@@ -18,7 +18,7 @@ struct FactoryPreset {
 };
 
 // What the V6 header's preset box and A/B need (message thread). PresetManager is the usual one; a
-// plug-in with its own preset code (QUAZAR) adapts it.
+// plug-in with its own preset code adapts it.
 struct PresetSource {
     using Values = std::vector<std::pair<juce::String, float>>;
     virtual ~PresetSource() = default;

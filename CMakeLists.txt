@@ -123,49 +123,6 @@ if(CHAINEDUP_BUILD_TESTS)
   add_test(NAME fuzion_tests COMMAND fuzion_tests)
 endif()
 
-# ---------------------------------------------------------------- ECLIPZE core + tests
-add_library(eclipze_core STATIC
-  plugins/eclipze/core/Loudness.cpp
-  plugins/eclipze/core/DeMaster.cpp
-  plugins/eclipze/core/RefPlayer.cpp)
-target_include_directories(eclipze_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/plugins/eclipze/core)
-set_target_properties(eclipze_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-if(MSVC)
-  target_compile_definitions(eclipze_core PUBLIC _USE_MATH_DEFINES)
-endif()
-if(CHAINEDUP_BUILD_TESTS)
-  add_executable(eclipze_tests shared/testing/main.cpp plugins/eclipze/tests/test_eclipze.cpp)
-  target_include_directories(eclipze_tests PRIVATE ${CHAINEDUP_SHARED_TEST_DIR})
-  target_link_libraries(eclipze_tests PRIVATE eclipze_core)
-  add_test(NAME eclipze_tests COMMAND eclipze_tests)
-endif()
-
-# ---------------------------------------------------------------- QUAZAR core + tests
-add_library(quazar_core STATIC
-  plugins/quazar/core/PitchTracker.cpp
-  plugins/quazar/core/QuazarEngine.cpp
-  plugins/quazar/core/BassFit.cpp
-  shared/dsp/Fft.cpp)
-target_include_directories(quazar_core PUBLIC
-  ${CMAKE_CURRENT_SOURCE_DIR}/plugins/quazar/core
-  ${CHAINEDUP_SHARED_DSP_DIR})
-set_target_properties(quazar_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-if(MSVC)
-  target_compile_definitions(quazar_core PUBLIC _USE_MATH_DEFINES)
-endif()
-if(APPLE)
-  target_link_libraries(quazar_core PUBLIC "-framework Accelerate")
-endif()
-if(CHAINEDUP_BUILD_TESTS)
-  add_executable(quazar_tests
-    shared/testing/main.cpp
-    plugins/quazar/tests/test_quazar.cpp
-    plugins/quazar/tests/test_fit.cpp)
-  target_include_directories(quazar_tests PRIVATE ${CHAINEDUP_SHARED_TEST_DIR})
-  target_link_libraries(quazar_tests PRIVATE quazar_core)
-  add_test(NAME quazar_tests COMMAND quazar_tests)
-endif()
-
 # ---------------------------------------------------------------- IMPLOZION core + tests
 add_library(implozion_core STATIC
   plugins/implozion/core/RiserRender.cpp
@@ -190,33 +147,6 @@ if(CHAINEDUP_BUILD_TESTS)
   add_test(NAME implozion_tests COMMAND implozion_tests)
 endif()
 
-# ---------------------------------------------------------------- PRYZM core + tests + CLI
-add_library(pryzm_core STATIC
-  plugins/pryzm/core/Theory.cpp
-  plugins/pryzm/core/Analyzer.cpp
-  plugins/pryzm/core/Generator.cpp
-  plugins/pryzm/core/Player.cpp
-  plugins/pryzm/core/Fit.cpp
-  shared/dsp/Fft.cpp)
-target_include_directories(pryzm_core PUBLIC
-  ${CMAKE_CURRENT_SOURCE_DIR}/plugins/pryzm/core
-  ${CHAINEDUP_SHARED_DSP_DIR})
-set_target_properties(pryzm_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-if(MSVC)
-  target_compile_definitions(pryzm_core PUBLIC _USE_MATH_DEFINES)
-endif()
-if(APPLE)
-  target_link_libraries(pryzm_core PUBLIC "-framework Accelerate")
-endif()
-if(CHAINEDUP_BUILD_TESTS)
-  add_executable(pryzm_tests shared/testing/main.cpp plugins/pryzm/tests/test_pryzm.cpp)
-  target_include_directories(pryzm_tests PRIVATE ${CHAINEDUP_SHARED_TEST_DIR})
-  target_link_libraries(pryzm_tests PRIVATE pryzm_core)
-  add_test(NAME pryzm_tests COMMAND pryzm_tests)
-  add_executable(pryzm-cli plugins/pryzm/tools/pryzm-cli.cpp)
-  target_link_libraries(pryzm-cli PRIVATE pryzm_core)
-endif()
-
 # ---------------------------------------------------------------- STARBURZT core + tests
 add_library(starburzt_core STATIC
   plugins/starburzt/core/TransientEngine.cpp
@@ -236,27 +166,6 @@ if(CHAINEDUP_BUILD_TESTS)
   target_include_directories(starburzt_tests PRIVATE ${CHAINEDUP_SHARED_TEST_DIR})
   target_link_libraries(starburzt_tests PRIVATE starburzt_core)
   add_test(NAME starburzt_tests COMMAND starburzt_tests)
-endif()
-
-# ---------------------------------------------------------------- SEIZMIC core + tests + CLI (no JUCE)
-add_library(seizmic_core STATIC
-  plugins/seizmic/core/BassTheory.cpp
-  plugins/seizmic/core/Generator.cpp
-  plugins/seizmic/core/BassSynth.cpp
-  plugins/seizmic/core/MidiStream.cpp)
-target_include_directories(seizmic_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/plugins/seizmic/core)
-set_target_properties(seizmic_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-if(MSVC)
-  target_compile_definitions(seizmic_core PUBLIC _USE_MATH_DEFINES)
-endif()
-if(CHAINEDUP_BUILD_TESTS)
-  add_executable(seizmic_tests shared/testing/main.cpp plugins/seizmic/tests/test_seizmic.cpp)
-  target_include_directories(seizmic_tests PRIVATE ${CHAINEDUP_SHARED_TEST_DIR})
-  target_link_libraries(seizmic_tests PRIVATE seizmic_core)
-  add_test(NAME seizmic_tests COMMAND seizmic_tests)
-
-  add_executable(seizmic-cli plugins/seizmic/tools/seizmic-cli.cpp)
-  target_link_libraries(seizmic-cli PRIVATE seizmic_core)
 endif()
 
 # ---------------------------------------------------------------- CHRONOZ core + tests (no JUCE)
@@ -360,9 +269,8 @@ if(CHAINEDUP_BUILD_PLUGINS)
     assets/fonts/plex/IBMPlexSans-SemiBold.ttf assets/fonts/plex/IBMPlexMono-Regular.ttf
     assets/fonts/plex/IBMPlexMono-Medium.ttf
     assets/icons/v6/umbra-96.png
-    assets/icons/v6/chronoz-96.png assets/icons/v6/eclipze-96.png assets/icons/v6/fuzion-96.png
-    assets/icons/v6/implozion-96.png assets/icons/v6/pryzm-96.png assets/icons/v6/quazar-96.png
-    assets/icons/v6/seizmic-96.png assets/icons/v6/starburzt-96.png assets/icons/v6/tranzit-96.png
+    assets/icons/v6/chronoz-96.png assets/icons/v6/fuzion-96.png assets/icons/v6/implozion-96.png
+    assets/icons/v6/starburzt-96.png assets/icons/v6/tranzit-96.png
     assets/icons/v6/vaultz-96.png)
   set_target_properties(cua_v6_data PROPERTIES POSITION_INDEPENDENT_CODE ON)
   set(editor_sources shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
@@ -434,15 +342,10 @@ if(CHAINEDUP_BUILD_PLUGINS)
   target_link_libraries(UmbraSnapshot PRIVATE juce::juce_opengl) # --fps experiment only
   cua_effect(Tranzit Tzit Dynamics LIBS juce::juce_dsp)
   cua_effect(Fuzion Fzon Dynamics LIBS juce::juce_dsp)
-  cua_effect(Eclipze Eclz Analyzer LIBS juce::juce_dsp DEFS JUCE_USE_MP3AUDIOFORMAT=1)
-  cua_effect(Quazar Qzar "" MIDI)
-  # Note input only. Avoid adding thousands of MIDI CC automation parameters.
-  target_compile_definitions(Quazar PUBLIC JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
   cua_effect(Implozion Iplz Reverb MIDI DEFS JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
   if(CHAINEDUP_BUILD_TESTS)
     add_test(NAME implozion_state COMMAND ImplozionSnapshot --test-state)
   endif()
-  cua_effect(Pryzm Pryz Tools STATE_TESTS DEFS JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
   cua_effect(Starburzt Sbzt Dynamics EXTRA_SOURCES plugins/starburzt/plugin/StarburztDisplay.cpp)
   cua_effect(Chronoz Crnz "Pitch Shift" STATE_TESTS INCLUDES plugins/chronoz/plugin)
   target_compile_definitions(Chronoz PUBLIC JUCE_DISPLAY_SPLASH_SCREEN=0)
@@ -451,101 +354,4 @@ if(CHAINEDUP_BUILD_PLUGINS)
     DEFS JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
   target_compile_definitions(VaultzSnapshot PRIVATE VAULTZ_SNAPSHOT_BUILD=1)
 
-  # ---------------------------------------------------------------- SEIZMIC Main Instrument (VST3 + AU aumu)
-  set(SEIZMIC_UI_SOURCES
-    plugins/seizmic/plugin/SeizmicFavorites.cpp
-    plugins/seizmic/plugin/SeizmicProcessor.cpp
-    plugins/seizmic/plugin/SeizmicEditor.cpp
-    ${editor_sources})
-  set(SEIZMIC_COMMON_DEFS
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
-
-  juce_add_plugin(Seizmic
-    PRODUCT_NAME "SEIZMIC"
-    COMPANY_NAME "Chained Up Audio"
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/seizmic.png"
-    BUNDLE_ID "com.chainedupaudio.seizmic"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Szmc
-    FORMATS ${CHAINEDUP_FORMATS}
-    IS_SYNTH TRUE
-    NEEDS_MIDI_INPUT TRUE
-    NEEDS_MIDI_OUTPUT TRUE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
-    VST3_CATEGORIES Instrument Synth
-    AU_MAIN_TYPE kAudioUnitType_MusicDevice
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  target_compile_definitions(Seizmic PUBLIC SEIZMIC_IS_FX=0 SEIZMIC_IS_AU_MIDIFX=0)
-
-  # ---------------------------------------------------------------- SEIZMIC FX VST3 (Ableton Live / FL / Bitwig / Cubase / Reaper)
-  # Ableton Live requires VST3 MIDI generators to declare IS_SYNTH TRUE, IS_MIDI_EFFECT FALSE,
-  # and expose a dummy silent stereo output bus so it loads on a MIDI track and appears in Track MIDI From.
-  juce_add_plugin(SeizmicFxVst3
-    PRODUCT_NAME "SEIZMIC FX"
-    COMPANY_NAME "Chained Up Audio"
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/seizmic.png"
-    BUNDLE_ID "com.chainedupaudio.seizmic.fx.vst3"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Szmx
-    FORMATS VST3
-    IS_SYNTH TRUE
-    NEEDS_MIDI_INPUT TRUE
-    NEEDS_MIDI_OUTPUT TRUE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    VST3_CATEGORIES Instrument Tools
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  target_compile_definitions(SeizmicFxVst3 PUBLIC SEIZMIC_IS_FX=1 SEIZMIC_IS_AU_MIDIFX=0)
-
-  # ---------------------------------------------------------------- SEIZMIC FX AU (Logic Pro / MainStage MIDI FX aumi)
-  if(APPLE)
-    juce_add_plugin(SeizmicFxAu
-      PRODUCT_NAME "SEIZMIC FX"
-      COMPANY_NAME "Chained Up Audio"
-      ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/seizmic.png"
-      BUNDLE_ID "com.chainedupaudio.seizmic.fx.au"
-      PLUGIN_MANUFACTURER_CODE Chup
-      PLUGIN_CODE Szmm
-      FORMATS AU
-      IS_SYNTH FALSE
-      NEEDS_MIDI_INPUT TRUE
-      NEEDS_MIDI_OUTPUT TRUE
-      IS_MIDI_EFFECT TRUE
-      EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-      AU_MAIN_TYPE kAudioUnitType_MIDIProcessor
-      COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-    target_compile_definitions(SeizmicFxAu PUBLIC SEIZMIC_IS_FX=1 SEIZMIC_IS_AU_MIDIFX=1)
-  endif()
-
-  foreach(target Seizmic SeizmicFxVst3 SeizmicFxAu)
-    if(TARGET ${target})
-      target_sources(${target} PRIVATE ${SEIZMIC_UI_SOURCES})
-      target_include_directories(${target} PRIVATE plugins/seizmic/plugin ${CHAINEDUP_SHARED_DIR})
-      target_compile_definitions(${target} PUBLIC ${SEIZMIC_COMMON_DEFS})
-      target_link_libraries(${target} PRIVATE seizmic_core juce::juce_audio_utils cua_v6_data
-        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
-    endif()
-  endforeach()
-
-  juce_add_console_app(SeizmicSnapshot PRODUCT_NAME "seizmic-snapshot")
-  target_sources(SeizmicSnapshot PRIVATE plugins/seizmic/tools/seizmic-snapshot.cpp ${SEIZMIC_UI_SOURCES})
-  target_include_directories(SeizmicSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugins/seizmic/plugin ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(SeizmicSnapshot PRIVATE
-    ${SEIZMIC_COMMON_DEFS}
-    JucePlugin_Name="SEIZMIC"
-    SEIZMIC_IS_FX=0
-    SEIZMIC_IS_AU_MIDIFX=0
-    SEIZMIC_SNAPSHOT_BUILD=1
-    JUCE_MODAL_LOOPS_PERMITTED=1)
-  target_link_libraries(SeizmicSnapshot PRIVATE
-    seizmic_core juce::juce_audio_utils cua_v6_data
-    juce::juce_recommended_config_flags)
-
-  if(CHAINEDUP_BUILD_TESTS)
-    add_test(NAME seizmic_midi_timing COMMAND SeizmicSnapshot --test-midi-timing)
-  endif()
 endif()
