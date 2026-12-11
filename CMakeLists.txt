@@ -898,6 +898,10 @@ if(CHAINEDUP_BUILD_PLUGINS)
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 
+  if(CHAINEDUP_BUILD_TESTS)
+    add_test(NAME seizmic_midi_timing COMMAND SeizmicSnapshot --test-midi-timing)
+  endif()
+
   # ---------------------------------------------------------------- CHRONOZ plug-in (VST3 + AU)
   juce_add_plugin(Chronoz
     VERSION ${CHAINEDUP_VERSION_CHRONOZ}
