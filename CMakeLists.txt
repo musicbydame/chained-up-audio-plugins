@@ -365,415 +365,98 @@ if(CHAINEDUP_BUILD_PLUGINS)
     assets/icons/v6/seizmic-96.png assets/icons/v6/starburzt-96.png assets/icons/v6/tranzit-96.png
     assets/icons/v6/vaultz-96.png)
   set_target_properties(cua_v6_data PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  set(CHAINEDUP_V6_SOURCES shared/ChainedUpV6.cpp shared/ChainedUpPresets.cpp)
+  set(editor_sources shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
+                     shared/ChainedUpPresets.cpp shared/ChainedUpV6.cpp)
 
-  # ---------------------------------------------------------------- UMBRA plug-in
-  juce_add_plugin(Umbra
-    PRODUCT_NAME "UMBRA"
-    COMPANY_NAME "Chained Up Audio"
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/umbra.png"
-    BUNDLE_ID "com.chainedupaudio.umbra"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Umbr
-    FORMATS ${CHAINEDUP_FORMATS}
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
-    NEEDS_MIDI_OUTPUT FALSE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    VST3_CATEGORIES Fx EQ
-    AU_MAIN_TYPE kAudioUnitType_Effect
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
+  # Build each effect, its snapshot tool and any session tests from the same sources.
+  function(cua_effect target code category)
+    cmake_parse_arguments(FX "MIDI;FOCUS;STATE_TESTS" "PREFIX" "EXTRA_SOURCES;DEFS;LIBS;INCLUDES" ${ARGN})
+    if(FX_UNPARSED_ARGUMENTS OR FX_KEYWORDS_MISSING_VALUES)
+      message(FATAL_ERROR "Invalid build arguments for ${target}: ${FX_UNPARSED_ARGUMENTS} ${FX_KEYWORDS_MISSING_VALUES}")
+    endif()
+    string(TOLOWER "${target}" id)
+    string(TOUPPER "${target}" product)
+    if(NOT FX_PREFIX)
+      set(FX_PREFIX ${target})
+    endif()
+    set(au_type kAudioUnitType_Effect)
+    if(FX_MIDI)
+      set(au_type kAudioUnitType_MusicEffect)
+    endif()
+    juce_add_plugin(${target}
+      PRODUCT_NAME "${product}"
+      COMPANY_NAME "Chained Up Audio"
+      ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/${id}.png"
+      BUNDLE_ID "com.chainedupaudio.${id}"
+      PLUGIN_MANUFACTURER_CODE Chup
+      PLUGIN_CODE ${code}
+      FORMATS ${CHAINEDUP_FORMATS}
+      IS_SYNTH FALSE
+      NEEDS_MIDI_INPUT ${FX_MIDI}
+      NEEDS_MIDI_OUTPUT FALSE
+      IS_MIDI_EFFECT FALSE
+      EDITOR_WANTS_KEYBOARD_FOCUS ${FX_FOCUS}
+      VST3_CATEGORIES Fx ${category}
+      AU_MAIN_TYPE ${au_type}
+      COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
 
-  set(UMBRA_UI_SOURCES
-    plugins/umbra/plugin/PluginProcessor.cpp
-    plugins/umbra/plugin/PluginEditor.cpp
-    plugins/umbra/plugin/SpectrumDisplay.cpp
-    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
-    shared/ChainedUpPresets.cpp ${CHAINEDUP_V6_SOURCES})
-  target_sources(Umbra PRIVATE ${UMBRA_UI_SOURCES})
-  target_include_directories(Umbra PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(Umbra PUBLIC
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0
-    CHAINEDUP_ENABLE_LICENSING=$<BOOL:${CHAINEDUP_ENABLE_LICENSING}>)
-  target_link_libraries(Umbra
-    PRIVATE
-      umbra_core
-      cua_v6_data
-      juce::juce_audio_utils
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
+    set(sources plugins/${id}/plugin/${FX_PREFIX}Processor.cpp
+                plugins/${id}/plugin/${FX_PREFIX}Editor.cpp
+                ${FX_EXTRA_SOURCES} ${editor_sources})
+    set(includes ${FX_INCLUDES} ${CHAINEDUP_SHARED_DIR})
+    set(defs JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 ${FX_DEFS})
+    set(libs ${id}_core juce::juce_audio_utils ${FX_LIBS} cua_v6_data)
+    target_sources(${target} PRIVATE ${sources})
+    target_include_directories(${target} PRIVATE ${includes})
+    target_compile_definitions(${target} PUBLIC ${defs} JUCE_VST3_CAN_REPLACE_VST2=0)
+    target_link_libraries(${target} PRIVATE ${libs}
+      PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
-  juce_add_console_app(UmbraSnapshot PRODUCT_NAME "umbra-snapshot")
-  target_sources(UmbraSnapshot PRIVATE plugins/umbra/tools/umbra-snapshot.cpp ${UMBRA_UI_SOURCES})
-  target_include_directories(UmbraSnapshot PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(UmbraSnapshot PRIVATE
-    JucePlugin_Name="UMBRA"
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0)
-  target_link_libraries(UmbraSnapshot PRIVATE
-    umbra_core
-    cua_v6_data
-    juce::juce_audio_utils
-    juce::juce_opengl # CUA_OPENGL=1: GPU-rendering experiment in --fps; the plug-in itself does not use it
-    juce::juce_recommended_config_flags)
+    set(tool_defs ${defs} JucePlugin_Name="${product}" JUCE_MODAL_LOOPS_PERMITTED=1)
+    juce_add_console_app(${target}Snapshot PRODUCT_NAME "${id}-snapshot")
+    target_sources(${target}Snapshot PRIVATE plugins/${id}/tools/${id}-snapshot.cpp ${sources})
+    target_include_directories(${target}Snapshot PRIVATE ${includes})
+    target_compile_definitions(${target}Snapshot PRIVATE ${tool_defs})
+    target_link_libraries(${target}Snapshot PRIVATE ${libs} juce::juce_recommended_config_flags)
 
-  if(CHAINEDUP_BUILD_TESTS)
-    # the real processor: old sessions and V6 defaults
-    juce_add_console_app(UmbraStateTests PRODUCT_NAME "umbra_state_tests")
-    target_sources(UmbraStateTests PRIVATE plugins/umbra/tests/test_state.cpp shared/testing/main.cpp ${UMBRA_UI_SOURCES})
-    target_include_directories(UmbraStateTests PRIVATE ${CHAINEDUP_SHARED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/shared/testing)
-    target_compile_definitions(UmbraStateTests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_Name="UMBRA" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-    target_link_libraries(UmbraStateTests PRIVATE umbra_core cua_v6_data juce::juce_audio_utils juce::juce_recommended_config_flags)
-    add_test(NAME umbra_state_tests COMMAND UmbraStateTests)
-  endif()
+    if(CHAINEDUP_BUILD_TESTS AND FX_STATE_TESTS)
+      juce_add_console_app(${target}StateTests PRODUCT_NAME "${id}_state_tests")
+      target_sources(${target}StateTests PRIVATE plugins/${id}/tests/test_state.cpp shared/testing/main.cpp ${sources})
+      target_include_directories(${target}StateTests PRIVATE ${includes} ${CHAINEDUP_SHARED_TEST_DIR})
+      target_compile_definitions(${target}StateTests PRIVATE ${tool_defs})
+      target_link_libraries(${target}StateTests PRIVATE ${libs} juce::juce_recommended_config_flags)
+      add_test(NAME ${id}_state_tests COMMAND ${target}StateTests)
+    endif()
+  endfunction()
 
-  # ---------------------------------------------------------------- TRANZIT plug-in
-  juce_add_plugin(Tranzit
-    PRODUCT_NAME "TRANZIT"
-    COMPANY_NAME "Chained Up Audio"
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/tranzit.png"
-    BUNDLE_ID "com.chainedupaudio.tranzit"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Tzit
-    FORMATS ${CHAINEDUP_FORMATS}
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
-    NEEDS_MIDI_OUTPUT FALSE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    VST3_CATEGORIES Fx Dynamics
-    AU_MAIN_TYPE kAudioUnitType_Effect
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  set(TRANZIT_UI_SOURCES
-    plugins/tranzit/plugin/TranzitProcessor.cpp
-    plugins/tranzit/plugin/TranzitEditor.cpp
-    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES})
-  target_sources(Tranzit PRIVATE ${TRANZIT_UI_SOURCES})
-  target_include_directories(Tranzit PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(Tranzit PUBLIC
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0)
-  target_link_libraries(Tranzit
-    PRIVATE
-      tranzit_core
-      juce::juce_audio_utils
-      juce::juce_dsp
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
-
-  juce_add_console_app(TranzitSnapshot PRODUCT_NAME "tranzit-snapshot")
-  target_sources(TranzitSnapshot PRIVATE plugins/tranzit/tools/tranzit-snapshot.cpp ${TRANZIT_UI_SOURCES})
-  target_include_directories(TranzitSnapshot PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(TranzitSnapshot PRIVATE
-    JucePlugin_Name="TRANZIT"
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0)
-  target_link_libraries(TranzitSnapshot PRIVATE
-    tranzit_core
-    juce::juce_audio_utils
-    juce::juce_dsp
-    juce::juce_recommended_config_flags)
-
-  # ---------------------------------------------------------------- FUZION plug-in
-  juce_add_plugin(Fuzion
-    PRODUCT_NAME "FUZION"
-    COMPANY_NAME "Chained Up Audio"
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/fuzion.png"
-    BUNDLE_ID "com.chainedupaudio.fuzion"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Fzon
-    FORMATS ${CHAINEDUP_FORMATS}
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
-    NEEDS_MIDI_OUTPUT FALSE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    VST3_CATEGORIES Fx Dynamics
-    AU_MAIN_TYPE kAudioUnitType_Effect
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  set(FUZION_UI_SOURCES
-    plugins/fuzion/plugin/FuzionProcessor.cpp
-    plugins/fuzion/plugin/FuzionEditor.cpp
-    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
-    shared/ChainedUpPresets.cpp)
-  target_sources(Fuzion PRIVATE ${FUZION_UI_SOURCES})
-  target_include_directories(Fuzion PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(Fuzion PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-  target_link_libraries(Fuzion
-    PRIVATE
-      fuzion_core
-      juce::juce_audio_utils
-      juce::juce_dsp
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
-
-  juce_add_console_app(FuzionSnapshot PRODUCT_NAME "fuzion-snapshot")
-  target_sources(FuzionSnapshot PRIVATE plugins/fuzion/tools/fuzion-snapshot.cpp ${FUZION_UI_SOURCES})
-  target_include_directories(FuzionSnapshot PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(FuzionSnapshot PRIVATE JucePlugin_Name="FUZION" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-  target_link_libraries(FuzionSnapshot PRIVATE
-    fuzion_core
-    juce::juce_audio_utils
-    juce::juce_dsp
-    juce::juce_recommended_config_flags)
-
-  # ---------------------------------------------------------------- ECLIPZE plug-in
-  juce_add_plugin(Eclipze
-    PRODUCT_NAME "ECLIPZE"
-    COMPANY_NAME "Chained Up Audio"
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/eclipze.png"
-    BUNDLE_ID "com.chainedupaudio.eclipze"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Eclz
-    FORMATS ${CHAINEDUP_FORMATS}
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
-    NEEDS_MIDI_OUTPUT FALSE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    VST3_CATEGORIES Fx Analyzer
-    AU_MAIN_TYPE kAudioUnitType_Effect
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  set(ECLIPZE_UI_SOURCES
-    plugins/eclipze/plugin/EclipzeProcessor.cpp
-    plugins/eclipze/plugin/EclipzeEditor.cpp
-    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES})
-  set(ECLIPZE_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
-  target_sources(Eclipze PRIVATE ${ECLIPZE_UI_SOURCES})
-  target_include_directories(Eclipze PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(Eclipze PUBLIC ${ECLIPZE_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
-  target_link_libraries(Eclipze
-    PRIVATE
-      eclipze_core
-      juce::juce_audio_utils
-      juce::juce_dsp
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
-
-  juce_add_console_app(EclipzeSnapshot PRODUCT_NAME "eclipze-snapshot")
-  target_sources(EclipzeSnapshot PRIVATE plugins/eclipze/tools/eclipze-snapshot.cpp ${ECLIPZE_UI_SOURCES})
-  target_include_directories(EclipzeSnapshot PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(EclipzeSnapshot PRIVATE ${ECLIPZE_DEFS} JucePlugin_Name="ECLIPZE" JUCE_MODAL_LOOPS_PERMITTED=1)
-  target_link_libraries(EclipzeSnapshot PRIVATE
-    eclipze_core
-    juce::juce_audio_utils
-    juce::juce_dsp
-    juce::juce_recommended_config_flags)
-
-  # ---------------------------------------------------------------- QUAZAR plug-in
-  juce_add_plugin(Quazar
-    PRODUCT_NAME "QUAZAR"
-    COMPANY_NAME "Chained Up Audio"
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/quazar.png"
-    BUNDLE_ID "com.chainedupaudio.quazar"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Qzar
-    FORMATS ${CHAINEDUP_FORMATS}
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT TRUE
-    NEEDS_MIDI_OUTPUT FALSE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    VST3_CATEGORIES Fx
-    AU_MAIN_TYPE kAudioUnitType_MusicEffect
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  set(QUAZAR_UI_SOURCES
-    plugins/quazar/plugin/QuazarProcessor.cpp
-    plugins/quazar/plugin/QuazarEditor.cpp
-    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES})
-  target_sources(Quazar PRIVATE ${QUAZAR_UI_SOURCES})
-  target_include_directories(Quazar PRIVATE ${CHAINEDUP_SHARED_DIR})
-  # QUAZAR reads MIDI notes only: no hidden MIDI CC parameters (JUCE adds ~2,000 by default, and
-  # automating many at once could grow the MIDI buffer on the audio thread)
-  target_compile_definitions(Quazar PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
-  target_link_libraries(Quazar
-    PRIVATE
-      quazar_core
-      juce::juce_audio_utils
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
-
-  juce_add_console_app(QuazarSnapshot PRODUCT_NAME "quazar-snapshot")
-  target_sources(QuazarSnapshot PRIVATE plugins/quazar/tools/quazar-snapshot.cpp ${QUAZAR_UI_SOURCES})
-  target_include_directories(QuazarSnapshot PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(QuazarSnapshot PRIVATE JucePlugin_Name="QUAZAR" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-  target_link_libraries(QuazarSnapshot PRIVATE
-    quazar_core
-    juce::juce_audio_utils
-    juce::juce_recommended_config_flags)
-
-  # ---------------------------------------------------------------- IMPLOZION plug-in
-  juce_add_plugin(Implozion
-    PRODUCT_NAME "IMPLOZION"
-    COMPANY_NAME "Chained Up Audio"
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/implozion.png"
-    BUNDLE_ID "com.chainedupaudio.implozion"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Iplz
-    FORMATS ${CHAINEDUP_FORMATS}
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT TRUE
-    NEEDS_MIDI_OUTPUT FALSE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    VST3_CATEGORIES Fx Reverb
-    AU_MAIN_TYPE kAudioUnitType_MusicEffect
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  set(IMPLOZION_UI_SOURCES
-    plugins/implozion/plugin/ImplozionProcessor.cpp
-    plugins/implozion/plugin/ImplozionEditor.cpp
-    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
-    shared/ChainedUpPresets.cpp)
-  # MP3 for dropped samples; no hidden MIDI CC parameters (it only reads notes)
-  set(IMPLOZION_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
-  target_sources(Implozion PRIVATE ${IMPLOZION_UI_SOURCES})
-  target_include_directories(Implozion PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(Implozion PUBLIC ${IMPLOZION_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
-  target_link_libraries(Implozion
-    PRIVATE
-      implozion_core
-      juce::juce_audio_utils
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
-
-  juce_add_console_app(ImplozionSnapshot PRODUCT_NAME "implozion-snapshot")
-  target_sources(ImplozionSnapshot PRIVATE plugins/implozion/tools/implozion-snapshot.cpp ${IMPLOZION_UI_SOURCES})
-  target_include_directories(ImplozionSnapshot PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(ImplozionSnapshot PRIVATE ${IMPLOZION_DEFS} JucePlugin_Name="IMPLOZION" JUCE_MODAL_LOOPS_PERMITTED=1)
-  target_link_libraries(ImplozionSnapshot PRIVATE
-    implozion_core
-    juce::juce_audio_utils
-    juce::juce_recommended_config_flags)
-
+  cua_effect(Umbra Umbr EQ STATE_TESTS PREFIX Plugin EXTRA_SOURCES plugins/umbra/plugin/SpectrumDisplay.cpp)
+  target_compile_definitions(Umbra PUBLIC JUCE_DISPLAY_SPLASH_SCREEN=0)
+  target_link_libraries(UmbraSnapshot PRIVATE juce::juce_opengl) # --fps experiment only
+  cua_effect(Tranzit Tzit Dynamics LIBS juce::juce_dsp)
+  cua_effect(Fuzion Fzon Dynamics LIBS juce::juce_dsp)
+  cua_effect(Eclipze Eclz Analyzer LIBS juce::juce_dsp DEFS JUCE_USE_MP3AUDIOFORMAT=1)
+  cua_effect(Quazar Qzar "" MIDI)
+  # Note input only. Avoid adding thousands of MIDI CC automation parameters.
+  target_compile_definitions(Quazar PUBLIC JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
+  cua_effect(Implozion Iplz Reverb MIDI DEFS JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
   if(CHAINEDUP_BUILD_TESTS)
     add_test(NAME implozion_state COMMAND ImplozionSnapshot --test-state)
   endif()
-
-  # ---------------------------------------------------------------- PRYZM plug-in
-  juce_add_plugin(Pryzm
-    PRODUCT_NAME "PRYZM"
-    COMPANY_NAME "Chained Up Audio"
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/pryzm.png"
-    BUNDLE_ID "com.chainedupaudio.pryzm"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Pryz
-    FORMATS ${CHAINEDUP_FORMATS}
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
-    NEEDS_MIDI_OUTPUT FALSE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    VST3_CATEGORIES Fx Tools
-    AU_MAIN_TYPE kAudioUnitType_Effect
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  set(PRYZM_UI_SOURCES
-    plugins/pryzm/plugin/PryzmProcessor.cpp
-    plugins/pryzm/plugin/PryzmEditor.cpp
-    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
-    shared/ChainedUpPresets.cpp)
-  # MP3 for dropped vocals; no hidden MIDI CC parameters (it takes no MIDI)
-  set(PRYZM_DEFS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
-  target_sources(Pryzm PRIVATE ${PRYZM_UI_SOURCES})
-  target_include_directories(Pryzm PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(Pryzm PUBLIC ${PRYZM_DEFS} JUCE_VST3_CAN_REPLACE_VST2=0)
-  target_link_libraries(Pryzm
-    PRIVATE
-      pryzm_core
-      juce::juce_audio_utils
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
-
-  juce_add_console_app(PryzmSnapshot PRODUCT_NAME "pryzm-snapshot")
-  target_sources(PryzmSnapshot PRIVATE plugins/pryzm/tools/pryzm-snapshot.cpp ${PRYZM_UI_SOURCES})
-  target_include_directories(PryzmSnapshot PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(PryzmSnapshot PRIVATE ${PRYZM_DEFS} JucePlugin_Name="PRYZM" JUCE_MODAL_LOOPS_PERMITTED=1)
-  target_link_libraries(PryzmSnapshot PRIVATE
-    pryzm_core
-    juce::juce_audio_utils
-    juce::juce_recommended_config_flags)
-
-  if(CHAINEDUP_BUILD_TESTS)
-    # the real processor: session restore
-    juce_add_console_app(PryzmStateTests PRODUCT_NAME "pryzm_state_tests")
-    target_sources(PryzmStateTests PRIVATE plugins/pryzm/tests/test_state.cpp shared/testing/main.cpp ${PRYZM_UI_SOURCES})
-    target_include_directories(PryzmStateTests PRIVATE ${CHAINEDUP_SHARED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/shared/testing)
-    target_compile_definitions(PryzmStateTests PRIVATE ${PRYZM_DEFS} JucePlugin_Name="PRYZM" JUCE_MODAL_LOOPS_PERMITTED=1)
-    target_link_libraries(PryzmStateTests PRIVATE pryzm_core juce::juce_audio_utils juce::juce_recommended_config_flags)
-    add_test(NAME pryzm_state_tests COMMAND PryzmStateTests)
-  endif()
-
-  # ---------------------------------------------------------------- STARBURZT plug-in
-  juce_add_plugin(Starburzt
-    PRODUCT_NAME "STARBURZT"
-    COMPANY_NAME "Chained Up Audio"
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/starburzt.png"
-    BUNDLE_ID "com.chainedupaudio.starburzt"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Sbzt
-    FORMATS ${CHAINEDUP_FORMATS}
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
-    NEEDS_MIDI_OUTPUT FALSE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    VST3_CATEGORIES Fx Dynamics
-    AU_MAIN_TYPE kAudioUnitType_Effect
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  set(STARBURZT_UI_SOURCES
-    plugins/starburzt/plugin/StarburztProcessor.cpp
-    plugins/starburzt/plugin/StarburztEditor.cpp
-    plugins/starburzt/plugin/StarburztDisplay.cpp
-    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
-    shared/ChainedUpPresets.cpp)
-  target_sources(Starburzt PRIVATE ${STARBURZT_UI_SOURCES})
-  target_include_directories(Starburzt PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(Starburzt PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-  target_link_libraries(Starburzt
-    PRIVATE
-      starburzt_core
-      juce::juce_audio_utils
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
-
-  juce_add_console_app(StarburztSnapshot PRODUCT_NAME "starburzt-snapshot")
-  target_sources(StarburztSnapshot PRIVATE plugins/starburzt/tools/starburzt-snapshot.cpp ${STARBURZT_UI_SOURCES})
-  target_include_directories(StarburztSnapshot PRIVATE ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(StarburztSnapshot PRIVATE JucePlugin_Name="STARBURZT" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-  target_link_libraries(StarburztSnapshot PRIVATE
-    starburzt_core
-    juce::juce_audio_utils
-    juce::juce_recommended_config_flags)
+  cua_effect(Pryzm Pryz Tools STATE_TESTS DEFS JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
+  cua_effect(Starburzt Sbzt Dynamics EXTRA_SOURCES plugins/starburzt/plugin/StarburztDisplay.cpp)
+  cua_effect(Chronoz Crnz "Pitch Shift" STATE_TESTS INCLUDES plugins/chronoz/plugin)
+  target_compile_definitions(Chronoz PUBLIC JUCE_DISPLAY_SPLASH_SCREEN=0)
+  target_compile_definitions(ChronozSnapshot PRIVATE CHRONOZ_SNAPSHOT_BUILD=1)
+  cua_effect(Vaultz Vltz Tools FOCUS INCLUDES plugins/vaultz/plugin
+    DEFS JUCE_USE_MP3AUDIOFORMAT=1 JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+  target_compile_definitions(VaultzSnapshot PRIVATE VAULTZ_SNAPSHOT_BUILD=1)
 
   # ---------------------------------------------------------------- SEIZMIC Main Instrument (VST3 + AU aumu)
   set(SEIZMIC_UI_SOURCES
     plugins/seizmic/plugin/SeizmicFavorites.cpp
     plugins/seizmic/plugin/SeizmicProcessor.cpp
     plugins/seizmic/plugin/SeizmicEditor.cpp
-    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
-    shared/ChainedUpPresets.cpp)
+    ${editor_sources})
   set(SEIZMIC_COMMON_DEFS
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -796,17 +479,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     VST3_CATEGORIES Instrument Synth
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
     COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  target_sources(Seizmic PRIVATE ${SEIZMIC_UI_SOURCES})
-  target_include_directories(Seizmic PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugins/seizmic/plugin ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(Seizmic PUBLIC ${SEIZMIC_COMMON_DEFS} SEIZMIC_IS_FX=0 SEIZMIC_IS_AU_MIDIFX=0)
-  target_link_libraries(Seizmic
-    PRIVATE
-      seizmic_core
-      juce::juce_audio_utils
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
+  target_compile_definitions(Seizmic PUBLIC SEIZMIC_IS_FX=0 SEIZMIC_IS_AU_MIDIFX=0)
 
   # ---------------------------------------------------------------- SEIZMIC FX VST3 (Ableton Live / FL / Bitwig / Cubase / Reaper)
   # Ableton Live requires VST3 MIDI generators to declare IS_SYNTH TRUE, IS_MIDI_EFFECT FALSE,
@@ -826,17 +499,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     VST3_CATEGORIES Instrument Tools
     COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  target_sources(SeizmicFxVst3 PRIVATE ${SEIZMIC_UI_SOURCES})
-  target_include_directories(SeizmicFxVst3 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugins/seizmic/plugin ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(SeizmicFxVst3 PUBLIC ${SEIZMIC_COMMON_DEFS} SEIZMIC_IS_FX=1 SEIZMIC_IS_AU_MIDIFX=0)
-  target_link_libraries(SeizmicFxVst3
-    PRIVATE
-      seizmic_core
-      juce::juce_audio_utils
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
+  target_compile_definitions(SeizmicFxVst3 PUBLIC SEIZMIC_IS_FX=1 SEIZMIC_IS_AU_MIDIFX=0)
 
   # ---------------------------------------------------------------- SEIZMIC FX AU (Logic Pro / MainStage MIDI FX aumi)
   if(APPLE)
@@ -855,20 +518,19 @@ if(CHAINEDUP_BUILD_PLUGINS)
       EDITOR_WANTS_KEYBOARD_FOCUS FALSE
       AU_MAIN_TYPE kAudioUnitType_MIDIProcessor
       COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-    target_sources(SeizmicFxAu PRIVATE ${SEIZMIC_UI_SOURCES})
-    target_include_directories(SeizmicFxAu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugins/seizmic/plugin ${CHAINEDUP_SHARED_DIR})
-    target_compile_definitions(SeizmicFxAu PUBLIC ${SEIZMIC_COMMON_DEFS} SEIZMIC_IS_FX=1 SEIZMIC_IS_AU_MIDIFX=1)
-    target_link_libraries(SeizmicFxAu
-      PRIVATE
-        seizmic_core
-        juce::juce_audio_utils
-      PUBLIC
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
-        juce::juce_recommended_warning_flags)
+    target_compile_definitions(SeizmicFxAu PUBLIC SEIZMIC_IS_FX=1 SEIZMIC_IS_AU_MIDIFX=1)
   endif()
 
-  # ---------------------------------------------------------------- SEIZMIC Snapshot / Audit Tool
+  foreach(target Seizmic SeizmicFxVst3 SeizmicFxAu)
+    if(TARGET ${target})
+      target_sources(${target} PRIVATE ${SEIZMIC_UI_SOURCES})
+      target_include_directories(${target} PRIVATE plugins/seizmic/plugin ${CHAINEDUP_SHARED_DIR})
+      target_compile_definitions(${target} PUBLIC ${SEIZMIC_COMMON_DEFS})
+      target_link_libraries(${target} PRIVATE seizmic_core juce::juce_audio_utils cua_v6_data
+        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+    endif()
+  endforeach()
+
   juce_add_console_app(SeizmicSnapshot PRODUCT_NAME "seizmic-snapshot")
   target_sources(SeizmicSnapshot PRIVATE plugins/seizmic/tools/seizmic-snapshot.cpp ${SEIZMIC_UI_SOURCES})
   target_include_directories(SeizmicSnapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugins/seizmic/plugin ${CHAINEDUP_SHARED_DIR})
@@ -880,155 +542,10 @@ if(CHAINEDUP_BUILD_PLUGINS)
     SEIZMIC_SNAPSHOT_BUILD=1
     JUCE_MODAL_LOOPS_PERMITTED=1)
   target_link_libraries(SeizmicSnapshot PRIVATE
-    seizmic_core
-    juce::juce_audio_utils
+    seizmic_core juce::juce_audio_utils cua_v6_data
     juce::juce_recommended_config_flags)
 
   if(CHAINEDUP_BUILD_TESTS)
     add_test(NAME seizmic_midi_timing COMMAND SeizmicSnapshot --test-midi-timing)
   endif()
-
-  # ---------------------------------------------------------------- CHRONOZ plug-in (VST3 + AU)
-  juce_add_plugin(Chronoz
-    PRODUCT_NAME "CHRONOZ"
-    COMPANY_NAME "Chained Up Audio"
-    BUNDLE_ID "com.chainedupaudio.chronoz"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Crnz
-    FORMATS ${CHAINEDUP_FORMATS}
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
-    NEEDS_MIDI_OUTPUT FALSE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-    VST3_CATEGORIES Fx Pitch\ Shift
-    AU_MAIN_TYPE kAudioUnitType_Effect
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/chronoz.png"
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  set(CHRONOZ_UI_SOURCES
-    plugins/chronoz/plugin/ChronozProcessor.cpp
-    plugins/chronoz/plugin/ChronozEditor.cpp
-    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
-    shared/ChainedUpPresets.cpp)
-  target_sources(Chronoz PRIVATE ${CHRONOZ_UI_SOURCES})
-  target_include_directories(Chronoz PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/plugins/chronoz/plugin
-    ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(Chronoz PUBLIC
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0
-    CHAINEDUP_ENABLE_LICENSING=$<BOOL:${CHAINEDUP_ENABLE_LICENSING}>)
-  target_link_libraries(Chronoz
-    PRIVATE
-      chronoz_core
-      juce::juce_audio_utils
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
-
-  juce_add_console_app(ChronozSnapshot PRODUCT_NAME "chronoz-snapshot")
-  target_sources(ChronozSnapshot PRIVATE plugins/chronoz/tools/chronoz-snapshot.cpp ${CHRONOZ_UI_SOURCES})
-  target_include_directories(ChronozSnapshot PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/plugins/chronoz/plugin
-    ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(ChronozSnapshot PRIVATE
-    JucePlugin_Name="CHRONOZ"
-    CHRONOZ_SNAPSHOT_BUILD=1
-    JUCE_MODAL_LOOPS_PERMITTED=1
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0)
-  target_link_libraries(ChronozSnapshot PRIVATE
-    chronoz_core
-    juce::juce_audio_utils
-    juce::juce_recommended_config_flags)
-
-  if(CHAINEDUP_BUILD_TESTS)
-    # the real processor: session restore
-    juce_add_console_app(ChronozStateTests PRODUCT_NAME "chronoz_state_tests")
-    target_sources(ChronozStateTests PRIVATE plugins/chronoz/tests/test_state.cpp shared/testing/main.cpp ${CHRONOZ_UI_SOURCES})
-    target_include_directories(ChronozStateTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/plugins/chronoz/plugin ${CHAINEDUP_SHARED_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/shared/testing)
-    target_compile_definitions(ChronozStateTests PRIVATE JucePlugin_Name="CHRONOZ" JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-    target_link_libraries(ChronozStateTests PRIVATE chronoz_core juce::juce_audio_utils juce::juce_recommended_config_flags)
-    add_test(NAME chronoz_state_tests COMMAND ChronozStateTests)
-  endif()
-
-  # ---------------------------------------------------------------- VAULTZ plug-in (VST3 + AU)
-  juce_add_plugin(Vaultz
-    PRODUCT_NAME "VAULTZ"
-    COMPANY_NAME "Chained Up Audio"
-    BUNDLE_ID "com.chainedupaudio.vaultz"
-    PLUGIN_MANUFACTURER_CODE Chup
-    PLUGIN_CODE Vltz
-    FORMATS ${CHAINEDUP_FORMATS}
-    IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT FALSE
-    NEEDS_MIDI_OUTPUT FALSE
-    IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
-    VST3_CATEGORIES Fx Tools
-    AU_MAIN_TYPE kAudioUnitType_Effect
-    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/vaultz.png"
-    COPY_PLUGIN_AFTER_BUILD ${CHAINEDUP_INSTALL_PLUGINS})
-  set(VAULTZ_UI_SOURCES
-    plugins/vaultz/plugin/VaultzProcessor.cpp
-    plugins/vaultz/plugin/VaultzEditor.cpp
-    shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES})
-  set(VAULTZ_COMMON_DEFS
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_USE_MP3AUDIOFORMAT=1
-    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0
-    JUCE_DISPLAY_SPLASH_SCREEN=0)
-  target_sources(Vaultz PRIVATE ${VAULTZ_UI_SOURCES})
-  target_include_directories(Vaultz PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/plugins/vaultz/plugin
-    ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(Vaultz PUBLIC
-    ${VAULTZ_COMMON_DEFS}
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    CHAINEDUP_ENABLE_LICENSING=$<BOOL:${CHAINEDUP_ENABLE_LICENSING}>)
-  target_link_libraries(Vaultz
-    PRIVATE
-      vaultz_core
-      juce::juce_audio_utils
-    PUBLIC
-      juce::juce_recommended_config_flags
-      juce::juce_recommended_lto_flags
-      juce::juce_recommended_warning_flags)
-
-  juce_add_console_app(VaultzSnapshot PRODUCT_NAME "vaultz-snapshot")
-  target_sources(VaultzSnapshot PRIVATE plugins/vaultz/tools/vaultz-snapshot.cpp ${VAULTZ_UI_SOURCES})
-  target_include_directories(VaultzSnapshot PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/plugins/vaultz/plugin
-    ${CHAINEDUP_SHARED_DIR})
-  target_compile_definitions(VaultzSnapshot PRIVATE
-    ${VAULTZ_COMMON_DEFS}
-    JucePlugin_Name="VAULTZ"
-    VAULTZ_SNAPSHOT_BUILD=1
-    JUCE_MODAL_LOOPS_PERMITTED=1)
-  target_link_libraries(VaultzSnapshot PRIVATE
-    vaultz_core
-    juce::juce_audio_utils
-    juce::juce_recommended_config_flags)
-
-  # Studio V6 for every plug-in: the shared components, fonts and header marks
-  foreach(t Tranzit TranzitSnapshot Fuzion FuzionSnapshot Eclipze EclipzeSnapshot Quazar QuazarSnapshot
-            Implozion ImplozionSnapshot Pryzm PryzmSnapshot Starburzt StarburztSnapshot Seizmic SeizmicFxVst3
-            SeizmicSnapshot Chronoz ChronozSnapshot Vaultz VaultzSnapshot)
-    target_sources(${t} PRIVATE ${CHAINEDUP_V6_SOURCES})
-    target_link_libraries(${t} PRIVATE cua_v6_data)
-  endforeach()
-  if(TARGET SeizmicFxAu)
-    target_sources(SeizmicFxAu PRIVATE ${CHAINEDUP_V6_SOURCES})
-    target_link_libraries(SeizmicFxAu PRIVATE cua_v6_data)
-  endif()
-  foreach(t ChronozStateTests PryzmStateTests) # test builds only
-    if(TARGET ${t})
-      target_sources(${t} PRIVATE ${CHAINEDUP_V6_SOURCES})
-      target_link_libraries(${t} PRIVATE cua_v6_data)
-    endif()
-  endforeach()
 endif()
