@@ -845,6 +845,10 @@ Colour glowLitColour(float a) {
 }
 Colour glowCoreColour(float a) { return Colours::white.withAlpha(0.98f * sstepf(0.30f, 0.82f, a)); }
 Colour glowHaloColour(float a) { return col::cryoA(0.46f * sstepf(0.05f, 0.65f, a)); }
+// the thinner (weight < 1) lit line: two half-strength halo passes for a falloff instead of a solid
+// band, and a dimmer, cooler core so a sub-pixel white line doesn't shimmer
+Colour glowHaloSoftColour(float a) { return col::cryoA(0.24f * sstepf(0.05f, 0.65f, a)); }
+Colour glowCoreSoftColour(float a) { return Colour(236, 246, 255).withAlpha(0.82f * sstepf(0.30f, 0.86f, a)); }
 
 ColourGradient activityGradient(Rectangle<float> pl, const float* xs, const float* act, int n, Colour (*fn)(float)) {
     ColourGradient g(fn(act[0]), pl.getX(), 0, fn(act[n - 2]), pl.getRight(), 0, false);
@@ -910,14 +914,73 @@ void strokeActive(Graphics& g, Rectangle<float> pl, const float* xs, const float
     g.strokePath(p, PathStrokeType(width, PathStrokeType::curved, PathStrokeType::rounded));
 }
 
-void strokeGlowCurve(Graphics& g, Rectangle<float> pl, const float* xs, const float* ys, const float* act, int n, float width, bool halo) {
+void strokeGlowCurve(Graphics& g, Rectangle<float> pl, const float* xs, const float* ys, const float* act, int n, float width, bool halo, float weight) {
     // floors: where each pass's colour reaches zero alpha
-    if (halo) strokeActive(g, pl, xs, ys, act, n, 8.5f, 0.05f, glowHaloColour);
-    strokeActive(g, pl, xs, ys, act, n, width + 0.65f, 0.03f, glowLitColour);
-    strokeActive(g, pl, xs, ys, act, n, 1.25f, 0.30f, glowCoreColour);
+    if (weight >= 1.0f) {
+        if (halo) strokeActive(g, pl, xs, ys, act, n, 8.5f, 0.05f, glowHaloColour);
+        strokeActive(g, pl, xs, ys, act, n, width + 0.65f, 0.03f, glowLitColour);
+        strokeActive(g, pl, xs, ys, act, n, 1.25f, 0.30f, glowCoreColour);
+        return;
+    }
+    if (halo) {
+        strokeActive(g, pl, xs, ys, act, n, 8.5f * weight * 1.5f, 0.05f, glowHaloSoftColour);
+        strokeActive(g, pl, xs, ys, act, n, 8.5f * weight * 0.75f, 0.05f, glowHaloSoftColour);
+    }
+    strokeActive(g, pl, xs, ys, act, n, width + 0.65f * weight, 0.03f, glowLitColour);
+    strokeActive(g, pl, xs, ys, act, n, jmax(1.0f, 1.25f * weight), 0.30f, glowCoreSoftColour);
 }
 
 void smoothLines(Path& p, const float* xs, const float* ys, int n, bool startNew) { smoothSpan(p, xs, ys, n, 0, n - 1, startNew); }
+
+float litActivity(float inDb, float outDb) {
+    // a cut lights only where there is signal to cut (UMBRA's plot ends at -78 dB, so it never shows the floor)
+    const float cut = jlimit(0.0f, 1.0f, (inDb - outDb) / 4.5f) * sstepf(-84.0f, -60.0f, inDb);
+    const float boost = jlimit(0.0f, 1.0f, (outDb - inDb) / 5.0f) * sstepf(-68.0f, -32.0f, jmax(inDb, outDb));
+    return jmax(cut, boost);
+}
+
+namespace {
+// 1 inside, easing to 0 over 32 px towards a light limit that sits inside the plot (plot edges stay hard)
+float edgeFade(float x, Rectangle<float> PL, float xLo, float xHi) {
+    constexpr float w = 32.0f;
+    return (xLo > PL.getX() + 1 ? sstepf(xLo, xLo + w, x) : 1.0f) * (xHi < PL.getRight() - 1 ? 1.0f - sstepf(xHi - w, xHi, x) : 1.0f);
+}
+Colour crestColour(float a) { return col::rgba(205, 216, 232, 0.62f * sstepf(0.05f, 0.45f, a)); }
+} // namespace
+
+void litSpectrum(Graphics& g, Rectangle<float> PL, PocketGlow& pocket, const float* px, const float* yIn, const float* yOut,
+                 const float* gainDb, const float* act, int n, float xLo, float xHi, bool processing, float weight) {
+    if (n < 2) return;
+    Graphics::ScopedSaveState ss(g);
+    g.reduceClipRegion(PL.toNearestInt());
+
+    Path body; // input body
+    body.startNewSubPath(px[0], PL.getBottom());
+    smoothLines(body, px, yIn, n, false);
+    body.lineTo(px[n - 1], PL.getBottom());
+    body.closeSubPath();
+    ColourGradient bg(col::rgba(150, 165, 190, 0.11f), 0, PL.getY() + PL.getHeight() * 0.18f, Colours::transparentBlack, 0, PL.getBottom(), false);
+    bg.addColour(0.6, col::rgba(120, 135, 160, 0.045f));
+    g.setGradientFill(bg);
+    g.fillPath(body);
+
+    auto stroke = [&](const float* ys, Colour c, float w) {
+        Path p;
+        smoothLines(p, px, ys, n);
+        g.setColour(c);
+        g.strokePath(p, PathStrokeType(w));
+    };
+    stroke(yIn, col::rgba(154, 166, 186, 0.34f), 1.05f);
+    stroke(yOut, processing ? col::rgba(162, 174, 192, 0.58f) : col::rgba(214, 222, 234, 0.85f), 1.35f);
+
+    if (!processing || xHi <= xLo) return;
+    g.reduceClipRegion(Rectangle<float>(xLo, PL.getY(), xHi - xLo, PL.getHeight()).toNearestIntEdges());
+    std::vector<float> lit(act, act + n); // light fades out before a limit inside the plot instead of being cut off by the clip
+    for (int i = 0; i < n; ++i) lit[(size_t) i] *= edgeFade(px[i], PL, xLo, xHi);
+    strokeActive(g, PL, px, yIn, lit.data(), n, 1.2f, 0.05f, crestColour);
+    pocket.paint(g, PL, px, yIn, yOut, gainDb, n, xLo, xHi, lit.data(), 8.5f * weight, true);
+    strokeGlowCurve(g, PL, px, yOut, lit.data(), n, 1.6f * weight, false, weight);
+}
 
 String hzText(double f) {
     return f >= 1000.0 ? String(f / 1000.0, f >= 10000.0 ? 1 : 2) + " kHz" : String(roundToInt(f)) + " Hz";
@@ -1093,7 +1156,7 @@ const Strip& boostStrip() { static Strip s { { 0, 216, 245, 255, 0.88f }, { 0.28
 // then a waterfall below it (bleed), or a lift above it for an output boost. Rendered into one
 // bitmap at device resolution and drawn once.
 void PocketGlow::paint(Graphics& g, Rectangle<float> PL, const float* px, const float* yIn, const float* yOut, const float* gainDb,
-                       int P, float xLo, float xHi, const float* act) {
+                       int P, float xLo, float xHi, const float* act, float haloWidth, bool feather) {
     const float sc = jlimit(1.0f, 3.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
     const int W = roundToInt(PL.getWidth() * sc) + 2, H = roundToInt(PL.getHeight() * sc) + 2;
     if (img.getWidth() != W || img.getHeight() != H) { img = Image(Image::ARGB, W, H, true); dirty = {}; }
@@ -1133,18 +1196,20 @@ void PocketGlow::paint(Graphics& g, Rectangle<float> PL, const float* px, const 
         const float ga = jlimit(0.0f, 1.0f, -lerpf(gainDb[c], gainDb[c + 1], t) / 4.5f);
         const float drop = yo - yi;
         const int x0 = jmax(0, roundToInt(((float) x - PL.getX()) * sc)), x1 = jmin(W, roundToInt(((float) x + 1 - PL.getX()) * sc));
+        const float fade = feather ? edgeFade(fx, PL, xLo, xHi) : 1.0f;
         if (drop > 0.5f) {
-            const float s = jmax(sstep(0.5f, 22, drop), ga);
+            const float s = jmax(sstep(0.5f, 22, drop), ga) * fade;
             column(x0, x1, yi, drop, pocketStrip(), jlimit(0.0f, 1.0f, s * 0.96f));
             const float tail = 10 + ga * 28 + drop * 0.55f;
             column(x0, x1, yo, jmin(tail, PL.getBottom() - yo), bleedStrip(), jlimit(0.0f, 1.0f, s * 0.84f));
         } else if (drop < -0.5f) {
             const float lift = -drop;
-            column(x0, x1, yo, lift + 14, boostStrip(), jlimit(0.0f, 1.0f, 0.45f + lift / 26));
+            // feather: a lift fades in with its height instead of popping in at 45 %
+            column(x0, x1, yo, lift + 14, boostStrip(), jlimit(0.0f, 1.0f, 0.45f + lift / 26) * (feather ? sstep(0.5f, 6.0f, lift) * fade : 1.0f));
         }
     }
     if (act != nullptr) { // a round 8.5 px stroke of yOut: each column covers the discs centred near it
-        constexpr float R = 4.25f;
+        const float R = haloWidth * 0.5f;
         const int reach = (int) std::ceil(R * sc), a = jmax(0, (int) std::floor((xLo - PL.getX()) * sc)), b = jmin(W, (int) std::ceil((xHi - PL.getX()) * sc));
         thread_local std::vector<float> cy, ca;
         cy.resize((size_t) W); ca.resize((size_t) W);
@@ -1171,8 +1236,11 @@ void PocketGlow::paint(Graphics& g, Rectangle<float> PL, const float* px, const 
             }
             top = (top - PL.getY()) * sc; bot = (bot - PL.getY()) * sc;
             const int r0 = jlimit(0, H, (int) std::floor(top)), r1 = jlimit(0, H, (int) std::ceil(bot));
+            const float mid = (top + bot) * 0.5f, half = jmax(0.5f, (bot - top) * 0.5f);
             for (int ry = r0; ry < r1; ++ry) {
-                const float c = al * 255.0f * jlimit(0.0f, 1.0f, jmin((float) ry + 1.0f, bot) - jmax((float) ry, top));
+                // feather: brightest on the curve, easing to nothing at the halo's rim instead of a flat band
+                const float soft = feather ? 1.25f * (1.0f - sstep(0.0f, 1.0f, std::abs((float) ry + 0.5f - mid) / half)) : 1.0f;
+                const float c = jmin(255.0f, al * soft * 255.0f * jlimit(0.0f, 1.0f, jmin((float) ry + 1.0f, bot) - jmax((float) ry, top)));
                 auto* p = reinterpret_cast<PixelARGB*>(bd.getPixelPointer(i, ry));
                 p->setARGB((uint8) jmin(255.0f, c + p->getAlpha()), (uint8) jmin(255.0f, c * (72.0f / 255.0f) + p->getRed()),
                            (uint8) jmin(255.0f, c * (190.0f / 255.0f) + p->getGreen()), (uint8) jmin(255.0f, c + p->getBlue()));

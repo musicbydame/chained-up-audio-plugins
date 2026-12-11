@@ -91,8 +91,8 @@ private:
 };
 
 // The waveform view: time runs left to right, one bar (or the chosen length) wide, locked to
-// the host's beat while it plays. Two lanes: how deep the cut is, and the kick (purple) with the
-// bass in one lane, so you see the bass dip under each kick.
+// the host's beat while it plays. The kick (lit cryo) and the bass (silver) share one lane, so you
+// see the bass dip under each kick.
 class TranzitScope : public juce::Component {
 public:
     explicit TranzitScope(TranzitAudioProcessor&);
@@ -182,6 +182,7 @@ private:
     tranzit::ScopeFrame lastFrame;
     double lastMotion = 0.0; // when the engine's frames last changed (seconds)
     cua::spec::RedrawGate gate;
+    cua::AdaptiveRate rate;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };
 

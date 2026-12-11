@@ -353,20 +353,18 @@ void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const s
         g.drawText("LC " + String(roundToInt(lc)) + " Hz", Rectangle<float>(x + 5, p.getBottom() - 16, 80, 12), Justification::centredLeft, false);
     }
 
-    float xs[kSpecPoints], ys[kSpecPoints];
+    // UMBRA's look: calm contour and body, lit where the riser carries its energy
+    float xs[kSpecPoints], ys[kSpecPoints], sm[kSpecPoints], gain[kSpecPoints] {}, act[kSpecPoints];
+    cua::spec::smoothDisplay(sm, db.data(), kSpecPoints); // UMBRA's ERB smoothing
+    float peak = -200.0f;
+    for (int i = 0; i < kSpecPoints; ++i) peak = jmax(peak, sm[i]);
     for (int i = 0; i < kSpecPoints; ++i) {
         xs[i] = xPt(i);
-        ys[i] = yOf(db[(size_t) i]);
+        ys[i] = yOf(sm[i]);
+        const float t = jlimit(0.0f, 1.0f, (sm[i] - (peak - 30.0f)) / 24.0f); // the top 30 dB lights up
+        act[i] = t * t * (3 - 2 * t);
     }
-    Path line;
-    v6::smoothLines(line, xs, ys, kSpecPoints);
-    Path fill = line;
-    fill.lineTo(p.getRight(), p.getBottom());
-    fill.lineTo(p.getX(), p.getBottom());
-    fill.closeSubPath();
-    g.setGradientFill(ColourGradient(v6::col::cryoA(0.19f), 0, p.getY(), v6::col::cryoA(0.015f), 0, p.getBottom(), false));
-    g.fillPath(fill);
-    v6::strokeGlow(g, line, 1.0f);
+    v6::litSpectrum(g, p, pocket, xs, ys, ys, gain, act, kSpecPoints, p.getX(), p.getRight());
     g.restoreState();
     v6::stageFreqGrid(g, p, xOf);
 }

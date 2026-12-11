@@ -10,6 +10,7 @@ namespace v6 = cua::v6;
 namespace {
 constexpr double kWindowSeconds = 2.0;
 constexpr float kSpectrumTop = -6.0f, kSpectrumBottom = -96.0f;
+float sstep(float a, float b, float x) { const float t = jlimit(0.0f, 1.0f, (x - a) / (b - a)); return t * t * (3 - 2 * t); }
 
 float frequencyX(Rectangle<float> plot, double hz) {
     return plot.getX() + (float) (std::log10(hz / 20.0) / 3.0) * plot.getWidth();
@@ -98,8 +99,14 @@ void FzScope::tick(double now) {
         repaint(wavesArea().getSmallestIntegerContainer());
     if (wavesMoved)
         repaint(gainsArea().getSmallestIntegerContainer());
-    if (specMoved || markersMoved)
+    // the spectrum at UMBRA's rate: 60 fps while it moves fast, else 30 (the waves keep scrolling at 60)
+    specPending = specPending || specMoved || markersMoved;
+    const bool specFast = specRate.fps(now, specGate.motion() > 10.0f || markersMoved) > 30.0;
+    if (specPending && (specFast || now - lastSpecPaint > 1.0 / 30.0 - 0.004)) {
         repaint(spectrumArea().getSmallestIntegerContainer());
+        specPending = false;
+        lastSpecPaint = now;
+    }
     if (cohMoved)
         repaint(getWidth() - 172, 43, 152, 83);
 }
@@ -268,37 +275,24 @@ void FzScope::paintSpectrum(Graphics& g, Rectangle<float> p) {
     }
 
     if (specReady) {
-        const auto line = [&](const float* db) {
-            float x[kSpecPts], y[kSpecPts];
-            for (int i = 0; i < kSpecPts; ++i) {
-                x[i] = xPt(i);
-                y[i] = spectrumY(p, db[i]);
-            }
-            Path path;
-            v6::smoothLines(path, x, y, kSpecPts);
-            return path;
-        };
-        auto fillOf = [&](const Path& l) {
-            Path f = l;
-            f.lineTo(p.getRight(), p.getBottom());
-            f.lineTo(p.getX(), p.getBottom());
-            f.closeSubPath();
-            return f;
-        };
-        const Path topL = line(sTop), subL = line(sSub), outL = line(sOut);
-        const Path topF = fillOf(topL), subF = fillOf(subL);
-        g.setGradientFill(ColourGradient(v6::col::ink2.withAlpha(0.22f), 0.0f, p.getY(), Colours::transparentBlack, 0.0f, p.getBottom(), false));
-        g.fillPath(topF);
-        g.setGradientFill(ColourGradient(v6::col::cryo.withAlpha(0.38f), 0.0f, p.getY(), v6::col::cryo.withAlpha(0.04f), 0.0f, p.getBottom(), false));
-        g.fillPath(subF);
-        g.setColour(v6::col::ink1.withAlpha(0.26f));
-        g.strokePath(outL, PathStrokeType(1.0f, PathStrokeType::curved, PathStrokeType::rounded));
-        g.setColour(v6::col::ink2);
-        g.strokePath(topL, PathStrokeType(1.15f));
-        g.setColour(v6::col::cryoA(0.18f));
-        g.strokePath(subL, PathStrokeType(3.4f));
-        g.setColour(v6::col::cryoHi);
-        g.strokePath(subL, PathStrokeType(1.25f));
+        // UMBRA's look: the output as its calm contour and body, the top bass as a quiet line, and light
+        // only where the phase-locked sub carries the output
+        float x[kSpecPts], smOut[kSpecPts], smTop[kSpecPts], smSub[kSpecPts], yOut[kSpecPts], yTop[kSpecPts], gain[kSpecPts], act[kSpecPts];
+        cua::spec::smoothDisplay(smOut, sOut, kSpecPts);
+        cua::spec::smoothDisplay(smTop, sTop, kSpecPts);
+        cua::spec::smoothDisplay(smSub, sSub, kSpecPts);
+        for (int i = 0; i < kSpecPts; ++i) {
+            x[i] = xPt(i);
+            yOut[i] = spectrumY(p, smOut[i]);
+            yTop[i] = spectrumY(p, smTop[i]);
+            gain[i] = 0.0f;
+            act[i] = sstep(-9.0f, -1.0f, smSub[i] - smOut[i]) * sstep(-68.0f, -32.0f, smOut[i]);
+        }
+        v6::litSpectrum(g, p, pocket, x, yOut, yOut, gain, act, kSpecPts, p.getX(), p.getRight());
+        Path topL;
+        v6::smoothLines(topL, x, yTop, kSpecPts);
+        g.setColour(v6::col::rgba(154, 166, 186, 0.34f));
+        g.strokePath(topL, PathStrokeType(1.05f));
     }
 
     g.setColour(v6::col::white(0.26f));

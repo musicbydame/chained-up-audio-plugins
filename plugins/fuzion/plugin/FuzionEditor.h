@@ -50,6 +50,10 @@ private:
     long long specPos = -1, lastWritten = -1;
     bool specReady = false;
     cua::spec::RedrawGate specGate;
+    cua::v6::PocketGlow pocket;
+    cua::AdaptiveRate specRate;
+    bool specPending = false;
+    double lastSpecPaint = 0.0;
     cua::VBlank60 vblank { this, [this](double t) { tick(t); } };
 };
 

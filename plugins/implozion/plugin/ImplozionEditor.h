@@ -56,6 +56,7 @@ private:
 
     ImplozionAudioProcessor& proc;
     juce::Image backdrop;
+    cua::v6::PocketGlow pocket;
     float backdropScale = 0.0f;
     bool backdropDirty = true;
     int liveSerial = -1, sampleSerial = -1;

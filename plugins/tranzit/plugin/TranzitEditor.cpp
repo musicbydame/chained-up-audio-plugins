@@ -10,15 +10,17 @@ namespace col = cua::v6::col;
 // ------------------------------------------------------------------------------------ waveform view
 
 namespace {
+constexpr float kGlowWeight = 0.55f; // the lit line at about half UMBRA's thickness (owner's call)
 const Identifier kViewProp { "scopeView2" }; // 0 curve editor, 1 one bar, 2 two bars, 3 meter, 4 spectrum
-constexpr double kCutMaxDb = 24.0;
 const Rectangle<float> kPlot { 48, 44, 1068, 360 };       // UMBRA's plot rect
 const Rectangle<float> kMeterPlot = kPlot.withTrimmedRight(170);
 const Rectangle<float> kCurvePlot = kPlot.reduced(0, 8);  // end points stay easy to grab
-const Rectangle<float> kCutLane = kPlot.withHeight(72), kWaveLane = kPlot.withTrimmedTop(82);
+const Rectangle<float> kWaveLane = kPlot.reduced(0, 10);
 // UMBRA's signal colours: output white, input grey, what is taken out cryo. The kick is the one
 // signal UMBRA doesn't have: the amber of the V6 LEDs.
 const Colour kOut { 0xffeef2f7 }, kIn { 0xff7c8596 }, kKick { 0xfff2c14e }, kBase = col::rgba(162, 174, 192, 0.58f);
+// the waveforms' bass: silver, the spectrum's calm contours (input dimmer than output)
+const Colour kWaveIn = col::rgba(154, 166, 186, 1.0f), kWaveOut = col::rgba(214, 222, 234, 1.0f);
 float activityOf(float cutDb) { return jlimit(0.0f, 1.0f, cutDb / 4.5f); }
 Font labelFont() { return v6::sans(10.5f, 500, 0.1f); }
 } // namespace
@@ -208,6 +210,8 @@ void TranzitScope::tick() {
         for (const float* a : { spectrum.in, spectrum.out, spectrum.kick, spectrum.peak, spectrum.cut })
             gate.track(a, TzSpectrum::kPoints, 0.05f, -97.0f);
     const bool scrolling = (view == View::Meter && still < 3.2) || (view == View::Spectrum && still < 2.0);
+    // UMBRA's frame rate: 60 fps while something moves fast or the mouse is in, else 30 (easing is time-based)
+    vblank.setFps(rate.fps(nowZ, gate.motion() > 10.0f || hoverPos.x >= 0.0f || grab != Grab::None));
     if (gate.end() || framesMoved || scrolling) repaint();
 }
 
@@ -246,7 +250,7 @@ void TranzitScope::paintStatic(Graphics& g) const {
         for (int k = 0; k <= 4; ++k) v6::stageLine(g, p, yOfV((float) k / 4.0f), k % 2 == 0);
         const char* frac[] = { "0", "1/4", "1/2", "3/4" };
         for (int k = 0; k < 4; ++k) v6::stageScale(g, frac[k], xOfT((float) k / 4.0f), p.getBottom() + 15, Justification::horizontallyCentred);
-        v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { kKick, "KICK" }, { col::cryo, "CURVE" } });
+        v6::legend(g, 18, 13, { { kWaveOut, "OUTPUT" }, { kWaveIn, "INPUT" }, { col::cryo, "KICK" }, { col::cryoHi, "CURVE" } });
     } else if (view == View::Timeline) {
         const int sixteenths = roundToInt(beats * 4.0);
         for (int k = 0; k <= sixteenths; ++k) {
@@ -258,12 +262,7 @@ void TranzitScope::paintStatic(Graphics& g) const {
                            Justification::horizontallyCentred);
         }
         v6::stageLine(g, p, kWaveLane.getCentreY(), true);
-        for (int db : { 0, 12, 24 }) {
-            const float y = kCutLane.getY() + kCutLane.getHeight() * (float) db / (float) kCutMaxDb;
-            v6::stageLine(g, p, y, db != 12);
-            v6::stageScale(g, db == 0 ? String("CUT") : String(-db), p.getX() - 10, y, Justification::right);
-        }
-        v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { kKick, "KICK" }, { col::cryo, "CUT" } });
+        v6::legend(g, 18, 13, { { kWaveOut, "OUTPUT" }, { kWaveIn, "INPUT" }, { col::cryo, "KICK" } });
     } else if (view == View::Meter) {
         const auto m = kMeterPlot;
         for (int db = 0; db >= -60; db -= 12) {
@@ -311,40 +310,8 @@ void TranzitScope::paintHint(Graphics& g, const String& t, Point<float> centre) 
 }
 
 void TranzitScope::paintTimeline(Graphics& g) {
-    const auto lane = kCutLane;
     auto xOf = [](int i) { return kPlot.getX() + kPlot.getWidth() * ((float) i + 0.5f) / (float) kBins; };
     paintWaves(g, bins, lastBin, kWaveLane, 1.0f);
-
-    // the cut, hanging from the top of its lane, in runs of filled bins: a run is split at the
-    // write head so new and old data never join
-    constexpr int kStep = 4; // 2 px, on a fixed grid: it must not shift as the write head moves the run's start
-    std::vector<float> xs, ys, act;
-    for (int i = 0; i < kBins;) {
-        while (i < kBins && !bins[(size_t) i].set) ++i;
-        const int a = i;
-        while (i < kBins && bins[(size_t) i].set && !(i > a && i - 1 == lastBin)) ++i;
-        if (i - a < 2) continue;
-        Path line, fill;
-        xs.clear(); ys.clear(); act.clear();
-        float lastX = 0.0f;
-        for (int k = a, next; k < i; k = next) {
-            next = (k / kStep + 1) * kStep;
-            float c = 0.0f;
-            for (int m = k; m < jmin(i, next); ++m) c = jmax(c, -bins[(size_t) m].cut);
-            const float x = xOf(k), y = lane.getY() + lane.getHeight() * jmin(1.0f, c / (float) kCutMaxDb);
-            if (k == a) { line.startNewSubPath(x, y); fill.startNewSubPath(x, lane.getY()); } else line.lineTo(x, y);
-            fill.lineTo(x, y);
-            lastX = x;
-            xs.push_back(x); ys.push_back(y); act.push_back(activityOf(c));
-        }
-        fill.lineTo(lastX, lane.getY());
-        fill.closeSubPath();
-        g.setGradientFill(ColourGradient(col::cryoA(0.04f), 0, lane.getY(), col::rgba(155, 228, 255, 0.34f), 0, lane.getBottom(), false));
-        g.fillPath(fill);
-        g.setColour(kBase);
-        g.strokePath(line, PathStrokeType(1.1f));
-        v6::strokeGlowCurve(g, kPlot, xs.data(), ys.data(), act.data(), (int) xs.size(), 1.4f);
-    }
     if (lastBin >= 0) paintHead(g, xOf(lastBin));
 
     // sidechain hint (Audio mode only: Sync needs no sidechain)
@@ -460,17 +427,15 @@ void TranzitScope::mouseDoubleClick(const MouseEvent& e) {
     if (!editing) endCurveEdit();
 }
 
-// Each signal as a peak waveform: a dense min/max polygon, brighter at its edges. The bass before
-// ducking is a ghost behind what is left of it.
+// Each signal as a peak waveform in the spectrum's look: a faint body and a clean contour. The bass
+// is silver (the input a ghost behind what is left of it); the kick is lit cryo, glowing where loud.
 void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int last, Rectangle<float> lane, float alpha) {
-    constexpr int kStep = 3; // 1.5 px, on a fixed grid (see paintTimeline)
+    constexpr int kStep = 3; // 1.5 px, on a fixed grid: it must not shift as the write head moves the run's start
     auto xOf = [](int i) { return kPlot.getX() + kPlot.getWidth() * ((float) i + 0.5f) / (float) kBins; };
     const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
-    auto yv = [&](float v, float scale) { return mid - half * jlimit(-1.0f, 1.0f, v * scale); };
-    std::vector<Point<float>> under;
-    auto layer = [&](int a, int b, float scale, float Bin::* lo, float Bin::* hi, Colour c, float strength) {
-        under.clear();
-        Path peak;
+    std::vector<float> xs, top, bot, act;
+    auto layer = [&](int a, int b, float scale, float Bin::* lo, float Bin::* hi, Colour c, float body, float line, bool lit) {
+        xs.clear(); top.clear(); bot.clear(); act.clear();
         for (int i = a, next; i < b; i = next) {
             next = (i / kStep + 1) * kStep;
             float mn = from[(size_t) i].*lo, mx = from[(size_t) i].*hi;
@@ -478,25 +443,48 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
                 mn = jmin(mn, from[(size_t) k].*lo);
                 mx = jmax(mx, from[(size_t) k].*hi);
             }
-            if (i == a) peak.startNewSubPath(xOf(i), yv(mx, scale)); else peak.lineTo(xOf(i), yv(mx, scale));
-            under.push_back({ xOf(i), yv(mn, scale) + 0.6f });
+            const float vTop = jlimit(-1.0f, 1.0f, mx * scale), vBot = jlimit(-1.0f, 1.0f, mn * scale);
+            xs.push_back(xOf(i));
+            top.push_back(mid - half * vTop);
+            bot.push_back(mid - half * vBot + 0.6f);
+            act.push_back(alpha * alpha * 0.55f * jlimit(0.0f, 1.0f, (vTop - vBot) * 1.2f)); // a soft light, only where the kick is loud
         }
-        for (size_t k = under.size(); k-- > 0;) peak.lineTo(under[k]);
-        peak.closeSubPath();
-        const auto edge = c.withAlpha(strength * alpha);
-        ColourGradient pg(edge, 0, mid - half, edge, 0, mid + half, false);
-        pg.addColour(0.5, c.withAlpha(strength * 0.45f * alpha));
-        g.setGradientFill(pg);
-        g.fillPath(peak);
+        const int n = (int) xs.size();
+        if (n < 2) return;
+        for (int pass = 0; pass < 2; ++pass) { // 1-2-1 blur: the light swells along the kick instead of flickering per bin
+            float prev = act[0];
+            for (int k = 0; k < n; ++k) {
+                const float here = act[(size_t) k];
+                act[(size_t) k] = (prev + 2 * here + act[(size_t) jmin(n - 1, k + 1)]) * 0.25f;
+                prev = here;
+            }
+        }
+        Path upper, lower, fill;
+        v6::smoothLines(upper, xs.data(), top.data(), n);
+        v6::smoothLines(lower, xs.data(), bot.data(), n);
+        fill = upper;
+        for (int k = n; k-- > 0;) fill.lineTo(xs[(size_t) k], bot[(size_t) k]);
+        fill.closeSubPath();
+        ColourGradient fg(c.withAlpha(body * alpha), 0, mid - half, c.withAlpha(body * alpha), 0, mid + half, false);
+        fg.addColour(0.5, c.withAlpha(body * 0.25f * alpha));
+        g.setGradientFill(fg);
+        g.fillPath(fill);
+        g.setColour(c.withAlpha(line * alpha));
+        g.strokePath(upper, PathStrokeType(1.0f));
+        g.strokePath(lower, PathStrokeType(1.0f));
+        if (lit) {
+            v6::strokeGlowCurve(g, lane, xs.data(), top.data(), act.data(), n, 1.15f * kGlowWeight, alpha >= 1.0f, kGlowWeight); // no halo behind the curve editor
+            v6::strokeGlowCurve(g, lane, xs.data(), bot.data(), act.data(), n, 1.15f * kGlowWeight, alpha >= 1.0f, kGlowWeight);
+        }
     };
     for (int i = 0; i < kBins;) { // runs of filled bins, split at the write head
         while (i < kBins && !from[(size_t) i].set) ++i;
         const int a = i;
         while (i < kBins && from[(size_t) i].set && !(i > a && i - 1 == last)) ++i;
         if (i <= a) continue;
-        layer(a, i, bassScale, &Bin::inMin, &Bin::inMax, kIn, 0.42f);
-        layer(a, i, kickScale, &Bin::kickMin, &Bin::kickMax, kKick, 0.62f);
-        layer(a, i, bassScale, &Bin::outMin, &Bin::outMax, kOut, 0.80f);
+        layer(a, i, bassScale, &Bin::inMin, &Bin::inMax, kWaveIn, 0.10f, 0.30f, false);
+        layer(a, i, kickScale, &Bin::kickMin, &Bin::kickMax, col::cryo, 0.16f, 0.45f, true);
+        layer(a, i, bassScale, &Bin::outMin, &Bin::outMax, kWaveOut, 0.22f, 0.62f, false);
     }
 }
 
@@ -792,7 +780,9 @@ void TzSpectrum::update() {
     const double t = Time::getMillisecondCounterHiRes() / 1000.0;
     const float dt = lastTime > 0.0 ? (float) jlimit(0.0, 0.1, t - lastTime) : 0.0f;
     lastTime = t;
-    const float att = 1.0f - std::exp(-dt / 0.012f), rel = 1.0f - std::exp(-dt / 0.16f);
+    // UMBRA's: spectra 25 ms / 140 ms, the cut (its GR) 20 ms / 120 ms
+    const float att = 1.0f - std::exp(-dt / 0.025f), rel = 1.0f - std::exp(-dt / 0.14f);
+    const float cutAtt = 1.0f - std::exp(-dt / 0.02f), cutRel = 1.0f - std::exp(-dt / 0.12f);
     kickLevel = -120.0f;
     const float maxCut = proc.apvts.getRawParameterValue(TzIds::depth)->load(); // TRANZIT never cuts deeper
     for (int i = 0; i < kPoints; ++i) {
@@ -805,7 +795,7 @@ void TzSpectrum::update() {
         else peak[i] = jmax(peak[i] - 14.0f * dt, in[i]);
         // the cut: how far the out sits under the in, where there is bass to cut (not the noise floor)
         const float c = in[i] > -80.0f ? jlimit(0.0f, maxCut, in[i] - jmax(out[i], -100.0f)) : 0.0f;
-        cut[i] = !haveFrame ? c : cut[i] + (c - cut[i]) * (c > cut[i] ? att : rel);
+        cut[i] = !haveFrame ? c : cut[i] + (c - cut[i]) * (c > cut[i] ? cutAtt : cutRel);
         kickLevel = jmax(kickLevel, kick[i]);
     }
     haveFrame = true;
@@ -853,20 +843,25 @@ void TranzitScope::paintSpectrum(Graphics& g) {
         g.drawImage(spectrum.spectrogram(), p);
         g.setOpacity(1.0f);
 
+        // UMBRA's ERB smoothing (display only; readouts keep the raw values)
+        float smIn[N], smOut[N], smKick[N], smPeak[N], smCut[N];
+        cua::spec::smoothDisplay(smIn, sp.in, N);
+        cua::spec::smoothDisplay(smOut, sp.out, N);
+        cua::spec::smoothDisplay(smKick, sp.kick, N);
+        cua::spec::smoothDisplay(smPeak, sp.peak, N);
+        cua::spec::smoothERB(smCut, sp.cut, N, 1.25f * (float) N / 256.0f); // UMBRA's GR radius
         float xs[N], yIn[N], yOut[N], yKick[N], yPeak[N], yCut[N], gain[N], act[N];
         for (int i = 0; i < N; ++i) {
             xs[i] = p.getX() + (float) i / (float) (N - 1) * p.getWidth();
-            yIn[i] = yOf(sp.in[i]);
-            yOut[i] = yOf(jmin(sp.out[i], sp.in[i]));
-            yKick[i] = yOf(sp.kick[i]);
-            yPeak[i] = yOf(sp.peak[i]);
-            yCut[i] = p.getY() + jlimit(0.0f, kGrMax, sp.cut[i]) / kGrMax * grH;
-            gain[i] = -sp.cut[i];
-            act[i] = activityOf(sp.cut[i]);
+            yIn[i] = yOf(smIn[i]);
+            yOut[i] = yOf(jmin(smOut[i], smIn[i]));
+            yKick[i] = yOf(smKick[i]);
+            yPeak[i] = yOf(smPeak[i]);
+            yCut[i] = p.getY() + jlimit(0.0f, kGrMax, smCut[i]) / kGrMax * grH;
+            gain[i] = -smCut[i];
+            act[i] = activityOf(smCut[i]);
         }
-        Path in, out, kick, peak, cut;
-        v6::smoothLines(in, xs, yIn, N);
-        v6::smoothLines(out, xs, yOut, N);
+        Path kick, peak, cut;
         v6::smoothLines(peak, xs, yPeak, N);
         v6::smoothLines(cut, xs, yCut, N);
         auto closed = [&](const Path& line, float y) {
@@ -876,9 +871,6 @@ void TranzitScope::paintSpectrum(Graphics& g) {
             a.closeSubPath();
             return a;
         };
-        ColourGradient body(col::rgba(150, 165, 190, 0.11f), 0, p.getY() + p.getHeight() * 0.18f, col::rgba(150, 165, 190, 0.0f), 0, p.getBottom(), false);
-        g.setGradientFill(body);
-        g.fillPath(closed(in, p.getBottom()));
         if (sp.kickLevel > -90.0f) { // the kick on the sidechain
             v6::smoothLines(kick, xs, yKick, N);
             g.setGradientFill(ColourGradient(kKick.withAlpha(0.14f), 0, p.getY(), kKick.withAlpha(0.0f), 0, p.getBottom(), false));
@@ -888,18 +880,14 @@ void TranzitScope::paintSpectrum(Graphics& g) {
         }
         g.setColour(col::white(0.12f));
         g.strokePath(peak, PathStrokeType(1.0f));
-        g.setColour(col::rgba(154, 166, 186, 0.55f));
-        g.strokePath(in, PathStrokeType(1.05f));
-        g.setColour(kBase);
-        g.strokePath(out, PathStrokeType(1.35f));
-        pocket.paint(g, p, xs, yIn, yOut, gain, N, p.getX(), sx, act);
-        v6::strokeGlowCurve(g, p, xs, yOut, act, N, 1.6f, false);
+        v6::litSpectrum(g, p, pocket, xs, yIn, yOut, gain, act, N, p.getX(), sx, true, kGlowWeight); // UMBRA's look, thinner
 
         // cut per frequency, hanging from the top
-        ColourGradient cg(col::cryoA(0.03f), 0, p.getY(), col::rgba(155, 228, 255, 0.38f), 0, p.getY() + grH, false);
+        ColourGradient cg(col::cryoA(0.02f), 0, p.getY(), col::rgba(155, 228, 255, 0.28f), 0, p.getY() + grH, false);
+        cg.addColour(0.55, col::rgba(120, 210, 255, 0.10f)); // eases in instead of a straight ramp to a bright rim
         g.setGradientFill(cg);
         g.fillPath(closed(cut, p.getY()));
-        v6::strokeGlowCurve(g, p, xs, yCut, act, N, 1.15f);
+        v6::strokeGlowCurve(g, p, xs, yCut, act, N, 1.15f * kGlowWeight, true, kGlowWeight);
 
         // above the split nothing is touched: veiled, as UMBRA outside its range
         g.setColour(col::rgba(1, 2, 4, 0.58f));

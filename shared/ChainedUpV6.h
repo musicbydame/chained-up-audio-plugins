@@ -85,7 +85,7 @@ void strokeGlow(juce::Graphics&, const juce::Path&, float width, juce::Rectangle
 // The same over curve points, stroking only where each pass is visible: use this for live curves
 // (a glow stroked over its transparent stretches was half of UMBRA's paint time).
 void strokeGlowCurve(juce::Graphics&, juce::Rectangle<float> plot, const float* xs, const float* ys, const float* act, int n, float width,
-                     bool halo = true); // halo false: the curve already has one from PocketGlow
+                     bool halo = true, float weight = 1.0f); // halo false: the curve already has one from PocketGlow; weight scales halo and core
 // One such pass: the curve's stretches where act > floor, in the colours of fn(act).
 void strokeActive(juce::Graphics&, juce::Rectangle<float> plot, const float* xs, const float* ys, const float* act, int n, float width,
                   float floor, juce::Colour (*fn)(float));
@@ -105,11 +105,23 @@ void pill(juce::Graphics&, juce::Rectangle<float> plot, const juce::String&, flo
 class PocketGlow {
 public:
     void paint(juce::Graphics&, juce::Rectangle<float> plot, const float* px, const float* yIn, const float* yOut,
-               const float* gainDb, int n, float xLo, float xHi, const float* act = nullptr);
+               const float* gainDb, int n, float xLo, float xHi, const float* act = nullptr, float haloWidth = 8.5f,
+               bool feather = false); // feather: halo and lifts fade at their edges, light eases out before a limit inside the plot
 private:
     juce::Image img;
     juce::Rectangle<int> dirty;
 };
+// UMBRA's spectrum look for any plug-in (SpectrumDisplay::paint, steps 1-2): a faint body under the
+// input, calm silver input / output contours, and light only where the plug-in works: the input's
+// crest over a cut, the pocket / lift between input and output with the 8.5 px halo, and the lit
+// output curve. Light stays inside [xLo, xHi]. ys in plot coordinates; gainDb = output - input (dB)
+// per point; act 0..1 per point. processing false: the output is drawn as UMBRA's bypassed line, unlit.
+void litSpectrum(juce::Graphics&, juce::Rectangle<float> plot, PocketGlow&, const float* xs, const float* yIn, const float* yOut,
+                 const float* gainDb, const float* act, int n, float xLo, float xHi, bool processing = true,
+                 float weight = 1.0f); // weight < 1: a thinner lit line (halo, body and core) than UMBRA's
+// UMBRA's activity for a point: cuts light from 0 to 4.5 dB deep (above -84..-60 dB), boosts from 0 to 5 dB high (above -68..-32 dB).
+float litActivity(float inDb, float outDb);
+
 // Catmull-Rom through the points, as lines (2 per span): CoreGraphics strokes these far faster.
 void smoothLines(juce::Path&, const float* xs, const float* ys, int n, bool startNew = true); // 16 x 16 viewBox
 extern const char* const kIconSave;

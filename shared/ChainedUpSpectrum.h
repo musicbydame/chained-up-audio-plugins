@@ -47,21 +47,46 @@ inline void addSmooth(juce::Path& p, const juce::Point<float>* pts, int n, bool 
 // Removes raw FFT comb-tooth jitter while preserving narrow resonant/harmonic peaks.
 inline void smoothERB(float* dst, const float* src, int n, float baseRadius = 1.35f) {
     if (n <= 0) return;
-    for (int i = 0; i < n; ++i) {
-        const float u = n > 1 ? (float) i / (float) (n - 1) : 0.0f;
-        const float rad = baseRadius * (0.72f + 0.78f * u);
-        const int r = (int) std::ceil(rad * 2.2f);
-        float sum = 0.0f, wSum = 0.0f;
-        for (int k = -r; k <= r; ++k) {
-            const int j = juce::jlimit(0, n - 1, i + k);
-            const float t = (float) k / rad;
-            const float w = std::exp(-0.5f * t * t);
-            sum += src[j] * w;
-            wSum += w;
+    // The weights depend only on (n, baseRadius): computed once per pair (UI thread only), not
+    // thousands of exp() per frame. Same arithmetic as before, so the output is bit-identical.
+    struct Kernel { int n = 0; float radius = 0; std::vector<int> r; std::vector<float> w, wSum; };
+    thread_local std::array<Kernel, 8> cache;
+    thread_local int next = 0;
+    Kernel* kern = nullptr;
+    for (auto& c : cache) if (c.n == n && c.radius == baseRadius) { kern = &c; break; }
+    if (kern == nullptr) {
+        kern = &cache[(size_t) next];
+        next = (next + 1) % (int) cache.size();
+        kern->n = n; kern->radius = baseRadius;
+        kern->r.assign((size_t) n, 0); kern->wSum.assign((size_t) n, 0.0f); kern->w.clear();
+        for (int i = 0; i < n; ++i) {
+            const float u = n > 1 ? (float) i / (float) (n - 1) : 0.0f;
+            const float rad = baseRadius * (0.72f + 0.78f * u);
+            const int r = (int) std::ceil(rad * 2.2f);
+            kern->r[(size_t) i] = r;
+            float wSum = 0.0f;
+            for (int k = -r; k <= r; ++k) {
+                const float t = (float) k / rad;
+                const float w = std::exp(-0.5f * t * t);
+                kern->w.push_back(w);
+                wSum += w;
+            }
+            kern->wSum[(size_t) i] = wSum;
         }
+    }
+    const float* w = kern->w.data();
+    for (int i = 0; i < n; ++i) {
+        const int r = kern->r[(size_t) i];
+        float sum = 0.0f;
+        for (int k = -r; k <= r; ++k) sum += src[juce::jlimit(0, n - 1, i + k)] * *w++;
+        const float wSum = kern->wSum[(size_t) i];
         dst[i] = wSum > 0.0f ? (sum / wSum) : src[i];
     }
 }
+
+// UMBRA's display smoothing (1.45 points at its 256-point analysis) at any log-spaced point count,
+// so every spectrum view reads the same width per octave. Display only: readouts use the raw values.
+inline void smoothDisplay(float* dst, const float* src, int n) { smoothERB(dst, src, n, 1.45f * (float) n / 256.0f); }
 
 // Waveform / level columns as one filled outline: the top edge left to right, the bottom edge
 // back. Thin translucent rectangles side by side blend twice where they overlap and leave seams

@@ -91,8 +91,8 @@ private:
     float norm = 1.0f;
 };
 
-// Meter ballistics by elapsed time: fast rise, slower fall. first: jump straight to the target.
-inline void easeSpectrum(float* shown, const float* target, int n, float dt, bool first, float attack = 0.012f, float release = 0.16f) {
+// Spectrum ballistics by elapsed time, UMBRA's (25 ms rise, 140 ms fall). first: jump straight to the target.
+inline void easeSpectrum(float* shown, const float* target, int n, float dt, bool first, float attack = 0.025f, float release = 0.14f) {
     const float a = 1.0f - std::exp(-dt / attack), r = 1.0f - std::exp(-dt / release);
     for (int i = 0; i < n; ++i) shown[i] = first ? target[i] : shown[i] + (target[i] - shown[i]) * (target[i] > shown[i] ? a : r);
 }
