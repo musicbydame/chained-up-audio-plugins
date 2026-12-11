@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Package an unsigned macOS pre-release of Chained Up Audio Hub.app with all
-# 12 universal (arm64 + x86_64) plug-in products embedded inside the app bundle.
+# the catalog's universal (arm64 + x86_64) plug-in products embedded inside the app bundle.
 # Plug-ins are never distributed separately — testers activate what they own
 # and install directly from Chained Up Audio Hub.
 #
@@ -51,6 +51,7 @@ products="$(node -e '
   for (const { cmakeTarget, auCmakeTarget = cmakeTarget, productName } of plugins)
     console.log(cmakeTarget, auCmakeTarget, productName);
 ' "$ROOT_DIR/hub/catalog.json")"
+PLUGIN_COUNT="$(wc -l <<< "$products" | tr -d " ")"
 PLUGIN_TARGETS=()
 BUNDLES=()
 while read -r target au name; do
@@ -142,7 +143,7 @@ below lets it open.
 
 WHAT'S INSIDE
 -------------
-Chained Up Audio Hub, with all 12 plug-ins built in (VST3 + AU, Apple
+Chained Up Audio Hub, with all ${PLUGIN_COUNT} plug-ins built in (VST3 + AU, Apple
 Silicon and Intel). Nothing is installed until you choose it in the Hub.
 Works in Ableton Live, FL Studio (VST3) and Logic Pro (AU).
 The Hub app itself needs an Apple Silicon Mac (M1 or later).
