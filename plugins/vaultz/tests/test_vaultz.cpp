@@ -424,6 +424,35 @@ TEST(ScannerIncrementalCacheAndExporterNonDestructive) {
     CHECK(fs::exists(destDir / "Toolroom" / "Tech House Essentials [Tech House]" / "Loops" / "Tops" / "Stripped" / "TR_126_Top_01.wav"));
 }
 
+TEST(ExporterPreservesEqualSizeCollisionsAndRecognisesRepeatedCopies) {
+    using namespace vaultz;
+    TempDirGuard tmp("export_collision");
+    SampleRecord a;
+    a.displayName = "Kick";
+    a.extension = ".wav";
+    auto b = a;
+    a.filePath = (tmp.path / "a.wav").string();
+    b.filePath = (tmp.path / "b.wav").string();
+    std::ofstream(a.filePath) << "AAAA";
+    std::ofstream(b.filePath) << "BBBB";
+    std::atomic<bool> cancel {false};
+    constexpr auto layout = ExportLayout::AuthorPackBracketType;
+    for (auto mode : { ExportMode::CopyOnly, ExportMode::HardlinkOrCopy }) {
+        const auto dir = tmp.path / (mode == ExportMode::CopyOnly ? "copies" : "links");
+        const auto file = dir / LibraryExporter::relativeTargetPath(a, layout);
+        const auto other = file.parent_path() / "Kick_2.wav";
+        const auto first = LibraryExporter::exportOrganized({a, b}, dir.string(), layout, mode, cancel);
+        CHECK(first.copied + first.hardlinked == 2);
+        CHECK(first.failed == 0 && first.skippedExisting == 0);
+        const auto again = LibraryExporter::exportOrganized({b, a}, dir.string(), layout, mode, cancel);
+        CHECK(again.skippedExisting == 2 && again.failed == 0);
+        std::string original, second;
+        std::ifstream(file) >> original;
+        std::ifstream(other) >> second;
+        CHECK(original == "AAAA" && second == "BBBB");
+    }
+}
+
 TEST(SubTypesFromNames) {
     vaultz::HeaderInfo hdr;
     const auto at = [&](const std::string& path, bool cloud = false) { return vaultz::classifySample("/src/" + path, "/src", "T", cloud, hdr); };
@@ -553,7 +582,7 @@ TEST(AuditionEnginePassthroughTempoSyncAndBypass) {
     clip.L.assign(24000, 0.5f);
     clip.R.assign(24000, -0.5f);
 
-    eng.setClip(&clip, true);
+    eng.setClip(std::make_shared<vaultz::AuditionClip>(std::move(clip)), true);
 
     std::vector<float> outL(512, 0.1f), outR(512, -0.1f);
     vaultz::AuditionEngine::PlayParams p;
@@ -580,23 +609,33 @@ TEST(AuditionEnginePassthroughTempoSyncAndBypass) {
 
 // A replaced clip may only be freed once the audio thread has switched away from it, however
 // long the host waits between blocks.
-TEST(AuditionEngineReportsClipAdoptionOnlyAfterTheAudioThreadSwitches) {
+TEST(AuditionEngineKeepsOnlyActiveAndNewestPendingClipWhileSuspended) {
     vaultz::AuditionEngine eng;
     eng.prepare(48000.0, 64);
-    vaultz::AuditionClip a, b;
-    a.L.assign(4800, 0.5f);
-    b.L.assign(4800, 0.25f);
+    auto publish = [&](bool play) {
+        auto clip = std::make_shared<vaultz::AuditionClip>();
+        clip->L.assign(4800, 0.5f);
+        eng.setClip(clip, play);
+        return std::weak_ptr<vaultz::AuditionClip>(clip);
+    };
     std::vector<float> l(64, 0.0f), r(64, 0.0f);
     vaultz::AuditionEngine::PlayParams p;
-
-    const unsigned ga = eng.setClip(&a, true);
-    CHECK(!eng.clipAdopted(ga));
+    auto active = publish(true);
     eng.process(l.data(), r.data(), 64, p);
-    CHECK(eng.clipAdopted(ga));
+    CHECK(eng.isPlaying());
 
-    const unsigned gb = eng.setClip(&b, true); // `a` is now retired
-    for (int tick = 0; tick < 10; ++tick) CHECK(!eng.clipAdopted(gb)); // no block yet: `a` must stay alive
+    auto pending = publish(true);
+    for (int i = 0; i < 100; ++i) {
+        auto next = publish(false);
+        CHECK(pending.expired() && !active.expired());
+        pending = next;
+    }
     eng.process(l.data(), r.data(), 64, p);
-    CHECK(eng.clipAdopted(gb));
-    CHECK(eng.clipAdopted(ga));
+    CHECK(!eng.isPlaying()); // newest start flag followed the newest clip
+    CHECK(!active.expired()); // no destruction on the audio thread
+    eng.setClip(nullptr, false);
+    CHECK(active.expired() && !pending.expired());
+    eng.process(l.data(), r.data(), 64, p);
+    eng.setClip(nullptr, false);
+    CHECK(pending.expired());
 }

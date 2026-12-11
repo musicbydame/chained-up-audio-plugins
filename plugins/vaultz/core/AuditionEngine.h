@@ -1,6 +1,9 @@
 #pragma once
 
+#include "AnalysisTap.h"
+
 #include <atomic>
+#include <memory>
 #include <vector>
 
 namespace vaultz {
@@ -42,12 +45,9 @@ public:
     void prepare(double sampleRate, int maxBlockSize);
     void reset();
 
-    /// Lock-free handoff. Returns this handoff's generation: the clip it replaces may still be read by
-    /// the audio thread until clipAdopted(generation) is true, so keep the old clip alive until then.
-    unsigned setClip(const AuditionClip* clip, bool startNow);
-    bool clipAdopted(unsigned generation) const noexcept {
-        return static_cast<int>(adoptedClipGen_.load(std::memory_order_acquire) - generation) >= 0;
-    }
+    /// Single writer (message thread). Ownership stays in the mailbox until the audio
+    /// thread has switched away. Replaced requests are reclaimed on the writer only.
+    void setClip(std::shared_ptr<const AuditionClip> clip, bool startNow);
     void trigger();
     void stop();
     void seekNormalized(double norm01);
@@ -74,10 +74,11 @@ private:
     double hostSampleRate_ = 48000.0;
 
     // Lock-free command counters (message thread writes, audio thread polls)
-    std::atomic<const AuditionClip*> pendingClip_ { nullptr };
-    std::atomic<bool> pendingStartNow_ { false };
-    std::atomic<unsigned> clipGen_ { 0 };
-    std::atomic<unsigned> adoptedClipGen_ { 0 }; // audio thread: last generation it switched to
+    struct ClipRequest {
+        std::shared_ptr<const AuditionClip> clip;
+        bool startNow = false;
+    };
+    umbra::TripleBuffer<ClipRequest> clips_;
     std::atomic<unsigned> triggerGen_ { 0 };
     std::atomic<unsigned> stopGen_ { 0 };
     std::atomic<unsigned> seekGen_ { 0 };
@@ -85,7 +86,6 @@ private:
 
     // Audio-thread-only playback state
     const AuditionClip* activeClip_ = nullptr;
-    unsigned seenClipGen_ = 0;
     unsigned seenTriggerGen_ = 0;
     unsigned seenStopGen_ = 0;
     unsigned seenSeekGen_ = 0;

@@ -1,4 +1,5 @@
 #include "VaultzProcessor.h"
+#include <stdexcept>
 #include "VaultzEditor.h"
 #include "ChainedUpState.h"
 #include "SampleClassifier.h"
@@ -134,9 +135,6 @@ VaultzAudioProcessor::~VaultzAudioProcessor() {
     }
     decodeWake_.notify_one();
     if (decodeThread_.joinable()) decodeThread_.join();
-
-    engine_.setClip(nullptr, false);
-    retireOldClips(true);
 }
 
 void VaultzAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
@@ -648,7 +646,8 @@ void VaultzAudioProcessor::decodeLoop() {
                 const int nCh = static_cast<int>(jlimit<int64>(1, 2, static_cast<int64>(reader->numChannels)));
 
                 AudioBuffer<float> tmp(nCh, numFrames);
-                reader->read(&tmp, 0, numFrames, 0, true, nCh > 1);
+                if (!reader->read(&tmp, 0, numFrames, 0, true, nCh > 1))
+                    throw std::runtime_error("Incomplete preview");
 
                 clip->L.resize(static_cast<std::size_t>(numFrames));
                 clip->R.resize(static_cast<std::size_t>(numFrames));
@@ -696,7 +695,7 @@ void VaultzAudioProcessor::togglePlay() {
     std::string id;
     {
         std::lock_guard<std::mutex> ck(clipMutex_);
-        if (activeClip_ != nullptr && !activeClip_->empty()) {
+        if (hasPreview_) {
             engine_.trigger();
             return;
         }
@@ -738,25 +737,9 @@ VaultzAudioProcessor::WaveformSnapshot VaultzAudioProcessor::waveformSnapshot() 
     return waveform_;
 }
 
-void VaultzAudioProcessor::retireOldClips(bool forceAll) {
-    std::lock_guard<std::mutex> ck(clipMutex_);
-    if (forceAll) {
-        activeClip_.reset();
-        retiredClips_.clear();
-        return;
-    }
-    // shortcut: retired clips wait while the host isn't calling processBlock; freed on the next block or at teardown.
-    for (auto it = retiredClips_.begin(); it != retiredClips_.end();) {
-        if (engine_.clipAdopted(it->freeAfterGen)) it = retiredClips_.erase(it);
-        else ++it;
-    }
-}
-
 void VaultzAudioProcessor::publishClipLocked(std::unique_ptr<vaultz::AuditionClip> clip, bool startNow) {
-    auto old = std::move(activeClip_);
-    activeClip_ = std::move(clip);
-    const unsigned gen = engine_.setClip(activeClip_.get(), startNow);
-    if (old) retiredClips_.push_back({ std::move(old), gen });
+    hasPreview_ = clip && !clip->empty();
+    engine_.setClip(std::move(clip), startNow);
 }
 
 void VaultzAudioProcessor::timerCallback() {
@@ -811,8 +794,6 @@ void VaultzAudioProcessor::timerCallback() {
         }
         waveformChanged.sendChangeMessage();
     }
-
-    retireOldClips(false);
 }
 
 vaultz::FilterState VaultzAudioProcessor::currentFilterState() const {

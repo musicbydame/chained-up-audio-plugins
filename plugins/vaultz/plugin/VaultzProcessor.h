@@ -193,7 +193,6 @@ private:
     void installCompletedScan();
     void installCompletedExport();
     void run(juce::AudioBuffer<float>&, bool forceBypass);
-    void retireOldClips(bool forceAll);
     void publishClipLocked(std::unique_ptr<vaultz::AuditionClip> clip, bool startNow); // hold clipMutex_
 
     juce::AudioParameterBool* bypassParam_ = nullptr;
@@ -214,12 +213,7 @@ private:
     std::string selectedId_;
     juce::String auditionStatus_;
     WaveformSnapshot waveform_;
-    std::unique_ptr<vaultz::AuditionClip> activeClip_;
-    struct RetiredClip {
-        std::unique_ptr<vaultz::AuditionClip> clip;
-        unsigned freeAfterGen = 0; // safe to free once the engine has adopted this generation
-    };
-    std::vector<RetiredClip> retiredClips_;
+    bool hasPreview_ = false;
 
     // Background audio decode worker
     std::thread decodeThread_;

@@ -1,11 +1,31 @@
 #include "LibraryExporter.h"
 
 #include <cctype>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 
 namespace fs = std::filesystem;
 
 namespace vaultz {
+
+static bool sameContents(const fs::path& src, const fs::path& target) {
+    std::error_code ec;
+    if (fs::equivalent(src, target, ec)) return true;
+    if (ec || !fs::is_regular_file(target, ec)) return false;
+    const auto size = fs::file_size(src, ec);
+    if (ec || fs::file_size(target, ec) != size || ec) return false;
+    std::ifstream a(src, std::ios::binary), b(target, std::ios::binary);
+    if (!a || !b) return false;
+    char x[16384], y[16384];
+    for (auto remaining = size; remaining > 0;) {
+        const auto n = remaining < sizeof(x) ? remaining : sizeof(x);
+        if (!a.read(x, n) || !b.read(y, n) || std::memcmp(x, y, n) != 0) return false;
+        remaining -= n;
+    }
+    return true;
+}
+
 
 std::string LibraryExporter::sanitizePathComponent(const std::string& raw) {
     std::string out;
@@ -100,66 +120,39 @@ ExportStats LibraryExporter::exportOrganized(const std::vector<SampleRecord>& re
             continue;
         }
 
-        // Check if target already exists; if identical, skip cleanly; if collision with another sample, disambiguate
-        bool skipThis = false;
-        if (fs::exists(target, ec)) {
-            if (fs::equivalent(src, target, ec)) {
-                skipThis = true;
-            } else {
-                ec.clear();
-                auto srcSz = fs::file_size(src, ec);
-                auto tgtSz = fs::file_size(target, ec);
-                if (!ec && srcSz == tgtSz) {
-                    skipThis = true;
-                } else {
-                    ec.clear();
-                    std::string stem = target.stem().string();
-                    std::string ext = target.extension().string();
-                    fs::path dir = target.parent_path();
-                    for (int n = 2; n < 1000; ++n) {
-                        fs::path candidate = dir / (stem + "_" + std::to_string(n) + ext);
-                        if (!fs::exists(candidate, ec)) {
-                            target = candidate;
-                            break;
-                        }
-                        if (fs::equivalent(src, candidate, ec)) {
-                            skipThis = true;
-                            break;
-                        }
-                        ec.clear();
-                    }
+        // No overwrite even when two exporters race for the same destination.
+        const auto original = target;
+        bool done = false;
+        for (int n = 1; n < 1000; ++n) {
+            if (n > 1)
+                target = original.parent_path() / (original.stem().string() + "_" + std::to_string(n) + original.extension().string());
+            if (fs::exists(target, ec)) {
+                if (!sameContents(src, target)) continue;
+                ++stats.skippedExisting;
+                done = true;
+                break;
+            }
+            if (ec) break;
+
+            if (mode == ExportMode::HardlinkOrCopy) {
+                fs::create_hard_link(src, target, ec);
+                if (!ec) {
+                    ++stats.hardlinked;
+                    done = true;
+                    break;
                 }
             }
-        }
-
-        if (skipThis) {
-            ++stats.skippedExisting;
-            ++prog.processed;
-            if (onProgress && (prog.processed % 16) == 0) onProgress(prog);
-            continue;
-        }
-
-        bool done = false;
-        if (mode == ExportMode::HardlinkOrCopy) {
-            fs::create_hard_link(src, target, ec);
-            if (!ec) {
-                ++stats.hardlinked;
-                done = true;
-            } else {
-                ec.clear();
-            }
-        }
-
-        if (!done) {
-            fs::copy_file(src, target, fs::copy_options::overwrite_existing, ec);
-            if (!ec) {
+            if (fs::copy_file(src, target, fs::copy_options::none, ec)) {
                 ++stats.copied;
                 done = true;
-            } else {
-                ++stats.failed;
-                stats.lastError = ec.message();
-                ec.clear();
+                break;
             }
+            if (ec != std::errc::file_exists) break;
+        }
+        if (!done) {
+            ++stats.failed;
+            stats.lastError = ec ? ec.message() : "No unused name for " + prog.currentFile;
+            ec.clear();
         }
 
         ++prog.processed;

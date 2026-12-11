@@ -2,6 +2,7 @@
 // writes the restored session, not the previous one.
 #include "../plugin/ChronozProcessor.h"
 #include "TestHarness.h"
+#include "ChainedUpExport.h"
 
 #include <juce_events/juce_events.h>
 #include <thread>
@@ -110,4 +111,39 @@ TEST(good_restore_loads_the_vocal_with_its_markers) {
     CHECK(s.getChildWithName("UserMarkers").getNumChildren() == 1);
     a.deleteFile();
     b.deleteFile();
+}
+
+
+TEST(automatic_exports_keep_prior_takes_and_only_explicit_saves_replace) {
+    Juce j;
+    juce::TemporaryFile folder;
+    CHECK(folder.getFile().createDirectory().wasOk());
+    const auto wav = folder.getFile().getChildFile("vocal.wav");
+    const auto midi = folder.getFile().getChildFile("notes.mid");
+    CHECK(wav.replaceWithText("original"));
+    CHECK(midi.replaceWithText("original"));
+
+    juce::AudioBuffer<float> audio(2, 128);
+    audio.clear();
+    const auto first = cua::exportStereoWav(wav, audio, 48000.0);
+    const auto second = cua::exportStereoWav(wav, audio, 48000.0);
+    CHECK(first.existsAsFile() && second.existsAsFile() && first != second);
+    CHECK(wav.loadFileAsString() == "original");
+
+    juce::MidiFile notes;
+    notes.setTicksPerQuarterNote(960);
+    juce::MidiMessageSequence seq;
+    seq.addEvent(juce::MidiMessage::noteOn(1, 60, 1.0f));
+    notes.addTrack(seq);
+    const auto take = cua::exportMidiTake(midi, notes);
+    CHECK(take.existsAsFile() && midi.loadFileAsString() == "original");
+    auto stream = take.createInputStream();
+    juce::MidiFile read;
+    CHECK(stream && read.readFrom(*stream) && read.getNumTracks() == 1);
+
+    const auto mode = cua::WavDestination::explicitSave;
+    CHECK(cua::exportStereoWav(wav, {}, 48000.0, mode) == juce::File());
+    CHECK(wav.loadFileAsString() == "original");
+    CHECK(cua::exportStereoWav(wav, audio, 48000.0, mode) == wav);
+    CHECK(wav.hasIdenticalContentTo(first));
 }

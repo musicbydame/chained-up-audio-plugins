@@ -41,10 +41,10 @@ void AuditionEngine::reset() {
     ui.peakR.store(0.0f, std::memory_order_relaxed);
 }
 
-unsigned AuditionEngine::setClip(const AuditionClip* clip, bool startNow) {
-    pendingClip_.store(clip, std::memory_order_release);
-    pendingStartNow_.store(startNow, std::memory_order_release);
-    return clipGen_.fetch_add(1, std::memory_order_acq_rel) + 1;
+void AuditionEngine::setClip(std::shared_ptr<const AuditionClip> clip, bool startNow) {
+    clips_.back() = { std::move(clip), startNow };
+    clips_.publish();
+    clips_.back().clip.reset(); // the writer now owns this slot, even if audio is suspended
 }
 
 void AuditionEngine::trigger() {
@@ -93,13 +93,10 @@ double AuditionEngine::computeEffectiveRatio(const AuditionClip& clip, const Pla
 
 void AuditionEngine::process(float* outL, float* outR, int numSamples, const PlayParams& params) {
     // Poll lock-free clip handoff
-    const unsigned cg = clipGen_.load(std::memory_order_acquire);
-    if (cg != seenClipGen_) {
-        seenClipGen_ = cg;
-        activeClip_ = pendingClip_.load(std::memory_order_acquire);
-        // release: every earlier read of the previous clip happens before the message thread frees it
-        adoptedClipGen_.store(cg, std::memory_order_release);
-        const bool startNow = pendingStartNow_.load(std::memory_order_acquire);
+    if (clips_.fetch()) {
+        // Only swap slot indices and borrow the pointer, never touch reference counts here.
+        activeClip_ = clips_.front().clip.get();
+        const bool startNow = clips_.front().startNow;
         playPos_ = 0.0;
         grainPhase_ = 0.0;
         grainStartA_ = 0.0;

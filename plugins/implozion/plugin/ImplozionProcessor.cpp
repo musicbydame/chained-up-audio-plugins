@@ -1,5 +1,6 @@
 #include "ImplozionProcessor.h"
 #include "ChainedUpState.h"
+#include "ChainedUpExport.h"
 #include "ImplozionEditor.h"
 #include "ImplozionPresets.h"
 
@@ -388,7 +389,6 @@ juce::File ImplozionAudioProcessor::exportRiser(bool withHit) {
     if (!folder.createDirectory()) return {};
     const auto lengthName = apvts.getParameter(IzIds::length)->getCurrentValueAsText();
     auto file = folder.getChildFile(juce::File::createLegalFileName(sampleName() + " riser " + lengthName.replace("/", "-") + (withHit ? " + hit" : "") + ".wav"));
-    file.deleteFile();
     const int r = current->riser.length(), h = withHit ? current->hitLength() : 0;
     const int gap = withHit ? (int) (current->gapMs * 0.001 * current->fs) : 0;
     juce::AudioBuffer<float> out(2, r + gap + h);
@@ -397,14 +397,7 @@ juce::File ImplozionAudioProcessor::exportRiser(bool withHit) {
         out.copyFrom(c, 0, current->riser.ch[c].data(), r);
         if (h > 0) out.copyFrom(c, r + gap, current->hit->ch[c].data(), h);
     }
-    juce::WavAudioFormat wav;
-    std::unique_ptr<juce::OutputStream> stream(file.createOutputStream());
-    if (stream == nullptr) return {};
-    std::unique_ptr<juce::AudioFormatWriter> writer(
-        wav.createWriterFor(stream, juce::AudioFormatWriterOptions().withSampleRate(current->fs).withNumChannels(2).withBitsPerSample(24)));
-    if (writer == nullptr || !writer->writeFromAudioSampleBuffer(out, 0, out.getNumSamples())) return {};
-    writer.reset();
-    return file;
+    return cua::exportStereoWav(file, out, current->fs);
 }
 
 // ------------------------------------------------------------------------------------ state

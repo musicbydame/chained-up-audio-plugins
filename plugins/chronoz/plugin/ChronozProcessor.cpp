@@ -2,6 +2,7 @@
 #include "ChronozEditor.h"
 #include "ChronozPresets.h"
 #include "ChainedUpState.h"
+#include "ChainedUpExport.h"
 
 #include <algorithm>
 #include <cmath>
@@ -602,23 +603,15 @@ void ChronozAudioProcessor::timerCallback() {
     }
 }
 
-bool ChronozAudioProcessor::saveWarpedWavTo(const File& dest) {
-    if (activeClip_ == nullptr || activeClip_->audio.empty()) return false;
-    const auto& a = activeClip_->audio;
-    const int n = a.numSamples();
-    AudioBuffer<float> buf(2, n);
-    std::memcpy(buf.getWritePointer(0), a.left.data(), (size_t) n * sizeof(float));
-    std::memcpy(buf.getWritePointer(1), a.right.data(), (size_t) n * sizeof(float));
+static File writeWarpedWav(const File& dest, chronoz::AudioData& audio, cua::WavDestination mode) {
+    if (audio.empty() || audio.left.size() != audio.right.size()) return {};
+    float* channels[] = { audio.left.data(), audio.right.data() };
+    const AudioBuffer<float> view(channels, 2, audio.numSamples());
+    return cua::exportStereoWav(dest, view, audio.sampleRate, mode);
+}
 
-    dest.getParentDirectory().createDirectory();
-    dest.deleteFile();
-    WavAudioFormat wav;
-    std::unique_ptr<OutputStream> os(dest.createOutputStream());
-    if (os == nullptr) return false;
-    std::unique_ptr<AudioFormatWriter> w(wav.createWriterFor(
-        os, AudioFormatWriterOptions().withSampleRate(a.sampleRate).withNumChannels(2).withBitsPerSample(24)));
-    if (w == nullptr) return false;
-    return w->writeFromAudioSampleBuffer(buf, 0, n);
+bool ChronozAudioProcessor::saveWarpedWavTo(const File& dest) {
+    return activeClip_ && writeWarpedWav(dest, activeClip_->audio, cua::WavDestination::explicitSave) != File();
 }
 
 File ChronozAudioProcessor::exportWarpedWav() {
@@ -631,7 +624,7 @@ File ChronozAudioProcessor::exportWarpedWav() {
         ? sourceFile_.getFileNameWithoutExtension() : "vocal";
     const String bpmStr = String(roundToInt(activeClip_->bpm));
     const File out = dir.getChildFile(base + "_" + bpmStr + "bpm_chronoz.wav");
-    return saveWarpedWavTo(out) ? out : File();
+    return writeWarpedWav(out, activeClip_->audio, cua::WavDestination::newTake);
 }
 
 AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
