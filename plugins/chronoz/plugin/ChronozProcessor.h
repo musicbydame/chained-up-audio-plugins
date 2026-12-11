@@ -86,9 +86,6 @@ public:
 
     // ---- vocal loading & warping (message thread) ----
     void loadVocalFile(const juce::File& file, std::vector<chronoz::WarpMarker> markers = {});
-    // Session restore: the vocal and its markers change together. A missing or unreadable file (or no
-    // path) clears the vocal but keeps the path and markers, so the next save doesn't lose them.
-    void restoreVocal(const juce::String& path, std::vector<chronoz::WarpMarker> markers);
     bool hasVocal() const { return sourceAudio_ != nullptr && !sourceAudio_->empty(); }
     bool isBusy() const { return loading_ || busy_.load(std::memory_order_relaxed) || resultReady_.load(); }
     juce::String vocalName() const { return sourceFile_.getFileNameWithoutExtension(); }
@@ -191,10 +188,16 @@ private:
     std::vector<chronoz::WarpMarker> userMarkers_;
     int sourceSerial_ = 0;
     int userMarkerSerial_ = 0;
+    // Host saves read the queued restore, pending load or active file and markers under this lock.
+    // Message-thread writers hold it for changes to those fields. The audio thread never takes it.
+    std::mutex vocalMutex_;
+    void startLoading(const juce::File& file, std::vector<chronoz::WarpMarker> markers);
+    // Session restore: the vocal and its markers change together. A missing or unreadable file (or no
+    // path) clears the vocal but keeps the path and markers, so the next save doesn't lose them.
+    void restoreVocal(const juce::String& path, std::vector<chronoz::WarpMarker> markers);
     void clearVocal();
 
     // A restore waiting for the message thread: saves made before it runs write this instead
-    std::mutex restoreMutex_;
     bool restorePending_ = false;
     int restoreGen_ = 0;
     juce::String restorePath_;

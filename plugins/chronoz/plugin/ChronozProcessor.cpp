@@ -208,13 +208,23 @@ AudioProcessorEditor* ChronozAudioProcessor::createEditor() {
 void ChronozAudioProcessor::getStateInformation(MemoryBlock& destData) {
     auto state = apvts.copyState();
     presets_->storeInto(state);
-    String path = sourceFile_.getFullPathName(); // kept even if missing, so the session can find it again
-    auto markers = userMarkers_;
+    String path;
+    std::vector<chronoz::WarpMarker> markers;
     {
-        std::lock_guard<std::mutex> g(restoreMutex_);
-        if (restorePending_) { path = restorePath_; markers = restoreMarkers_; }
+        std::lock_guard<std::mutex> g(vocalMutex_);
+        if (restorePending_) {
+            path = restorePath_;
+            markers = restoreMarkers_;
+        } else if (loading_) {
+            path = loading_->file.getFullPathName();
+            markers = loading_->markers;
+        } else {
+            path = sourceFile_.getFullPathName();
+            markers = userMarkers_;
+        }
     }
     if (path.isNotEmpty()) state.setProperty("vocalPath", path, nullptr);
+    else state.removeProperty("vocalPath", nullptr);
 
     ValueTree umTree("UserMarkers");
     for (const auto& m : markers) {
@@ -249,7 +259,7 @@ void ChronozAudioProcessor::setStateInformation(const void* data, int sizeInByte
 
     int gen;
     {
-        std::lock_guard<std::mutex> g(restoreMutex_);
+        std::lock_guard<std::mutex> g(vocalMutex_);
         restorePending_ = true;
         gen = ++restoreGen_;
         restorePath_ = vocalPath;
@@ -258,17 +268,10 @@ void ChronozAudioProcessor::setStateInformation(const void* data, int sizeInByte
     auto restore = [self = WeakReference<ChronozAudioProcessor>(this), gen] {
         auto* p = self.get();
         if (p == nullptr) return;
-        String path;
-        std::vector<chronoz::WarpMarker> markers;
-        {
-            std::lock_guard<std::mutex> g(p->restoreMutex_);
-            if (gen != p->restoreGen_) return; // a later restore replaced this one
-            path = p->restorePath_;
-            markers = p->restoreMarkers_;
-        }
-        p->restoreVocal(path, std::move(markers));
-        std::lock_guard<std::mutex> g(p->restoreMutex_);
-        if (gen == p->restoreGen_) p->restorePending_ = false;
+        std::lock_guard<std::mutex> g(p->vocalMutex_);
+        if (gen != p->restoreGen_) return; // a newer restore or manual selection won
+        p->restoreVocal(p->restorePath_, std::move(p->restoreMarkers_));
+        p->restorePending_ = false;
     };
     if (MessageManager::existsAndIsCurrentThread()) restore();
     else MessageManager::callAsync(restore);
@@ -280,7 +283,7 @@ void ChronozAudioProcessor::restoreVocal(const String& path, std::vector<chronoz
     userMarkers_ = std::move(markers);
     ++userMarkerSerial_;
     error_.clear();
-    if (path.isNotEmpty()) loadVocalFile(sourceFile_, userMarkers_);
+    if (path.isNotEmpty()) startLoading(sourceFile_, userMarkers_);
     else stateChanged.sendChangeMessage();
 }
 
@@ -376,6 +379,13 @@ void ChronozAudioProcessor::Load::decode() {
 }
 
 void ChronozAudioProcessor::loadVocalFile(const File& file, std::vector<chronoz::WarpMarker> markers) {
+    std::lock_guard<std::mutex> g(vocalMutex_);
+    ++restoreGen_;
+    restorePending_ = false;
+    startLoading(file, std::move(markers));
+}
+
+void ChronozAudioProcessor::startLoading(const File& file, std::vector<chronoz::WarpMarker> markers) {
     if (loading_) loading_->cancelled.store(true);
     if (!decoder_) decoder_ = std::make_unique<ThreadPool>(1);
     loading_ = std::make_shared<Load>();
@@ -393,6 +403,7 @@ void ChronozAudioProcessor::loadVocalFile(const File& file, std::vector<chronoz:
 void ChronozAudioProcessor::finishLoading() {
     if (!loading_->audio) {
         error_ = loading_->error;
+        std::lock_guard<std::mutex> g(vocalMutex_);
         loading_.reset(); // a failed manual import keeps the previous vocal
         stateChanged.sendChangeMessage();
         return;
@@ -401,10 +412,13 @@ void ChronozAudioProcessor::finishLoading() {
         cancelWorker_.store(true, std::memory_order_release);
         return; // never join an active warp on the message thread
     }
-    sourceFile_ = loading_->file;
     sourceAudio_ = std::move(loading_->audio);
-    userMarkers_ = std::move(loading_->markers);
-    loading_.reset();
+    {
+        std::lock_guard<std::mutex> g(vocalMutex_);
+        sourceFile_ = loading_->file;
+        userMarkers_ = std::move(loading_->markers);
+        loading_.reset();
+    }
     ++sourceSerial_;
     ++userMarkerSerial_;
     pendingFullAnalysis_ = true;
@@ -421,6 +435,7 @@ void ChronozAudioProcessor::moveMarker(int index, double newTargetBeat) {
     m.userEdited = true;
 
     // Update existing user marker if close in srcSec, else add
+    std::lock_guard<std::mutex> g(vocalMutex_);
     bool updated = false;
     for (auto& um : userMarkers_) {
         if (std::abs(um.srcSec - m.srcSec) < 0.08) {
@@ -438,6 +453,7 @@ void ChronozAudioProcessor::addMarkerAtBeat(double beat) {
     if (!hasVocal() || analysis_.markers.size() < 2) return;
     chronoz::WarpMap map(analysis_.markers, activeTargetBpm(), sourceAudio_->sampleRate, sourceAudio_->durationSeconds());
     const double srcSec = map.srcSecForOutBeat(std::max(0.0, beat));
+    std::lock_guard<std::mutex> g(vocalMutex_);
     userMarkers_.push_back({ srcSec, std::max(0.0, beat), true, true });
     ++userMarkerSerial_;
     debounceTicks_ = 1;
@@ -446,6 +462,7 @@ void ChronozAudioProcessor::addMarkerAtBeat(double beat) {
 void ChronozAudioProcessor::removeMarker(int index) {
     if (index <= 0 || index >= (int) analysis_.markers.size() - 1) return;
     const double srcSec = analysis_.markers[(size_t) index].srcSec;
+    std::lock_guard<std::mutex> g(vocalMutex_);
     userMarkers_.erase(std::remove_if(userMarkers_.begin(), userMarkers_.end(),
                                       [srcSec](const chronoz::WarpMarker& m) { return std::abs(m.srcSec - srcSec) < 0.08; }),
                        userMarkers_.end());
@@ -455,6 +472,7 @@ void ChronozAudioProcessor::removeMarker(int index) {
 
 void ChronozAudioProcessor::resetUserMarkers() {
     if (userMarkers_.empty()) return;
+    std::lock_guard<std::mutex> g(vocalMutex_);
     userMarkers_.clear();
     ++userMarkerSerial_;
     debounceTicks_ = 1;

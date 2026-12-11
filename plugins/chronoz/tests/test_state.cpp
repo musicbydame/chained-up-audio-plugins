@@ -159,8 +159,12 @@ TEST(newest_vocal_wins_and_failed_manual_load_preserves_it) {
     ChronozAudioProcessor p;
     const auto first = writeVocal("chronoz_first.wav"), last = writeVocal("chronoz_last.wav");
     p.loadVocalFile(first);
-    p.loadVocalFile(last);
+    restoreFromHostThread(p, session(p, first.getFullPathName(), 2));
+    CHECK(saved(p).getChildWithName("UserMarkers").getNumChildren() == 2);
+    p.loadVocalFile(last); // supersedes both the decode and the queued restore
     CHECK(p.isBusy());
+    CHECK(saved(p).getProperty("vocalPath").toString() == last.getFullPathName());
+    CHECK(saved(p).getChildWithName("UserMarkers").getNumChildren() == 0);
     settle(p);
     CHECK(p.hasVocal() && p.vocalName() == "chronoz_last");
     last.deleteFile();
@@ -168,4 +172,38 @@ TEST(newest_vocal_wins_and_failed_manual_load_preserves_it) {
     settle(p);
     CHECK(p.hasVocal() && p.vocalName() == "chronoz_last" && p.lastError().isNotEmpty());
     first.deleteFile();
+}
+
+TEST(immediate_save_reopens_pending_manual_vocal_with_its_own_markers) {
+    Juce j;
+    ChronozAudioProcessor p, reopened;
+    const auto a = writeVocal("chronoz_manual_a.wav"), b = writeVocal("chronoz_manual_b.wav");
+    p.loadVocalFile(a, {{ 0.5, 1.0, true, true }});
+    settle(p);
+    CHECK(p.hasVocal());
+
+    p.loadVocalFile(b);
+    const auto plain = saved(p);
+    CHECK(plain.getProperty("vocalPath").toString() == b.getFullPathName());
+    CHECK(plain.getChildWithName("UserMarkers").getNumChildren() == 0);
+
+    p.loadVocalFile(b, {{ 0.75, 2.5, true, true }});
+    juce::MemoryBlock mb;
+    std::thread host([&] { p.getStateInformation(mb); });
+    host.join(); // the message thread has not installed the decode yet
+    reopened.setStateInformation(mb.getData(), (int) mb.getSize());
+    settle(reopened);
+    CHECK(reopened.hasVocal() && reopened.vocalName() == "chronoz_manual_b");
+    const auto markers = saved(reopened).getChildWithName("UserMarkers");
+    CHECK(markers.getNumChildren() == 1);
+    CHECK((double) markers.getChild(0).getProperty("srcSec") == 0.75);
+    CHECK((double) markers.getChild(0).getProperty("targetBeat") == 2.5);
+
+    reopened.loadVocalFile(juce::File("/nonexistent/chronoz_manual.wav"));
+    settle(reopened);
+    const auto fallback = saved(reopened);
+    CHECK(fallback.getProperty("vocalPath").toString() == b.getFullPathName());
+    CHECK(fallback.getChildWithName("UserMarkers").getNumChildren() == 1);
+    a.deleteFile();
+    b.deleteFile();
 }
