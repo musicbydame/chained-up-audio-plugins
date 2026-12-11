@@ -1,5 +1,6 @@
 #include "ImplozionProcessor.h"
 #include "ChainedUpState.h"
+#include "ChainedUpResample.h"
 #include "ChainedUpExport.h"
 #include "ImplozionEditor.h"
 #include "ImplozionPresets.h"
@@ -242,18 +243,10 @@ void ImplozionAudioProcessor::decodeSample(const juce::File& file) {
             if (reader->numChannels < 2) raw.copyFrom(1, 0, raw, 0, 0, len);
             // to the session's rate
             const double ratio = reader->sampleRate / fs;
-            const int outLen = juce::jmax(1, (int) std::floor(len / ratio));
             audio = std::make_shared<SampleAudio>();
-            for (int c = 0; c < 2; ++c) {
-                auto& out = audio->ch[c];
-                out.assign((size_t) outLen, 0.0f);
-                if (std::abs(ratio - 1.0) < 1e-9) {
-                    std::copy(raw.getReadPointer(c), raw.getReadPointer(c) + juce::jmin(len, outLen), out.begin());
-                } else {
-                    juce::WindowedSincInterpolator interp;
-                    interp.process(ratio, raw.getReadPointer(c), out.data(), outLen, len, 0);
-                }
-            }
+            for (int c = 0; c < 2; ++c)
+                audio->ch[(size_t) c] = cua::resampleClip(raw.getReadPointer(c), len, ratio);
+            const int outLen = audio->length();
             raw.setSize(0, 0); // the file-rate copy isn't needed any more
             // start at the sound: skip leading silence (60 dB under the peak), in place
             float peak = 0.0f;
@@ -276,7 +269,7 @@ void ImplozionAudioProcessor::decodeSample(const juce::File& file) {
             auto* p = self.get();
             if (p == nullptr || gen != p->generation) return;
             if (!audio) return p->sampleFailed(err);
-            if (p->getSampleRate() > 0 && fs != p->getSampleRate()) return p->decodeSample(file);
+            if (p->getSampleRate() > 0 && std::abs(fs - p->getSampleRate()) > 0.5) return p->decodeSample(file);
             p->startSampleRender(file, audio);
         });
     });

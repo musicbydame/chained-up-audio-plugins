@@ -30,9 +30,9 @@ struct FakePlayHead : juce::AudioPlayHead {
     }
 };
 
-// a breathy vowel with a pitch glide, 0.6 s
-bool makeVocal(const juce::File& f, double fs) {
-    juce::AudioBuffer<float> b(2, (int) (0.6 * fs));
+// a breathy vowel with a pitch glide
+bool makeVocal(const juce::File& f, double fs, double duration = 0.6) {
+    juce::AudioBuffer<float> b(2, (int) (duration * fs));
     juce::Random rng(4);
     double ph = 0.0;
     for (int i = 0; i < b.getNumSamples(); ++i) {
@@ -60,7 +60,7 @@ bool makeVocal(const juce::File& f, double fs) {
 // and WAV loader as the editor without opening a window or touching a user file.
 static int testSampleRecall() {
     const juce::TemporaryFile a(".wav"), b(".wav");
-    if (!makeVocal(a.getFile(), 48000) || !makeVocal(b.getFile(), 48000)) return 1;
+    if (!makeVocal(a.getFile(), 48000) || !makeVocal(b.getFile(), 48000, 0.25)) return 1;
     auto wait = [](ImplozionAudioProcessor& p) {
         for (int i = 0; i < 500 && p.sampleBusy(); ++i)
             juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
@@ -79,7 +79,8 @@ static int testSampleRecall() {
 
     ImplozionAudioProcessor reopened;
     reopened.setStateInformation(pending.getData(), (int) pending.getSize());
-    const bool latest = wait(reopened) && reopened.sampleName() == b.getFile().getFileNameWithoutExtension();
+    const bool latest = wait(reopened) && reopened.sampleName() == b.getFile().getFileNameWithoutExtension()
+                        && std::abs(reopened.sampleView().hitSec - 0.25) < 0.001;
     ImplozionAudioProcessor listening;
     listening.setStateInformation(live.getData(), (int) live.getSize());
     const bool mode = wait(listening) && !listening.sampleMode();
@@ -91,7 +92,8 @@ static int testSampleRecall() {
 
     listening.setRateAndBufferSizeDetails(44100, 256);
     listening.prepareToPlay(44100, 256);
-    if (listening.getLatencySamples() == 0) return 1;
+    std::printf("Live Listen latency: %d samples at 44100 Hz\n", listening.getLatencySamples());
+    if (listening.getLatencySamples() != 242550) return 1; // 4 s max length + 1 s source + 0.5 s margin
     listening.loadSample(a.getFile());
     juce::AudioBuffer<float> buffer(2, 256);
     buffer.clear();
@@ -99,6 +101,8 @@ static int testSampleRecall() {
     juce::MidiBuffer midi;
     listening.processBlock(buffer, midi);
     if (!wait(listening)) return 1;
+    std::printf("resampled duration: %.6f s\n", listening.sampleView().hitSec);
+    if (std::abs(listening.sampleView().hitSec - 0.6) > 0.001) return 1;
     for (int i = 0; i < 100 && listening.getLatencySamples() != 0; ++i)
         juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
     std::printf("drop latency: %d samples, impulse at sample 17: %.3f\n",
