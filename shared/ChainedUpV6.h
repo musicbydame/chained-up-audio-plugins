@@ -57,6 +57,9 @@ void footerBg(juce::Graphics&, juce::Rectangle<float>);                         
 // .deck: the 210 px row between stage and footer, with 1 px column dividers at the given x
 void deckBg(juce::Graphics&, std::initializer_list<float> dividers);
 void panelBorder(juce::Graphics&, juce::Rectangle<float> panel); // .plugin border, paint over children
+// The host's title bar above the panel: the header and side borders carried up, so the window buttons sit on the plug-in.
+void titleStrip(juce::Graphics&, juce::Rectangle<float> strip, float panelW);
+void setPanelInTitleBar(bool); // once it is painted, the panel drops its own top edge and corners
 void legend(juce::Graphics&, float x, float y, std::initializer_list<std::pair<juce::Colour, const char*>>); // .legend
 // A knob face (canvas of drawKnob) for a value 0..1 at `size` px; hero: 25 ticks, majors every 6.
 void knobFace(juce::Graphics&, juce::Point<float> topLeft, float size, float norm, bool hero);

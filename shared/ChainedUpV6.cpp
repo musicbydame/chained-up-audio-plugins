@@ -106,14 +106,29 @@ void dot(Graphics& g, Point<float> c, bool on) {
     g.fillEllipse(Rectangle<float>(6.0f, 6.0f).withCentre(c));
 }
 
+static const Colour headerTop { 0xff10131a };
+static bool panelInTitleBar = false;
+void setPanelInTitleBar(bool on) { panelInTitleBar = on; }
+
 void chassis(Graphics& g, Rectangle<float> r) {
     g.fillAll(col::page);
     g.setColour(col::chassis);
     g.fillRoundedRectangle(r, 8.0f);
+    if (panelInTitleBar) {
+        g.setColour(headerTop);
+        g.fillRect(r.withHeight(8.0f));
+    }
+}
+
+void titleStrip(Graphics& g, Rectangle<float> strip, float panelW) {
+    g.setColour(headerTop);
+    g.fillRect(strip);
+    g.setColour(col::white(0.13f));
+    for (float x : { 0.0f, panelW - 1.0f }) g.fillRect(x, strip.getY(), 1.0f, strip.getHeight());
 }
 
 void headerBg(Graphics& g, Rectangle<float> r) {
-    g.setGradientFill(ColourGradient(Colour(0xff10131a), 0, r.getY(), Colour(0xff0c0e13), 0, r.getBottom(), false));
+    g.setGradientFill(ColourGradient(headerTop, 0, r.getY(), Colour(0xff0c0e13), 0, r.getBottom(), false));
     g.fillRect(r);
     g.setColour(col::line);
     g.fillRect(r.getX(), r.getBottom() - 1.0f, r.getWidth(), 1.0f);
@@ -780,6 +795,8 @@ void deckBg(Graphics& g, std::initializer_list<float> dividers) {
 
 void panelBorder(Graphics& g, Rectangle<float> r) {
     g.setColour(col::white(0.13f));
+    if (panelInTitleBar && r.getY() <= 0.0f) // the panel itself, not a dialog on it
+        r = r.withTop(-16.0f);               // top edge and corners fall outside the window
     g.drawRoundedRectangle(r.reduced(0.5f), 7.5f, 1.0f);
 }
 

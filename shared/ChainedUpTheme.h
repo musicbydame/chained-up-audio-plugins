@@ -95,10 +95,6 @@ void paintHeading(juce::Graphics&, const juce::String&, juce::Rectangle<float>, 
 // ---- Shared legacy title bar and menu styling
 namespace studio {
 inline constexpr int kW = 1160, kH = 740;
-// The host's title bar above a W x H chassis (strip has y < 0): atmosphere continued, top rim on top.
-void paintTitleStrip(juce::Graphics&, juce::Rectangle<float> strip, float W, float H);
-// Invalidate finish-dependent caches when the title bar is first styled.
-void setChassisInTitleBar(bool);
 // Recessed readout box (hero value, preset slot, selector rails).
 void paintInset(juce::Graphics&, juce::Rectangle<float>, float radius = 4.0f);
 // The mock-up's stroked line icons, drawn into box (12 x 12 or 14 x 14).

@@ -1,10 +1,11 @@
 #include "ChainedUpWindow.h"
+#include "ChainedUpV6.h"
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 
 namespace cua {
 
-bool blendHostTitleBar(juce::Component& editor, int designW, int designH) {
+bool blendHostTitleBar(juce::Component& editor, int designW) {
     auto* peer = editor.getPeer();
     if (peer == nullptr || editor.getWidth() <= 0) return false;
     NSView* view = (NSView*) peer->getNativeHandle();
@@ -26,7 +27,7 @@ bool blendHostTitleBar(juce::Component& editor, int designW, int designH) {
         juce::Graphics g(img);
         g.addTransform(juce::AffineTransform::scale(scale).translated((float) inWin.origin.x, (float) barH).scaled((float) bs));
         const juce::Rectangle<float> strip((float) -inWin.origin.x / scale, (float) -barH / scale, (float) barW / scale, (float) barH / scale);
-        Cua::studio::paintTitleStrip(g, strip, (float) designW, (float) designH);
+        v6::titleStrip(g, strip, (float) designW);
     }
 
     NSBitmapImageRep* rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil pixelsWide:pw pixelsHigh:ph bitsPerSample:8
@@ -63,7 +64,7 @@ bool blendHostTitleBar(juce::Component& editor, int designW, int designH) {
 
     win.titlebarAppearsTransparent = YES;
     win.titleVisibility = NSWindowTitleHidden;
-    Cua::studio::setChassisInTitleBar(true);
+    v6::setPanelInTitleBar(true);
     editor.repaint();
     return true;
 }

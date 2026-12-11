@@ -5,13 +5,13 @@
 
 namespace cua {
 
-// macOS: paints the host's plug-in window title bar as the top of the chassis (atmosphere and top
-// rim continued upward, title text hidden), so the close/minimise buttons sit on the plug-in.
+// macOS: paints the host's plug-in window title bar as the top of the panel (v6::titleStrip,
+// title text hidden), so the close/minimise buttons sit on the plug-in.
 // False until the editor is inside a titled window.
 #if JUCE_MAC
-bool blendHostTitleBar(juce::Component& editor, int designW, int designH);
+bool blendHostTitleBar(juce::Component& editor, int designW);
 #else
-inline bool blendHostTitleBar(juce::Component&, int, int) { return true; }
+inline bool blendHostTitleBar(juce::Component&, int) { return true; }
 #endif
 
 // Fade the previous frame over the live editor so controls remain interactive during a change.
@@ -46,16 +46,16 @@ private:
 // Re-blends when the editor lands in a host window, resizes, or the finish changes; deletes itself
 // with the editor. Polls briefly because AU hosts attach the view to its window after creating it.
 struct HostTitleBarSync : juce::ComponentListener, Cua::FinishListener, juce::Timer {
-    HostTitleBarSync(juce::Component& c, int w, int h) : ed(c), designW(w), designH(h) { ed.addComponentListener(this); Cua::addListener(this); }
-    void blend() { tries = 0; if (!blendHostTitleBar(ed, designW, designH)) startTimer(100); }
-    void timerCallback() override { if (blendHostTitleBar(ed, designW, designH) || ++tries > 50) stopTimer(); }
+    HostTitleBarSync(juce::Component& c, int w) : ed(c), designW(w) { ed.addComponentListener(this); Cua::addListener(this); }
+    void blend() { tries = 0; if (!blendHostTitleBar(ed, designW)) startTimer(100); }
+    void timerCallback() override { if (blendHostTitleBar(ed, designW) || ++tries > 50) stopTimer(); }
     void componentParentHierarchyChanged(juce::Component&) override { blend(); }
     void componentMovedOrResized(juce::Component&, bool, bool wasResized) override { if (wasResized) blend(); }
     void finishChanging() override { fade.capture(ed); }
     void finishChanged() override { Cua::refreshTree(ed); blend(); }
     void componentBeingDeleted(juce::Component&) override { Cua::removeListener(this); delete this; }
     juce::Component& ed;
-    const int designW, designH;
+    const int designW;
     int tries = 0;
     FinishFade fade;
     juce::SharedResourcePointer<HubFinishWatcher> watcher;
@@ -68,7 +68,7 @@ inline void lockAspect(juce::AudioProcessorEditor& ed, int designW, int designH,
     ed.setResizable(true, true);
     ed.setResizeLimits(minW, juce::roundToInt(minW / aspect), 5120, juce::roundToInt(5120 / aspect));
     if (auto* c = ed.getConstrainer()) c->setFixedAspectRatio(aspect);
-    new HostTitleBarSync(ed, designW, designH); // every editor calls lockAspect once, so this is the shared hook
+    new HostTitleBarSync(ed, designW); // every editor calls lockAspect once, so this is the shared hook
 }
 
 // A saved width (older versions let the window take any shape) back at the design proportions.
