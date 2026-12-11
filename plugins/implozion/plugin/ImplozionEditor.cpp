@@ -386,7 +386,7 @@ ImplozionPanel::ImplozionPanel(ImplozionAudioProcessor& p)
     attach(triggerSeg, IzIds::trigger);
     triggerSeg.setTooltip("What marks a hit: the audio crossing the threshold, or MIDI notes (route a MIDI clip to IMPLOZION)");
     attach(liveListen, IzIds::liveListen);
-    liveListen.setTooltip("Off (default): drop a sample to build its riser; play it from MIDI so it lands on the note, or drag it into Live as audio.\n"
+    liveListen.setTooltip("Off (default): drop a sample to build its riser; a MIDI note plays it (the hit lands at the riser's end), or drag it into Live as audio. No latency.\n"
                           "On: IMPLOZION listens to the track ahead (it adds latency, which Live compensates) and puts a riser before every hit");
 
     triggerSeg.setSize(roundToInt(triggerSeg.naturalWidth()), 28);
@@ -533,8 +533,9 @@ void ImplozionPanel::timerCallback() {
         nextText = note;
         nextLive = true;
     } else if (!sampleMode) {
-        const int n = proc.ui().risers.load();
+        const int n = proc.ui().risers.load(), dropped = proc.ui().dropped.load();
         nextText = n > 0 ? String(n) + " LOCKED" : String("LISTENING");
+        if (dropped > 0) nextText << " / " << dropped << " DROPPED"; // renderer overloaded: hits too dense
         nextLive = n > 0;
     } else if (proc.lastError().isNotEmpty()) {
         nextText = proc.lastError().toUpperCase();

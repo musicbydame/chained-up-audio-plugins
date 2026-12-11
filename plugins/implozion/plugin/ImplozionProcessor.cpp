@@ -77,7 +77,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ImplozionAudioProcessor::cre
     // trigger
     l.add(seconds(source, "Source", 0.02f, 1.0f, 0.25f));
     l.add(num(threshold, "Threshold", { -60.0f, 0.0f, 0.1f }, -24.0f, "dB", 1));
-    l.add(seconds(spacing, "Spacing", 0.05f, 8.0f, 0.5f));
+    l.add(seconds(spacing, "Spacing", (float) implozion::Engine::kMinSpacing, 8.0f, 0.5f));
     // output
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { hit, 1 }, "Hits Through", true));
     l.add(num(output, "Output", { -24.0f, 12.0f, 0.1f }, 0.0f, "dB", 1, true));
@@ -175,20 +175,22 @@ void ImplozionAudioProcessor::run(juce::AudioBuffer<float>& buffer, juce::MidiBu
     const int n = buffer.getNumSamples();
     for (int c = numCh; c < buffer.getNumChannels(); ++c) buffer.clear(c, 0, n);
     if (numCh == 0) return;
+    cua::dropNonFinite(buffer);
 
     if (auto* ph = getPlayHead())
         if (auto p = ph->getPosition())
             if (auto b = p->getBpm()) bpm.store(*b);
 
-    // the lookahead follows "max length" (not automatable; the host is told about the new latency)
+    // the lookahead follows "max length" (not automatable) and is only used in live mode
     const int ml = juce::jlimit(0, 2, juce::roundToInt(rawParam(IzIds::maxLen)->load()));
     if (ml != appliedMaxLen) {
         appliedMaxLen = ml;
         engine.setMaxRiser(kMaxLengths[ml]);
-        setLatencySamples(engine.latencySamples());
     }
     engine.setParams(readLive(bypassed), readRender());
+    if (engine.latencySamples() != getLatencySamples()) setLatencySamples(engine.latencySamples()); // tell the host
 
+    engine.setOffline(isNonRealtime());
     int count = 0;
     for (const auto m : midi)
         if (m.getMessage().isNoteOn() && count < (int) notePositions.size()) notePositions[(size_t) count++] = juce::jlimit(0, n - 1, m.samplePosition);
@@ -426,7 +428,10 @@ void ImplozionAudioProcessor::setStateInformation(const void* data, int sizeInBy
                 auto* p = self.get();
                 if (p == nullptr) return;
                 const juce::File f(p->apvts.state.getProperty("sample").toString());
-                if (f.existsAsFile() && f != p->sampleFile) p->loadSample(f);
+                if (f == juce::File() || f == p->sampleFile) return;
+                if (f.existsAsFile()) { p->loadSample(f); return; }
+                p->error = "Missing sample: " + f.getFileName();
+                p->sampleChanged.sendChangeMessage();
             };
             if (juce::MessageManager::existsAndIsCurrentThread()) restore();
             else juce::MessageManager::callAsync(restore);

@@ -46,7 +46,7 @@ void ChronozEngine::reset() {
 }
 
 void ChronozEngine::setClip(const WarpedClip* clip) {
-    activeClip_.store(clip, std::memory_order_release);
+    activeClip_.store(clip);
 }
 
 void ChronozEngine::startPreview(double startBeat) {
@@ -80,7 +80,7 @@ void ChronozEngine::process(float* left, float* right, int numSamples, const Pla
         return;
     }
 
-    const WarpedClip* clip = activeClip_.load(std::memory_order_acquire);
+    const WarpedClip* clip = activeClip_.load(); // seq_cst, with the processor's inBlock_
     const bool hasClip = (clip != nullptr && !clip->audio.empty() && clip->bpm > 0.0 && clip->totalBeats > 0.0);
 
     const bool useDaw = p.dawSync && p.hostPlaying;

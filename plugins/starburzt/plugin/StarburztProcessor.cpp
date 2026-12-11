@@ -175,6 +175,7 @@ void StarburztProcessor::process(juce::AudioBuffer<float>& buffer, bool forceByp
     engine.setParams(readParams());
     const bool bypassed = forceBypass || p[pBypass]->load() > 0.5f;
 
+    cua::dropNonFinite(buffer);
     auto main = getBusBuffer(buffer, true, 0);
     const int numCh = juce::jmin(main.getNumChannels(), numMainChannels);
     const int n = main.getNumSamples();

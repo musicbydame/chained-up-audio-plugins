@@ -12,6 +12,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 #include <array>
+#include <deque>
 
 // JUCE still sends mouse events to disabled components. Sync and the fixed curves switch some
 // controls off, so those ignore the mouse here (the tooltip still shows).
@@ -164,6 +165,11 @@ private:
     double lastMeterTime = 0.0, lastZoomTime = 0.0;
     std::vector<Bin> fold = std::vector<Bin>(kBins); // one curve length, by position along the curve
     int lastFold = -1;
+    // The curve restarts when the kick is detected, a little after it starts. The newest frames
+    // wait here so a trigger can move the kick's start back to 0 instead of the previous curve's end.
+    void addToFold(const tranzit::ScopeFrame&);
+    std::deque<tranzit::ScopeFrame> foldWait;
+    float foldShift = 0.0f, lastPhase = 2.0f; // phase added since the last trigger (its detection lag)
     tranzit::CurveShape shape;
     Grab grab = Grab::None, hover = Grab::None;
     int grabIndex = -1, hoverIndex = -1;

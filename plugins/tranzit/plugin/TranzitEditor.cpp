@@ -61,9 +61,44 @@ void TranzitScope::add(const tranzit::ScopeFrame& f) {
     double pos = std::fmod(f.ppq, beats);
     if (pos < 0.0) pos += beats;
     store(bins, lastBin, jlimit(0, kBins - 1, (int) (pos / beats * kBins)), f);
-    if (f.curvePhase >= 0.0f && f.curvePhase < 1.0f)
-        store(fold, lastFold, jlimit(0, kBins - 1, (int) (f.curvePhase * kBins)), f);
+    addToFold(f);
     addToHistory(f);
+}
+
+void TranzitScope::addToFold(const tranzit::ScopeFrame& in) {
+    auto level = [](const tranzit::ScopeFrame& f) { return jmax(-f.kickMin, f.kickMax); };
+    auto file = [this](const tranzit::ScopeFrame& f) {
+        if (f.curvePhase >= 0.0f && f.curvePhase < 1.0f)
+            store(fold, lastFold, jlimit(0, kBins - 1, (int) (f.curvePhase * kBins)), f);
+    };
+    const int stride = tranzit::Ducker::kScopeStride;
+    const double fs = jmax(1.0, proc.currentSampleRate());
+    const int maxLag = jmax(1, (int) (0.01 * fs / stride)); // look back at most 10 ms for the kick's start
+
+    auto f = in;
+    const bool trigger = f.curvePhase < lastPhase && f.curvePhase < 0.5f; // the curve restarted
+    lastPhase = in.curvePhase;
+    if (trigger) {
+        // the kick's start: walk back while it is still at least a tenth of its level at detection
+        size_t onset = foldWait.size();
+        const float floor = 0.1f * level(f);
+        while (onset > 0 && foldWait.size() - onset < (size_t) maxLag && floor > 0.0f && level(foldWait[onset - 1]) >= floor) --onset;
+        for (size_t i = 0; i < onset; ++i) file(foldWait[i]);
+        const float lenBeats = TranzitAudioProcessor::kLengths[jlimit(0, 4, roundToInt(proc.apvts.getRawParameterValue(TzIds::length)->load()))];
+        const double lenFrames = jmax(1.0, lenBeats * 60.0 / jmax(20.0f, f.bpm) * fs / stride);
+        for (size_t i = onset; i < foldWait.size(); ++i) {
+            foldWait[i].curvePhase = (float) ((double) (i - onset) / lenFrames);
+            file(foldWait[i]);
+        }
+        foldShift = (float) ((double) (foldWait.size() - onset) / lenFrames);
+        foldWait.clear();
+    }
+    if (f.curvePhase < 1.0f) f.curvePhase += foldShift;
+    foldWait.push_back(f);
+    while ((int) foldWait.size() > maxLag) {
+        file(foldWait.front());
+        foldWait.pop_front();
+    }
 }
 
 namespace {

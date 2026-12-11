@@ -1,4 +1,5 @@
 // Old sessions must open as they were saved; fresh instances open the V6 way.
+#include "ChainedUpState.h"
 #include "ChainedUpV6.h"
 #include "../plugin/PluginProcessor.h"
 #include "TestHarness.h"
@@ -160,4 +161,36 @@ TEST(values_can_be_typed) {
     CHECK(raw(p, ParamIDs::focusLo) * 1.25f < raw(p, ParamIDs::focusHi));
     CHECK(clickAndType(depth, { 38, 108 }, "abc"));
     CHECK(std::abs(raw(p, ParamIDs::depth) - 12.5f) < 0.01f);
+}
+
+// One bad sample from a plug-in upstream must not stay in the DSP's memory.
+TEST(input_guard_drops_non_finite_samples_only) {
+    juce::AudioBuffer<float> b(2, 64);
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < 64; ++i) b.setSample(c, i, 0.5f);
+    b.setSample(0, 3, std::numeric_limits<float>::quiet_NaN());
+    b.setSample(1, 63, -std::numeric_limits<float>::infinity());
+    b.setSample(1, 0, 1e30f);
+    cua::dropNonFinite(b);
+    for (int c = 0; c < 2; ++c)
+        for (int i = 0; i < 64; ++i) {
+            const bool bad = (c == 0 && i == 3) || (c == 1 && (i == 63 || i == 0));
+            CHECK(b.getSample(c, i) == (bad ? 0.0f : 0.5f));
+        }
+}
+
+// A sidechain may be host-owned read-only memory: cleaning must copy, never write the source.
+TEST(sidechain_guard_cleans_a_copy_and_leaves_the_source_alone) {
+    std::array<float, 64> left {}, right {};
+    left.fill(0.5f);
+    right.fill(0.25f);
+    left[7] = std::numeric_limits<float>::quiet_NaN();
+    const float* sc[2] = { left.data(), right.data() };
+    cua::CleanSidechain guard;
+    guard.prepare(32); // smaller than the block: the host broke its promise
+    guard.apply(sc, 2, 64);
+    CHECK(std::isnan(left[7]));          // source untouched
+    CHECK(sc[0] != left.data());         // bad channel swapped to the cleaned copy
+    CHECK(sc[1] == right.data());        // clean channel passed through
+    for (int i = 0; i < 64; ++i) CHECK(sc[0][i] == (i == 7 ? 0.0f : 0.5f));
 }
