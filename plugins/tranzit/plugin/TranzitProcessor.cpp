@@ -185,11 +185,11 @@ DuckerParams TranzitAudioProcessor::readParams(bool bypassed) const {
 
 void TranzitAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     scClean.prepare(samplesPerBlock);
+    tapInput.resize((size_t) juce::jmax(1, samplesPerBlock));
     sampleRateForUi = sampleRate;
     ducker.setParams(readParams(bypass->load() > 0.5f));
     ducker.prepare(sampleRate, juce::jlimit(1, 2, getMainBusNumInputChannels()));
-    reportedLatency = ducker.latencySamples();
-    setLatencySamples(reportedLatency);
+    latencyReporter.prepare(ducker.latencySamples());
     lastTableCurve = -1;
 }
 
@@ -206,7 +206,6 @@ void TranzitAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypa
         auto scBuf = getBusBuffer(buffer, true, 1);
         numSc = juce::jmin(2, scBuf.getNumChannels());
         for (int c = 0; c < numSc; ++c) sc[c] = scBuf.getReadPointer(c);
-        scClean.apply(sc, numSc, n);
     }
     scConnected.store(numSc > 0, std::memory_order_relaxed);
 
@@ -231,37 +230,27 @@ void TranzitAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypa
         }
     }
 
-    // spectrum view tap: bass in and kick before ducking, bass out after
-    const long long w0 = tap.written.load(std::memory_order_relaxed);
-    {
-        const float g = numCh > 1 ? 0.5f : 1.0f, gs = numSc > 1 ? 0.5f : 1.0f;
-        for (int i = 0; i < n; ++i) {
-            const auto k = (size_t) ((w0 + i) & SpectrumTap::kMask);
-            float m = 0.0f, kk = 0.0f;
-            for (int c = 0; c < numCh; ++c) m += main.getReadPointer(c)[i];
-            for (int c = 0; c < numSc; ++c) kk += sc[c][i];
-            tap.in[k] = m * g;
-            tap.kick[k] = kk * gs;
-        }
-    }
-
     ducker.setParams(readParams(forceBypass || bypass->load() > 0.5f));
-    ducker.process(main.getArrayOfWritePointers(), numCh, numSc > 0 ? sc : nullptr, numSc, n);
+    scClean.forEachChunk(sc, numSc, n, [&](int start, int len, const float* const* scp) {
+        float* io[2] = { main.getWritePointer(0, start), numCh > 1 ? main.getWritePointer(1, start) : nullptr };
 
-    {
-        const float g = numCh > 1 ? 0.5f : 1.0f;
-        for (int i = 0; i < n; ++i) {
+        // Save the mono bass input before ducking, then publish all three channels together.
+        const float g = numCh > 1 ? 0.5f : 1.0f, gs = numSc > 1 ? 0.5f : 1.0f;
+        for (int i = 0; i < len; ++i) {
             float m = 0.0f;
-            for (int c = 0; c < numCh; ++c) m += main.getReadPointer(c)[i];
-            tap.out[(size_t) ((w0 + i) & SpectrumTap::kMask)] = m * g;
+            for (int c = 0; c < numCh; ++c) m += io[c][i];
+            tapInput[(size_t) i] = m * g;
         }
-        tap.written.store(w0 + n, std::memory_order_release);
-    }
+        ducker.process(io, numCh, scp, numSc, len);
+        for (int i = 0; i < len; ++i) {
+            float m = 0.0f, kick = 0.0f;
+            for (int c = 0; c < numCh; ++c) m += io[c][i];
+            for (int c = 0; c < numSc; ++c) kick += scp[c][i];
+            tap.push({ tapInput[(size_t) i], m * g, kick * gs });
+        }
+    });
 
-    if (ducker.latencySamples() != reportedLatency) {
-        reportedLatency = ducker.latencySamples();
-        setLatencySamples(reportedLatency);
-    }
+    latencyReporter.request(ducker.latencySamples());
 }
 
 void TranzitAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {

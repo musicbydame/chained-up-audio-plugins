@@ -78,6 +78,8 @@ private:
     float norm = 1.0f;
     struct Map { int k0 = 0, k1 = 0; float frac = 0; bool interp = true; };
     std::vector<Map> map = std::vector<Map>(kPoints);
+    TranzitAudioProcessor::SpectrumTap::Snapshot spectrumHistory;
+    int lastLatency = -1;
     double mappedFs = 0.0;
     long long lastPos = -1;
     double lastTime = 0.0;

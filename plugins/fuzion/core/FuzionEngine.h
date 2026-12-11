@@ -15,6 +15,7 @@
 //
 // Zero latency. No allocation in process().
 
+#include "SpectrumHistory.h"
 #include "Filters.h"
 
 #include <atomic>
@@ -62,11 +63,7 @@ struct ScopeFrame {
 
 // Band audio for the editor's spectrum: copies of the mono sub, top and output, written once per
 // sample after the output is computed. The UI only reads it; writing it does not change the sound.
-struct BandTap {
-    static constexpr int kSize = 32768, kMask = kSize - 1; // ~0.7 s at 48 kHz
-    std::vector<float> sub = std::vector<float>(kSize), top = std::vector<float>(kSize), out = std::vector<float>(kSize);
-    std::atomic<long long> written { 0 };
-};
+using BandTap = cua::SpectrumHistory<3, 32768>;
 
 // Meters for the UI (written by the audio thread).
 struct Meters {

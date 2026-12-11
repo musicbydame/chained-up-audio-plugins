@@ -129,12 +129,12 @@ ChronozAudioProcessor::ChronozAudioProcessor()
     presets_ = std::make_unique<cua::PresetManager>(
         apvts, chronoz::factoryPresets(), "CHRONOZ", "chronoz",
         StringArray { CzIds::bypass, CzIds::dawSync, CzIds::targetBpm, CzIds::metronome, CzIds::clickLevel, CzIds::loop, CzIds::output });
-    formatManager_.registerBasicFormats();
     startTimerHz(20);
 }
 
 ChronozAudioProcessor::~ChronozAudioProcessor() {
     stopTimer();
+    if (loading_) loading_->cancelled.store(true);
     cancelWorker_.store(true, std::memory_order_release);
     if (worker_.joinable()) worker_.join();
     engine_.setClip(nullptr);
@@ -275,22 +275,20 @@ void ChronozAudioProcessor::setStateInformation(const void* data, int sizeInByte
 }
 
 void ChronozAudioProcessor::restoreVocal(const String& path, std::vector<chronoz::WarpMarker> markers) {
-    if (path.isNotEmpty() && loadVocalFile(File(path), markers)) return;
-    const auto err = error_; // loadVocalFile's reason, if it failed
     clearVocal();
     sourceFile_ = path.isNotEmpty() ? File(path) : File();
     userMarkers_ = std::move(markers);
     ++userMarkerSerial_;
-    error_ = err;
-    stateChanged.sendChangeMessage();
+    error_.clear();
+    if (path.isNotEmpty()) loadVocalFile(sourceFile_, userMarkers_);
+    else stateChanged.sendChangeMessage();
 }
 
 void ChronozAudioProcessor::clearVocal() {
+    if (loading_) loading_->cancelled.store(true);
+    loading_.reset();
     cancelWorker_.store(true, std::memory_order_release);
-    if (worker_.joinable()) worker_.join();
-    cancelWorker_.store(false, std::memory_order_release);
     resultReady_.store(false, std::memory_order_release);
-    busy_.store(false, std::memory_order_release);
     sourceAudio_.reset();
     ++sourceSerial_;
     pendingFullAnalysis_ = false;
@@ -349,52 +347,70 @@ chronoz::StretchConfig ChronozAudioProcessor::readStretchConfig() const {
     return c;
 }
 
-bool ChronozAudioProcessor::loadVocalFile(const File& file, std::vector<chronoz::WarpMarker> markers) {
+void ChronozAudioProcessor::Load::decode() {
+    if (cancelled.load()) return;
+    if (!file.existsAsFile()) { error = "Missing: " + file.getFileName(); return; }
+    AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<AudioFormatReader> reader(formats.createReaderFor(file));
+    if (!reader || reader->numChannels == 0 || !(reader->sampleRate > 0 && reader->sampleRate <= 768000)
+        || reader->lengthInSamples <= 0) {
+        error = "Could not decode audio file";
+        return;
+    }
+    const int n = (int) jmin<int64>(reader->lengthInSamples, std::llround(kMaxVocalSeconds * reader->sampleRate));
+    auto decoded = std::make_shared<chronoz::AudioData>();
+    decoded->sampleRate = reader->sampleRate;
+    decoded->left.resize((size_t) n);
+    decoded->right.resize((size_t) n);
+    float* channels[] = { decoded->left.data(), decoded->right.data() };
+    AudioBuffer<float> buffer(channels, 2, n);
+    for (int start = 0; start < n; start += 32768) {
+        if (cancelled.load()) return;
+        if (!reader->read(&buffer, start, jmin(32768, n - start), start, true, true)) {
+            error = "Failed reading audio samples";
+            return;
+        }
+    }
+    audio = std::move(decoded);
+}
+
+void ChronozAudioProcessor::loadVocalFile(const File& file, std::vector<chronoz::WarpMarker> markers) {
+    if (loading_) loading_->cancelled.store(true);
+    if (!decoder_) decoder_ = std::make_unique<ThreadPool>(1);
+    loading_ = std::make_shared<Load>();
+    loading_->file = file;
+    loading_->markers = std::move(markers);
     error_.clear();
-    if (!file.existsAsFile()) {
-        error_ = "Missing: " + file.getFileName();
+    decoder_->addJob([job = loading_] {
+        try { job->decode(); }
+        catch (...) { job->error = "Could not load this vocal"; }
+        job->done.store(true, std::memory_order_release);
+    });
+    stateChanged.sendChangeMessage();
+}
+
+void ChronozAudioProcessor::finishLoading() {
+    if (!loading_->audio) {
+        error_ = loading_->error;
+        loading_.reset(); // a failed manual import keeps the previous vocal
         stateChanged.sendChangeMessage();
-        return false;
+        return;
     }
-
-    std::unique_ptr<AudioFormatReader> reader(formatManager_.createReaderFor(file));
-    if (reader == nullptr || reader->sampleRate <= 0.0 || reader->lengthInSamples <= 0) {
-        error_ = "Could not decode audio file";
-        stateChanged.sendChangeMessage();
-        return false;
+    if (busy_.load(std::memory_order_acquire)) {
+        cancelWorker_.store(true, std::memory_order_release);
+        return; // never join an active warp on the message thread
     }
-
-    const int64 maxSamples = (int64) std::llround(kMaxVocalSeconds * reader->sampleRate);
-    const int numSamples = (int) jmin<int64>(reader->lengthInSamples, maxSamples);
-
-    AudioBuffer<float> buf((int) jmax<unsigned int>(1, reader->numChannels), numSamples);
-    if (!reader->read(&buf, 0, numSamples, 0, true, true)) {
-        error_ = "Failed reading audio samples";
-        stateChanged.sendChangeMessage();
-        return false;
-    }
-
-    auto audio = std::make_shared<chronoz::AudioData>();
-    audio->sampleRate = reader->sampleRate;
-    audio->left.assign(buf.getReadPointer(0), buf.getReadPointer(0) + numSamples);
-    if (buf.getNumChannels() > 1) {
-        audio->right.assign(buf.getReadPointer(1), buf.getReadPointer(1) + numSamples);
-    } else {
-        audio->right = audio->left;
-    }
-
-    sourceFile_ = file;
-    sourceAudio_ = std::move(audio);
-    userMarkers_ = std::move(markers);
+    sourceFile_ = loading_->file;
+    sourceAudio_ = std::move(loading_->audio);
+    userMarkers_ = std::move(loading_->markers);
+    loading_.reset();
     ++sourceSerial_;
     ++userMarkerSerial_;
     pendingFullAnalysis_ = true;
-
-    const auto key = currentRenderKey();
-    lastSeenKey_ = key;
-    startBackgroundWarp(key, true);
+    lastSeenKey_ = currentRenderKey();
+    startBackgroundWarp(lastSeenKey_, true);
     stateChanged.sendChangeMessage();
-    return true;
 }
 
 void ChronozAudioProcessor::moveMarker(int index, double newTargetBeat) {
@@ -578,12 +594,13 @@ void ChronozAudioProcessor::updateDisplayFrom(const chronoz::WarpedClip& clip, c
 }
 
 void ChronozAudioProcessor::timerCallback() {
-    if (resultReady_.exchange(false, std::memory_order_acquire)) {
+    if (loading_ && loading_->done.load(std::memory_order_acquire)) finishLoading();
+    if (resultReady_.exchange(false, std::memory_order_acquire) && hasVocal()) {
         installCompletedClip();
     }
     if (!retiredClips_.empty() && !inBlock_.load()) retiredClips_.clear(); // tens of MB each
 
-    if (!hasVocal()) return;
+    if (loading_ || !hasVocal()) return;
 
     const auto key = currentRenderKey();
     if (key != lastSeenKey_) {

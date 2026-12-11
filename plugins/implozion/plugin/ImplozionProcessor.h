@@ -50,7 +50,7 @@ public:
     ~ImplozionAudioProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override {}
+    void releaseResources() override { latencyReporter.release(); }
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -144,4 +144,5 @@ private:
     juce::ThreadPool pool { juce::ThreadPoolOptions().withThreadName("IMPLOZION render").withNumberOfThreads(1) };
 
     JUCE_DECLARE_WEAK_REFERENCEABLE(ImplozionAudioProcessor)
+    cua::LatencyReporter latencyReporter { *this };
 };

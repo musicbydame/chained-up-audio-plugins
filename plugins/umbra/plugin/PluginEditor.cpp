@@ -183,28 +183,13 @@ void UmbraPanel::resized() {
 namespace {
 const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
 constexpr int kMinW = 960; // the height follows the design proportions
-
-// First open: a comfortable size for the screen it is on (about 93% of its height),
-// never smaller than the design size if that fits.
-Rectangle<int> defaultEditorSize() {
-    const double aspect = (double) UmbraPanel::kWidth / UmbraPanel::kHeight;
-    auto area = Rectangle<int>(0, 0, 1600, 1000); // fallback when no display information is available
-    if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
-        if (d->userBounds.getWidth() > 0 && d->userBounds.getHeight() > 0) area = d->userBounds.toNearestInt();
-    int h = roundToInt(area.getHeight() * 0.93), w = roundToInt(h * aspect);
-    if (w > area.getWidth() * 0.94) { w = roundToInt(area.getWidth() * 0.94); h = roundToInt(w / aspect); }
-    if (w < UmbraPanel::kWidth && UmbraPanel::kWidth <= area.getWidth() && UmbraPanel::kHeight <= area.getHeight())
-        { w = UmbraPanel::kWidth; h = UmbraPanel::kHeight; }
-    w = jmax(kMinW, w);
-    return { w, cua::heightFor(w, UmbraPanel::kWidth, UmbraPanel::kHeight) };
-}
 } // namespace
 
 UmbraAudioProcessorEditor::UmbraAudioProcessorEditor(UmbraAudioProcessor& p) : AudioProcessorEditor(&p), proc(p), panel(p) {
     addAndMakeVisible(panel);
     addChildComponent(licenseOverlay);
     licenseOverlay.refresh(true);
-    auto size = defaultEditorSize();
+    auto size = cua::defaultEditorSize(UmbraPanel::kWidth, UmbraPanel::kHeight, kMinW);
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
     if (savedW >= kMinW && savedH > 0) size = { savedW, cua::heightFor(savedW, UmbraPanel::kWidth, UmbraPanel::kHeight) };
     cua::lockAspect(*this, UmbraPanel::kWidth, UmbraPanel::kHeight, kMinW); // any size, always the design proportions

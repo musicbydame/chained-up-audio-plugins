@@ -725,10 +725,14 @@ void TzSpectrum::mapPoints(double fs) {
 
 void TzSpectrum::analyse(const std::vector<float>& ring, long long endPos, float* db) {
     using Tap = TranzitAudioProcessor::SpectrumTap;
-    std::fill(work.begin(), work.end(), 0.0f);
     const long long start = endPos - kWin;
     for (int i = 0; i < kWin; ++i)
         work[(size_t) i] = ring[(size_t) ((start + i) & Tap::kMask)] * window[(size_t) i];
+    if (std::all_of(work.begin(), work.begin() + kWin, [](float x) { return x == 0.0f; })) {
+        std::fill_n(db, kPoints, -140.0f);
+        return;
+    }
+    std::fill(work.begin() + kWin, work.end(), 0.0f);
     fft.performFrequencyOnlyForwardTransform(work.data(), true);
     for (int i = 0; i < kPoints; ++i) {
         const auto& m = map[(size_t) i];
@@ -746,25 +750,25 @@ void TzSpectrum::update() {
     using Tap = TranzitAudioProcessor::SpectrumTap;
     const auto& tap = proc.spectrumTap();
     const double fs = proc.currentSampleRate();
-    if (std::abs(fs - mappedFs) > 1e-6) mapPoints(fs);
-    const long long now = tap.written.load(std::memory_order_acquire);
+    const bool rateChanged = std::abs(fs - mappedFs) > 1e-6;
+    if (rateChanged) mapPoints(fs);
+    const long long now = tap.read(spectrumHistory);
     const int lat = jmax(0, proc.getLatencySamples());
-    const long long oldest = now - Tap::kSize + kWin + lat + kHop;
+    const long long oldest = now - Tap::kSize + kWin + ((lat + kHop - 1) / kHop + 1) * kHop;
     if (now < kWin + lat) return;
     // first time, or fell far behind: start a spectrogram's worth back (seeds it from the ring)
     if (lastPos < 0 || lastPos < oldest || lastPos > now) lastPos = jmax(oldest, now - (long long) kRows * kHop);
 
     // spectrogram rows: the bass out, once per hop
-    float row[kPoints];
     int added = 0;
     while (lastPos + kHop <= now) {
         lastPos += kHop;
         if (now - lastPos >= (long long) kRows * kHop) continue; // would scroll off at once
-        analyse(tap.out, lastPos, row);
+        analyse(spectrumHistory.audio[1], lastPos, tOut);
         rowHead = (rowHead + 1) % kRows;
         auto* dst = rows.data() + (size_t) rowHead * kPoints;
         for (int i = 0; i < kPoints; ++i) {
-            const float v = jlimit(0.0f, 1.0f, (row[i] + 92.0f) / 82.0f);
+            const float v = jlimit(0.0f, 1.0f, (tOut[i] + 92.0f) / 82.0f);
             dst[i] = (uint8) (std::pow(v, 1.55f) * 255.0f); // a little more contrast for the six-stop map
         }
         ++added;
@@ -772,9 +776,12 @@ void TzSpectrum::update() {
     if (added > 0) rowsDirty = true;
 
     // the current spectra: in and kick lined up with the (delayed) out
-    analyse(tap.out, lastPos, tOut);
-    analyse(tap.in, lastPos - lat, tIn);
-    analyse(tap.kick, lastPos - lat, tKick);
+    if (added == 0 && rateChanged) analyse(spectrumHistory.audio[1], lastPos, tOut);
+    if (added > 0 || rateChanged || lastLatency != lat) {
+        analyse(spectrumHistory.audio[0], lastPos - lat, tIn);
+        analyse(spectrumHistory.audio[2], lastPos - lat, tKick);
+        lastLatency = lat;
+    }
 
     // ballistics by elapsed time: fast attack, slower release; peak hold hangs 0.7 s, then falls 14 dB/s
     const double t = Time::getMillisecondCounterHiRes() / 1000.0;

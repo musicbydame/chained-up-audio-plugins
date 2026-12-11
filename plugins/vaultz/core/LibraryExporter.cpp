@@ -1,4 +1,5 @@
 #include "LibraryExporter.h"
+#include "../../../shared/ChainedUpCopy.h"
 
 #include <cctype>
 #include <cstring>
@@ -25,7 +26,6 @@ static bool sameContents(const fs::path& src, const fs::path& target) {
     }
     return true;
 }
-
 
 std::string LibraryExporter::sanitizePathComponent(const std::string& raw) {
     std::string out;
@@ -142,7 +142,7 @@ ExportStats LibraryExporter::exportOrganized(const std::vector<SampleRecord>& re
                     break;
                 }
             }
-            if (fs::copy_file(src, target, fs::copy_options::none, ec)) {
+            if (cua::copyNewFile(src, target, ec)) {
                 ++stats.copied;
                 done = true;
                 break;

@@ -174,31 +174,31 @@ void FuzionAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypas
         auto scBuf = getBusBuffer(buffer, true, 1);
         numSc = juce::jmin(2, scBuf.getNumChannels());
         for (int c = 0; c < numSc; ++c) sc[c] = scBuf.getReadPointer(c);
-        scClean.apply(sc, numSc, n);
     }
     scConnected.store(numSc > 0, std::memory_order_relaxed);
 
-    // keep the input for the bypass crossfade. In layers mode, bypass is the two layers simply added
-    // (the top layer only reaches the output through FUZION), so A/B compares like with like.
-    if (dryCopy.getNumSamples() < n) dryCopy.setSize(2, n, false, false, true); // only if the host broke its promise
-    for (int c = 0; c < numCh; ++c) {
-        dryCopy.copyFrom(c, 0, main, c, 0, n);
-        if (layersMode() && numSc > 0) dryCopy.addFrom(c, 0, sc[juce::jmin(c, numSc - 1)], n);
-    }
-
-    engine.setParams(readParams());
-    engine.process(main.getArrayOfWritePointers(), numCh, numSc > 0 ? sc : nullptr, numSc, n);
-
+    const auto params = readParams();
+    engine.setParams(params);
     const float target = (forceBypass || bypassParam->get()) ? 1.0f : 0.0f;
-    if (target < 0.5f && bypassMix <= 0.0f) return; // not bypassed and not fading
-    for (int i = 0; i < n; ++i) {
-        if (bypassMix < target) bypassMix = juce::jmin(target, bypassMix + bypassStep);
-        else if (bypassMix > target) bypassMix = juce::jmax(target, bypassMix - bypassStep);
-        for (int c = 0; c < numCh; ++c) {
-            float* io = main.getWritePointer(c);
-            io[i] += bypassMix * (dryCopy.getSample(c, i) - io[i]);
+    scClean.forEachChunk(sc, numSc, n, [&](int start, int len, const float* const* scp) {
+        float* io[2] = { main.getWritePointer(0, start), numCh > 1 ? main.getWritePointer(1, start) : nullptr };
+        const bool needDry = target > 0.0f || bypassMix > 0.0f;
+        // Bypass compares both layers with the wet signal. Skip the copies outside bypass and fades.
+        if (needDry) {
+            for (int c = 0; c < numCh; ++c) {
+                dryCopy.copyFrom(c, 0, io[c], len);
+                if (params.layers && numSc > 0) dryCopy.addFrom(c, 0, scp[juce::jmin(c, numSc - 1)], len);
+            }
         }
-    }
+        engine.process(io, numCh, scp, numSc, len);
+        if (!needDry) return;
+        for (int i = 0; i < len; ++i) {
+            if (bypassMix < target) bypassMix = juce::jmin(target, bypassMix + bypassStep);
+            else if (bypassMix > target) bypassMix = juce::jmax(target, bypassMix - bypassStep);
+            for (int c = 0; c < numCh; ++c)
+                io[c][i] += bypassMix * (dryCopy.getSample(c, i) - io[c][i]);
+        }
+    });
 }
 
 void FuzionAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {

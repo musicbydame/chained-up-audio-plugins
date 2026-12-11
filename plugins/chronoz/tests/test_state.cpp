@@ -66,7 +66,9 @@ TEST(missing_vocal_restore_clears_the_old_vocal_and_keeps_path_and_markers) {
     Juce j;
     ChronozAudioProcessor p;
     const auto a = writeVocal("chronoz_state_a.wav");
-    CHECK(p.loadVocalFile(a));
+    p.loadVocalFile(a);
+    settle(p);
+    CHECK(p.hasVocal());
     const juce::String missing = "/nonexistent/chronoz_missing.wav";
     const auto mb = session(p, missing, 2);
 
@@ -88,7 +90,9 @@ TEST(empty_path_restore_clears_the_old_vocal) {
     Juce j;
     ChronozAudioProcessor p;
     const auto a = writeVocal("chronoz_state_b.wav");
-    CHECK(p.loadVocalFile(a));
+    p.loadVocalFile(a);
+    settle(p);
+    CHECK(p.hasVocal());
     restoreFromHostThread(p, session(p, {}, 0));
     settle(p);
     CHECK(!p.hasVocal());
@@ -100,7 +104,9 @@ TEST(good_restore_loads_the_vocal_with_its_markers) {
     Juce j;
     ChronozAudioProcessor p;
     const auto a = writeVocal("chronoz_state_c.wav"), b = writeVocal("chronoz_state_d.wav");
-    CHECK(p.loadVocalFile(a));
+    p.loadVocalFile(a);
+    settle(p);
+    CHECK(p.hasVocal());
     restoreFromHostThread(p, session(p, b.getFullPathName(), 1));
     CHECK(saved(p).getProperty("vocalPath").toString() == b.getFullPathName());
     settle(p);
@@ -146,4 +152,20 @@ TEST(automatic_exports_keep_prior_takes_and_only_explicit_saves_replace) {
     CHECK(wav.loadFileAsString() == "original");
     CHECK(cua::exportStereoWav(wav, audio, 48000.0, mode) == wav);
     CHECK(wav.hasIdenticalContentTo(first));
+}
+
+TEST(newest_vocal_wins_and_failed_manual_load_preserves_it) {
+    Juce j;
+    ChronozAudioProcessor p;
+    const auto first = writeVocal("chronoz_first.wav"), last = writeVocal("chronoz_last.wav");
+    p.loadVocalFile(first);
+    p.loadVocalFile(last);
+    CHECK(p.isBusy());
+    settle(p);
+    CHECK(p.hasVocal() && p.vocalName() == "chronoz_last");
+    last.deleteFile();
+    p.loadVocalFile(last);
+    settle(p);
+    CHECK(p.hasVocal() && p.vocalName() == "chronoz_last" && p.lastError().isNotEmpty());
+    first.deleteFile();
 }

@@ -170,25 +170,13 @@ namespace {
 const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
 constexpr int kMinW = 960;
 
-Rectangle<int> defaultEditorSize() {
-    const double aspect = (double) StarburztPanel::kWidth / StarburztPanel::kHeight;
-    auto area = Rectangle<int>(0, 0, 1600, 1000);
-    if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
-        if (d->userBounds.getWidth() > 0 && d->userBounds.getHeight() > 0) area = d->userBounds.toNearestInt();
-    int h = roundToInt(area.getHeight() * 0.93), w = roundToInt(h * aspect);
-    if (w > area.getWidth() * 0.94) { w = roundToInt(area.getWidth() * 0.94); h = roundToInt(w / aspect); }
-    if (w < StarburztPanel::kWidth && StarburztPanel::kWidth <= area.getWidth() && StarburztPanel::kHeight <= area.getHeight())
-        { w = StarburztPanel::kWidth; h = StarburztPanel::kHeight; }
-    w = jmax(kMinW, w);
-    return { w, cua::heightFor(w, StarburztPanel::kWidth, StarburztPanel::kHeight) };
-}
 } // namespace
 
 StarburztEditor::StarburztEditor(StarburztProcessor& p) : AudioProcessorEditor(&p), proc(p), panel(p) {
     addAndMakeVisible(panel);
     addChildComponent(licenseOverlay);
     licenseOverlay.refresh(true);
-    auto size = defaultEditorSize();
+    auto size = cua::defaultEditorSize(StarburztPanel::kWidth, StarburztPanel::kHeight, kMinW);
     const int savedW = (int) proc.apvts.state.getProperty(kUiWidth, 0), savedH = (int) proc.apvts.state.getProperty(kUiHeight, 0);
     if (savedW >= kMinW && savedH > 0) size = { savedW, cua::heightFor(savedW, StarburztPanel::kWidth, StarburztPanel::kHeight) };
     cua::lockAspect(*this, StarburztPanel::kWidth, StarburztPanel::kHeight, kMinW);

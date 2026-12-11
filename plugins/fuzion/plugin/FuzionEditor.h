@@ -44,6 +44,7 @@ private:
 
     // crossover spectrum: sub, top and summed output, analysed from the engine's band tap
     static constexpr int kSpecPts = cua::RingSpectrum::kPoints, kSpecRows = 96;
+    fuzion::BandTap::Snapshot spectrumHistory;
     cua::RingSpectrum analyzer;
     cua::SpectroImage spectro { kSpecPts, kSpecRows };
     float tSub[kSpecPts] {}, tTop[kSpecPts] {}, tOut[kSpecPts] {}, sSub[kSpecPts] {}, sTop[kSpecPts] {}, sOut[kSpecPts] {};

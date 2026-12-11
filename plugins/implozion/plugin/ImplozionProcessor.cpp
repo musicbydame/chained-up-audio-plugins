@@ -167,7 +167,7 @@ void ImplozionAudioProcessor::prepareToPlay(double sampleRate, int) {
     engine.setMaxRiser(kMaxLengths[appliedMaxLen]);
     engine.setParams(readLive(bypassParam->get()), readRender());
     engine.prepare(sampleRate, juce::jlimit(1, 2, getMainBusNumInputChannels()));
-    setLatencySamples(engine.latencySamples());
+    latencyReporter.prepare(engine.latencySamples());
 }
 
 void ImplozionAudioProcessor::run(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool bypassed) {
@@ -189,7 +189,7 @@ void ImplozionAudioProcessor::run(juce::AudioBuffer<float>& buffer, juce::MidiBu
         engine.setMaxRiser(kMaxLengths[ml]);
     }
     engine.setParams(readLive(bypassed), readRender());
-    if (engine.latencySamples() != getLatencySamples()) setLatencySamples(engine.latencySamples()); // tell the host
+    latencyReporter.request(engine.latencySamples());
 
     engine.setOffline(isNonRealtime());
     int count = 0;

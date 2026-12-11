@@ -48,6 +48,43 @@ private:
     std::array<Slot, kSlots> slots;
 };
 
+// setLatencySamples can lock and call host listeners. Report synchronously during
+// preparation, then let a message-thread timer consume changes from processBlock.
+class LatencyReporter final : private juce::Timer {
+public:
+    explicit LatencyReporter(juce::AudioProcessor& p) : processor(p) {}
+    ~LatencyReporter() override { stopTimer(); }
+
+    void prepare(int samples) {
+        const juce::ScopedLock lock(reportLock);
+        pending.store(-1);
+        lastRequested = samples;
+        processor.setLatencySamples(samples);
+        startTimerHz(60);
+    }
+
+    void release() { stopTimer(); }
+
+    void request(int samples) noexcept {
+        if (samples == lastRequested) return;
+        lastRequested = samples;
+        pending.store(samples);
+    }
+
+private:
+    void timerCallback() override {
+        if (pending.load() < 0) return;
+        const juce::ScopedLock lock(reportLock);
+        const int samples = pending.exchange(-1);
+        if (samples >= 0) processor.setLatencySamples(samples);
+    }
+
+    juce::AudioProcessor& processor;
+    int lastRequested = -1; // only prepareToPlay and processBlock
+    std::atomic<int> pending { -1 };
+    juce::CriticalSection reportLock; // only prepareToPlay and the message thread
+};
+
 // Call right after AudioProcessorValueTreeState::replaceState(). replaceState skips a parameter
 // whose current value already rounds to the saved one (an on/off switch sitting at 0.23 reads as
 // "off", so it is left at 0.23), which leaves it off the saved value. This sets each one exactly.
@@ -86,16 +123,29 @@ inline void dropNonFinite(juce::AudioBuffer<float>& b) noexcept {
 class CleanSidechain {
 public:
     void prepare(int maxBlock) { scratch.setSize(2, juce::jmax(1, maxBlock), false, false, true); }
-    void apply(const float** ch, int numCh, int n) {
-        for (int c = 0; c < juce::jmin(numCh, 2); ++c) {
-            const float* x = ch[c];
-            bool bad = false;
-            for (int i = 0; i < n; ++i) bad |= badSample(x[i]);
-            if (!bad) continue;
-            if (scratch.getNumSamples() < n) scratch.setSize(2, n, false, false, true); // only if the host broke its block-size promise
-            float* d = scratch.getWritePointer(c);
-            for (int i = 0; i < n; ++i) d[i] = badSample(x[i]) ? 0.0f : x[i];
-            ch[c] = d;
+
+    // The host can send more samples than it announced. Bound both sidechain copies
+    // and the processor's per-chunk scratch to the capacity allocated in prepare().
+    template <class Process>
+    void forEachChunk(const float* const* ch, int numCh, int n, Process&& process) {
+        const int capacity = scratch.getNumSamples();
+        jassert(capacity > 0 && numCh >= 0 && numCh <= 2);
+        if (capacity <= 0) return;
+        for (int start = 0; start < n;) {
+            const int len = juce::jmin(capacity, n - start);
+            const float* clean[2] {};
+            for (int c = 0; c < numCh; ++c) {
+                const float* x = ch[c] + start;
+                clean[c] = x;
+                bool bad = false;
+                for (int i = 0; i < len; ++i) bad |= badSample(x[i]);
+                if (!bad) continue;
+                float* d = scratch.getWritePointer(c);
+                for (int i = 0; i < len; ++i) d[i] = badSample(x[i]) ? 0.0f : x[i];
+                clean[c] = d;
+            }
+            process(start, len, numCh > 0 ? clean : nullptr);
+            start += len;
         }
     }
 private:

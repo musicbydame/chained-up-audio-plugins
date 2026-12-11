@@ -5,6 +5,7 @@
 
 #include "ChainedUpLicense.h"
 #include "ChainedUpMeter.h"
+#include "ChainedUpState.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace SbIDs {
@@ -37,7 +38,7 @@ public:
     ~StarburztProcessor() override = default;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override {}
+    void releaseResources() override { latencyReporter.release(); }
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -92,4 +93,5 @@ private:
     int bypassPos = 0, scratchSize = 0, numMainChannels = 2;
     double bypassMix = 0.0, bypassStep = 0.0;
     std::atomic<double> sampleRateForUi { 48000.0 };
+    cua::LatencyReporter latencyReporter { *this };
 };

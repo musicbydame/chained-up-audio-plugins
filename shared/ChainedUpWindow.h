@@ -74,4 +74,17 @@ inline void lockAspect(juce::AudioProcessorEditor& ed, int designW, int designH,
 // A saved width (older versions let the window take any shape) back at the design proportions.
 inline int heightFor(int width, int designW, int designH) { return juce::roundToInt(width * (double) designH / (double) designW); }
 
+// Fractional transforms are expensive on dense panels. Open near-native
+// windows at exact design scale. Explicit resizes and saved widths still win.
+inline juce::Rectangle<int> defaultEditorSize(int designW, int designH, int minW) {
+    auto area = juce::Rectangle<int>(0, 0, 1600, 1000);
+    if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        if (!d->userBounds.isEmpty()) area = d->userBounds.toNearestInt();
+    int w = juce::jmin(juce::roundToInt(juce::roundToInt(area.getHeight() * 0.93) * (double) designW / designH),
+                       juce::roundToInt(area.getWidth() * 0.94));
+    if (w <= designW * 1.1 && designW <= area.getWidth() && designH <= area.getHeight()) w = designW;
+    w = juce::jmax(minW, w);
+    return { w, heightFor(w, designW, designH) };
+}
+
 } // namespace cua

@@ -342,6 +342,12 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
     const int S = sc ? std::min(numSc, kMaxChannels) : 0;
     const int ringSize = (int) ring_[0].size();
     const bool delta = target_.delta, listen = target_.listenSc;
+    // Skip only exact silence with zero delay elements. Never truncate a filter tail.
+    auto atRest = [](const double* a, const double* b) {
+        for (int i = 0; i < kBands; ++i)
+            if (a[i] != 0.0 || b[i] != 0.0) return false;
+        return true;
+    };
 
     int done = 0;
     while (done < numSamples) {
@@ -359,6 +365,7 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
         }
         for (int c = 0; c < S; ++c) {
             const float* x = scc[c];
+            if (!scNonZero && atRest(scIc1_[c], scIc2_[c])) continue;
             for (int b = 0; b < kBands; ++b) {
                 const Svf& d = det_[b];
                 double ic1 = scIc1_[c][b], ic2 = scIc2_[c][b], pk = scPeak_[b];
@@ -369,6 +376,8 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
         }
         for (int c = 0; c < C; ++c) {
             const float* x = io[c] + done;
+            if (x[0] == 0.0f && atRest(mnIc1_[c], mnIc2_[c]) &&
+                std::all_of(x, x + n, [](float v) { return v == 0.0f; })) continue;
             for (int b = 0; b < kBands; ++b) {
                 const Svf& d = det_[b];
                 double ic1 = mnIc1_[c][b], ic2 = mnIc2_[c][b], pk = mnPeak_[b];
@@ -413,6 +422,7 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
         for (int c = 0; c < C; ++c) {
             float* x = io[c] + done;
             float* ring = ring_[c].data();
+            bool idle = shIc1_[c] == 0.0 && shIc2_[c] == 0.0 && atRest(ic1_[c], ic2_[c]);
             int pos = ringPos_;
             for (int i = 0; i < n; ++i) {
                 ring[pos] = x[i];
@@ -422,19 +432,21 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
                 if (++pos == ringSize) pos = 0;
 
                 double v = dry;
-                if (ramp) {
+                // The delayed input may wake this bank midway through the interval.
+                idle = idle && dry == 0.0;
+                if (!idle && ramp) {
                     const double f = (ctrl0 + i + 1) * kInv;
                     for (int b = 0; b < kBands; ++b) {
                         const Svf& s = cutFrom_[b];
                         v += (s.m1 + f * dm[b]) * svfBand(v, s.a1 + f * d1[b], s.a2 + f * d2[b], s.a3 + f * d3[b], ic1_[c][b], ic2_[c][b]);
                     }
-                } else {
+                } else if (!idle) {
                     for (int b = 0; b < kBands; ++b) {
                         const Svf& s = cut_[b];
                         v += s.m1 * svfBand(v, s.a1, s.a2, s.a3, ic1_[c][b], ic2_[c][b]);
                     }
                 }
-                {
+                if (!idle) {
                     Shelf s = shelf_;
                     if (ramp) {
                         const double f = (ctrl0 + i + 1) * kInv;
@@ -459,7 +471,9 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
                     pitchLp2_ += pitchA_ * (pitchLp1_ - pitchLp2_);
                     pitchPk_ = std::max(std::fabs(pitchLp2_), pitchPk_ * pitchDecay_);
                     const double hyst = 0.2 * pitchPk_;
-                    ++pitchSince_;
+                    // A sustained stop can exceed INT_MAX samples. Once this
+                    // counter reaches one second, the pitch is already out of range.
+                    if (pitchSince_ < (int) fs_) ++pitchSince_;
                     if (pitchSign_ <= 0 && pitchLp2_ > hyst && pitchPk_ > 1e-4) {
                         const double hz = fs_ / pitchSince_;
                         if (hz >= 20.0 && hz <= 1000.0) pitchHz_ = pitchHz_ > 0.0 ? 0.7 * pitchHz_ + 0.3 * hz : hz;

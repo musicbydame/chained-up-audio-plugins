@@ -374,3 +374,26 @@ TEST(envelope_correlation_basics) {
     CHECK(envelopeCorrelation(a, b, 100) > 0.95);
     CHECK(envelopeCorrelation(a, c, 100) < -0.95);
 }
+
+TEST(spectrum_history_holds_partial_hops_and_recovers_after_wrap) {
+    using Tap = cua::SpectrumHistory<2, 2048>;
+    Tap tap;
+    Tap::Snapshot view;
+    const auto push = [&](int i) { tap.push({ (float) i, (float) -i }); };
+    for (int i = 0; i < Tap::kHop - 1; ++i) push(i);
+    CHECK(tap.read(view) == 0);
+    push(Tap::kHop - 1);
+    CHECK(tap.read(view) == Tap::kHop);
+    // Model a stalled editor and a new one opened after many wraps.
+    constexpr int end = Tap::kSize * 11 + Tap::kHop;
+    for (int i = Tap::kHop; i < end + 17; ++i) push(i);
+    CHECK(view.audio[0][0] == 0.0f);
+    Tap::Snapshot reopened;
+    for (auto* snapshot : { &view, &reopened }) {
+        CHECK(tap.read(*snapshot) == end);
+        for (int i = end - Tap::kSize; i < end; ++i) {
+            CHECK(snapshot->audio[0][i & Tap::kMask] == (float) i);
+            CHECK(snapshot->audio[1][i & Tap::kMask] == (float) -i);
+        }
+    }
+}

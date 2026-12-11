@@ -1,7 +1,7 @@
 #pragma once
 
 #include <juce_audio_formats/juce_audio_formats.h>
-#include <filesystem>
+#include "ChainedUpCopy.h"
 
 namespace cua {
 
@@ -18,7 +18,7 @@ inline juce::File publishTake(const juce::TemporaryFile& temp) {
         if (!ec) return dest; // temp's destructor removes just the temporary name
         if (ec == std::errc::file_exists) continue;
         // External volumes may not support hard links.
-        if (fs::copy_file(src, path(dest), fs::copy_options::none, ec)) return dest;
+        if (copyNewFile(src, path(dest), ec)) return dest;
         if (ec != std::errc::file_exists) break;
     }
     return {};

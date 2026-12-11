@@ -72,6 +72,20 @@ TEST(ducker_is_bit_transparent_without_a_kick) {
     }
 }
 
+TEST(ducker_wakes_mid_interval_and_renders_the_filter_tail) {
+    std::vector<float> x(4096), kick(4096, 0.5f);
+    x[1013] = 0.75f;
+    DuckerParams p;
+    p.thresholdDb = -45.0f;
+    p.lookaheadMs = 5.0f;
+    const int onset = 1013 + Ducker::lookaheadSamples(p.lookaheadMs, kFs);
+    const auto y = run(p, x, &kick);
+    CHECK(y == run(p, x, &kick, 7));
+    CHECK(std::all_of(y.begin(), y.begin() + onset, [](float v) { return v == 0.0f; }));
+    CHECK(y[onset] != 0.0f);
+    CHECK(std::any_of(y.begin() + onset + 32, y.end(), [](float v) { return v != 0.0f; }));
+}
+
 TEST(ducker_cuts_the_kick_frequencies_and_leaves_the_rest) {
     const size_t n = (size_t) kFs * 2;
     auto bass = sine(50.0, 0.3, n);

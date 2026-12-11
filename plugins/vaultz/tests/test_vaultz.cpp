@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -450,6 +451,24 @@ TEST(ExporterPreservesEqualSizeCollisionsAndRecognisesRepeatedCopies) {
         std::ifstream(file) >> original;
         std::ifstream(other) >> second;
         CHECK(original == "AAAA" && second == "BBBB");
+
+        // A second instance may choose the same name before the first publishes it.
+        for (int i = 0; i < 8; ++i) {
+            const auto race = dir / std::to_string(i);
+            const auto save = [&](const SampleRecord& r) {
+                return LibraryExporter::exportOrganized({r}, race.string(), layout, mode, cancel);
+            };
+            ExportStats left;
+            std::thread writer([&] { left = save(a); });
+            const auto right = save(b);
+            writer.join();
+            CHECK(left.failed == 0 && right.failed == 0);
+            const auto path = race / LibraryExporter::relativeTargetPath(a, layout);
+            std::string x, y;
+            std::ifstream(path) >> x;
+            std::ifstream(path.parent_path() / "Kick_2.wav") >> y;
+            CHECK((x == "AAAA" && y == "BBBB") || (x == "BBBB" && y == "AAAA"));
+        }
     }
 }
 

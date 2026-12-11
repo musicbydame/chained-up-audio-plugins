@@ -120,24 +120,14 @@ void UmbraAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) 
     suppressor.reset();
 
     const int maxN = fftSizeFor(Quality::High, sampleRate);
-    scratchSize = juce::jmax(64, samplesPerBlock);
+    const int scratchSize = juce::jmax(64, samplesPerBlock);
     scClean.prepare(scratchSize);
     bypassRing.assign((size_t) numMainChannels, std::vector<float>((size_t) maxN, 0.0f));
     bypassScratch.assign((size_t) numMainChannels, std::vector<float>((size_t) scratchSize, 0.0f));
     bypassPos = 0;
     bypassMix = p[pBypass]->load() > 0.5f ? 1.0 : 0.0;
     bypassStep = 1.0 / juce::jmax(1.0, 0.02 * sampleRate);
-    const juce::ScopedLock lock(latencyReportLock);
-    pendingLatency.store(-1);
-    setLatencySamples(suppressor.latencySamples());
-    startTimerHz(60);
-}
-
-void UmbraAudioProcessor::timerCallback() {
-    if (pendingLatency.load() < 0) return;
-    const juce::ScopedLock lock(latencyReportLock);
-    const int latency = pendingLatency.exchange(-1);
-    if (latency >= 0) setLatencySamples(latency);
+    latencyReporter.prepare(suppressor.latencySamples());
 }
 
 void UmbraAudioProcessor::reset() {
@@ -174,7 +164,7 @@ void UmbraAudioProcessor::applyQuality() {
     suppressor.setQuality(q);           // no allocation: buffers are sized for High
     std::for_each(bypassRing.begin(), bypassRing.end(), [](auto& r) { std::fill(r.begin(), r.end(), 0.0f); });
     bypassPos = 0;
-    pendingLatency.store(suppressor.latencySamples());
+    latencyReporter.request(suppressor.latencySamples());
 }
 
 void UmbraAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
@@ -196,18 +186,14 @@ void UmbraAudioProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBy
         auto scBuf = getBusBuffer(buffer, true, 1);
         numSc = juce::jmin(2, scBuf.getNumChannels());
         for (int c = 0; c < numSc; ++c) sc[c] = scBuf.getReadPointer(c);
-        scClean.apply(sc, numSc, main.getNumSamples());
     }
     suppressor.setParams(readSuppressor());
     const bool bypassed = forceBypass || p[pBypass]->load() > 0.5f;
 
-    const int n = main.getNumSamples();
-    for (int start = 0; start < n; start += scratchSize) {
-        const int len = juce::jmin(scratchSize, n - start);
+    scClean.forEachChunk(sc, numSc, main.getNumSamples(), [&](int start, int len, const float* const* scp) {
         float* io[2] = { main.getWritePointer(0, start), numCh > 1 ? main.getWritePointer(1, start) : nullptr };
-        const float* scp[2] = { sc[0] ? sc[0] + start : nullptr, sc[1] ? sc[1] + start : nullptr };
-        processChunk(io, numCh, numSc > 0 ? scp : nullptr, numSc, len, bypassed);
-    }
+        processChunk(io, numCh, scp, numSc, len, bypassed);
+    });
     outLevel.push(main);
 }
 

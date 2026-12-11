@@ -140,7 +140,7 @@ void StarburztProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     bypassPos = 0;
     bypassMix = p[pBypass]->load() > 0.5f ? 1.0 : 0.0;
     bypassStep = 1.0 / juce::jmax(1.0, 0.02 * sampleRate);
-    setLatencySamples(engine.latencySamples());
+    latencyReporter.prepare(engine.latencySamples());
 }
 
 void StarburztProcessor::reset() {
@@ -156,7 +156,7 @@ void StarburztProcessor::applyWindow() {
     engine.setWindow(w, hr); // no allocation: sized for the longest window
     for (auto& r : bypassRing) std::fill(r.begin(), r.end(), 0.0f);
     bypassPos = 0;
-    setLatencySamples(engine.latencySamples());
+    latencyReporter.request(engine.latencySamples());
 }
 
 void StarburztProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {

@@ -163,6 +163,23 @@ TEST(values_can_be_typed) {
     CHECK(std::abs(raw(p, ParamIDs::depth) - 12.5f) < 0.01f);
 }
 
+TEST(latency_changes_are_deferred_coalesced_and_reset_on_prepare) {
+    Juce j;
+    UmbraAudioProcessor p;
+    cua::LatencyReporter latency(p);
+    latency.prepare(64);
+    latency.request(128);
+    latency.request(256);
+    CHECK(p.getLatencySamples() == 64);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+    CHECK(p.getLatencySamples() == 256);
+    latency.request(512);
+    latency.release();
+    latency.prepare(32);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+    CHECK(p.getLatencySamples() == 32);
+}
+
 // One bad sample from a plug-in upstream must not stay in the DSP's memory.
 TEST(input_guard_drops_non_finite_samples_only) {
     juce::AudioBuffer<float> b(2, 64);
@@ -181,16 +198,29 @@ TEST(input_guard_drops_non_finite_samples_only) {
 
 // A sidechain may be host-owned read-only memory: cleaning must copy, never write the source.
 TEST(sidechain_guard_cleans_a_copy_and_leaves_the_source_alone) {
-    std::array<float, 64> left {}, right {};
+    std::array<float, 67> left {}, right {};
     left.fill(0.5f);
     right.fill(0.25f);
     left[7] = std::numeric_limits<float>::quiet_NaN();
+    right[32] = std::numeric_limits<float>::infinity();
+    left[66] = -1001.0f;
     const float* sc[2] = { left.data(), right.data() };
     cua::CleanSidechain guard;
-    guard.prepare(32); // smaller than the block: the host broke its promise
-    guard.apply(sc, 2, 64);
-    CHECK(std::isnan(left[7]));          // source untouched
-    CHECK(sc[0] != left.data());         // bad channel swapped to the cleaned copy
-    CHECK(sc[1] == right.data());        // clean channel passed through
-    for (int i = 0; i < 64; ++i) CHECK(sc[0][i] == (i == 7 ? 0.0f : 0.5f));
+    guard.prepare(32);
+    int processed = 0;
+    guard.forEachChunk(sc, 2, 67, [&](int start, int len, const float* const* clean) {
+        CHECK(start == processed);
+        CHECK(len == (start == 64 ? 3 : 32));
+        CHECK((clean[0] == left.data() + start) == (start == 32));
+        CHECK((clean[1] == right.data() + start) == (start != 32));
+        for (int i = 0; i < len; ++i) {
+            CHECK(clean[0][i] == (start + i == 7 || start + i == 66 ? 0.0f : 0.5f));
+            CHECK(clean[1][i] == (start + i == 32 ? 0.0f : 0.25f));
+        }
+        processed += len;
+    });
+    CHECK(processed == 67);
+    CHECK(std::isnan(left[7]));
+    CHECK(std::isinf(right[32]));
+    CHECK(left[66] == -1001.0f);
 }

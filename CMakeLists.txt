@@ -118,7 +118,7 @@ endif()
 
 # ---------------------------------------------------------------- FUZION core + tests
 add_library(fuzion_core STATIC plugins/fuzion/core/FuzionEngine.cpp)
-target_include_directories(fuzion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/plugins/fuzion/core)
+target_include_directories(fuzion_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/plugins/fuzion/core ${CMAKE_CURRENT_SOURCE_DIR}/shared/dsp)
 set_target_properties(fuzion_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
   target_compile_definitions(fuzion_core PUBLIC _USE_MATH_DEFINES)

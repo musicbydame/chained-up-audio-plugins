@@ -115,24 +115,24 @@ void FzScope::tick(double now) {
 bool FzScope::updateSpectrum(float dt) {
     using Tap = fuzion::BandTap;
     constexpr int fftN = cua::RingSpectrum::kFft, hop = cua::RingSpectrum::kHop;
+    static_assert(hop == Tap::kHop);
     const auto& tap = proc.bandTap();
     const double fs = proc.sampleRateNow();
-    const long long now = tap.written.load(std::memory_order_acquire);
+    const long long now = tap.read(spectrumHistory);
     if (now < fftN) return false;
     if (now == lastWritten && specReady && dt >= 0.0f) return false;
     lastWritten = now;
     const long long oldest = now - Tap::kSize + fftN + hop;
     if (specPos < 0 || specPos < oldest || specPos > now) specPos = jmax(oldest, now - (long long) kSpecRows * hop);
-    float row[kSpecPts];
     bool moved = false;
     for (int added = 0; specPos + hop <= now && added < kSpecRows; ++added) {
         specPos += hop;
-        analyzer.analyse(tap.out.data(), Tap::kMask, specPos, fs, row);
-        moved = spectro.push(row, kSpecPts) || moved;
+        analyzer.analyse(spectrumHistory.audio[2].data(), Tap::kMask, specPos, fs, tOut);
+        moved = spectro.push(tOut, kSpecPts) || moved;
     }
-    analyzer.analyse(tap.sub.data(), Tap::kMask, now, fs, tSub);
-    analyzer.analyse(tap.top.data(), Tap::kMask, now, fs, tTop);
-    analyzer.analyse(tap.out.data(), Tap::kMask, now, fs, tOut);
+    analyzer.analyse(spectrumHistory.audio[0].data(), Tap::kMask, now, fs, tSub);
+    analyzer.analyse(spectrumHistory.audio[1].data(), Tap::kMask, now, fs, tTop);
+
     const bool jump = !specReady || dt < 0.0f;
     cua::easeSpectrum(sSub, tSub, kSpecPts, jmax(dt, 0.0f), jump);
     cua::easeSpectrum(sTop, tTop, kSpecPts, jmax(dt, 0.0f), jump);

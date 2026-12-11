@@ -6,22 +6,15 @@
 #include <juce_dsp/juce_dsp.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <vector>
 
-// Editor-side spectrum analysis for plug-ins whose processor copies audio into ring buffers
-// (FUZION's bands, ECLIPZE's mix and reference). The audio thread only writes samples and bumps
-// a counter; everything here runs on the message thread and never touches the sound.
+// Editor-side spectrum analysis of complete hops copied into editor-owned history.
+// Everything here runs on the message thread and never touches the sound.
 namespace cua {
-
-// A ring of recent samples the audio thread writes and the editor reads.
-struct AudioRing {
-    static constexpr int kSize = 16384, kMask = kSize - 1; // ~0.34 s at 48 kHz (4x RingSpectrum::kFft)
-    std::vector<float> data = std::vector<float>(kSize);
-    void put(long long pos, float v) noexcept { data[(size_t) (pos & kMask)] = v; }
-};
 
 // Log-spaced spectrum of a ring window: kPoints from 20 Hz to 20 kHz, in dBFS (a full-scale sine reads 0 dB).
 class RingSpectrum {
@@ -40,13 +33,17 @@ public:
     }
 
     // Spectrum of the kFft samples ending at endPos (exclusive) into db[kPoints].
-    void analyse(const AudioRing& ring, long long endPos, double fs, float* db) { analyse(ring.data.data(), AudioRing::kMask, endPos, fs, db); }
     // Any power-of-two ring: data[pos & mask].
     void analyse(const float* ring, int mask, long long endPos, double fs, float* db) {
         if (std::abs(fs - mappedFs) > 1e-6) map(fs);
         const long long start = endPos - kFft;
-        std::fill(work.begin(), work.end(), 0.0f);
         for (int i = 0; i < kFft; ++i) work[(size_t) i] = ring[(size_t) ((start + i) & mask)] * window[(size_t) i];
+        // A silent hop still advances the spectrogram and ballistics.
+        if (std::all_of(work.begin(), work.begin() + kFft, [](float x) { return x == 0.0f; })) {
+            std::fill_n(db, kPoints, -140.0f);
+            return;
+        }
+        std::fill(work.begin() + kFft, work.end(), 0.0f);
         fft.performFrequencyOnlyForwardTransform(work.data(), true);
         for (int i = 0; i < kPoints; ++i) {
             const auto& m = bins[(size_t) i];

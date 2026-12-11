@@ -32,13 +32,13 @@ inline constexpr const char* bypass = "bypass";
 inline constexpr const char* skirt = "focus_skirt"; // V6: range edge steepness, 0 = "12", 1 = "24"
 } // namespace ParamIDs
 
-class UmbraAudioProcessor : public juce::AudioProcessor, private juce::Timer {
+class UmbraAudioProcessor : public juce::AudioProcessor {
 public:
     UmbraAudioProcessor();
-    ~UmbraAudioProcessor() override { stopTimer(); }
+    ~UmbraAudioProcessor() override = default;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override { stopTimer(); }
+    void releaseResources() override { latencyReporter.release(); }
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -84,9 +84,6 @@ private:
     void processChunk(float* const* io, int numCh, const float* const* sc, int numSc, int n, bool bypassed);
     umbra::SuppressorParams readSuppressor() const;
     void applyQuality();
-    void timerCallback() override;
-    std::atomic<int> pendingLatency { -1 };
-    juce::CriticalSection latencyReportLock; // only prepareToPlay and the message thread
 
     umbra::Suppressor suppressor;
     std::atomic<float>* p[20] {};
@@ -95,8 +92,9 @@ private:
 
     // dry path for bypass, delayed by the plug-in latency so bypass never shifts timing
     std::vector<std::vector<float>> bypassRing, bypassScratch;
-    int bypassPos = 0, scratchSize = 0, numMainChannels = 2;
+    int bypassPos = 0, numMainChannels = 2;
     cua::CleanSidechain scClean;
     double bypassMix = 0.0, bypassStep = 0.0;
     std::atomic<double> sampleRateForUi { 48000.0 };
+    cua::LatencyReporter latencyReporter { *this };
 };

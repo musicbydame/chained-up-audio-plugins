@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChainedUpTheme.h"
+#include "ChainedUpV6.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -26,6 +27,8 @@ inline juce::Rectangle<int> inEditor(juce::Component& ed, juce::Component& c, ju
 
 inline juce::String nameOf(juce::Component* c) {
     if (c == nullptr) return "?";
+    if (auto* k = dynamic_cast<cua::v6::Knob*>(c))
+        return "knob at (" + juce::String(k->getX()) + ", " + juce::String(k->getY()) + ")";
     if (auto* b = dynamic_cast<juce::Button*>(c)) if (b->getButtonText().isNotEmpty()) return "button \"" + b->getButtonText() + "\"";
     if (auto* l = dynamic_cast<juce::Label*>(c)) return "label \"" + l->getText() + "\"";
     if (auto* s = dynamic_cast<juce::Slider*>(c)) {
@@ -65,7 +68,14 @@ inline void run(juce::Component& ed, const char* plugin) {
     collect(ed, ed, knobs, all);
     int issues = 0;
     auto issue = [&](const juce::String& s) { ++issues; std::printf("  ! %s\n", s.toRawUTF8()); };
-    std::printf("== layout audit: %s (%dx%d), %d knobs\n", plugin, ed.getWidth(), ed.getHeight(), (int) knobs.size());
+    // V6 knobs paint their own face and text. Their design height includes
+    // both rows of text, so test available space in unscaled coordinates.
+    int customKnobs = 0;
+    for (auto* c : all) if (dynamic_cast<cua::v6::Knob*>(c)) ++customKnobs;
+    std::printf("== layout audit: %s (%dx%d), %d knobs (%d V6)\n", plugin, ed.getWidth(), ed.getHeight(), (int) knobs.size() + customKnobs, customKnobs);
+    for (auto* c : all)
+        if (auto* k = dynamic_cast<cua::v6::Knob*>(c); k && k->getHeight() + 1 < k->preferredHeight())
+            issue(nameOf(k) + ": requires " + juce::String(k->preferredHeight(), 0) + "px height");
 
     // 1. dial and value-box sizes
     std::map<int, int> dials, boxes;

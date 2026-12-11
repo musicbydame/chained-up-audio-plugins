@@ -85,12 +85,12 @@ public:
     cua::PresetManager& presetManager() { return *presets_; }
 
     // ---- vocal loading & warping (message thread) ----
-    bool loadVocalFile(const juce::File& file, std::vector<chronoz::WarpMarker> markers = {}); // false: kept the old vocal
+    void loadVocalFile(const juce::File& file, std::vector<chronoz::WarpMarker> markers = {});
     // Session restore: the vocal and its markers change together. A missing or unreadable file (or no
     // path) clears the vocal but keeps the path and markers, so the next save doesn't lose them.
     void restoreVocal(const juce::String& path, std::vector<chronoz::WarpMarker> markers);
     bool hasVocal() const { return sourceAudio_ != nullptr && !sourceAudio_->empty(); }
-    bool isBusy() const { return busy_.load(std::memory_order_relaxed); }
+    bool isBusy() const { return loading_ || busy_.load(std::memory_order_relaxed) || resultReady_.load(); }
     juce::String vocalName() const { return sourceFile_.getFileNameWithoutExtension(); }
     juce::String lastError() const { return error_; }
 
@@ -166,7 +166,18 @@ private:
 
     juce::AudioParameterBool* bypassParam_ = nullptr;
     std::unique_ptr<cua::PresetManager> presets_;
-    juce::AudioFormatManager formatManager_;
+    // The decoder owns its buffers until publication. No job retains a processor pointer.
+    struct Load {
+        juce::File file;
+        std::vector<chronoz::WarpMarker> markers;
+        std::shared_ptr<chronoz::AudioData> audio;
+        juce::String error;
+        std::atomic<bool> cancelled { false }, done { false };
+        void decode();
+    };
+    std::unique_ptr<juce::ThreadPool> decoder_;
+    std::shared_ptr<Load> loading_;
+    void finishLoading();
     chronoz::ChronozEngine engine_;
 
     std::atomic<double> hostBpm_ { 128.0 };

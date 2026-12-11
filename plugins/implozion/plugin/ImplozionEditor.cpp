@@ -594,8 +594,8 @@ void ImplozionPanel::resized() {
 
     lengthBox.setBounds(441, 515, 144, 30);
     freeTime.setBounds(316, 568, 64, 103);
-    tension.setBounds(384, 561, 76, 116);
-    sweep.setBounds(457, 568, 64, 103);
+    tension.setBounds(382, 561, 76, 116);
+    sweep.setBounds(459, 568, 64, 103);
     gap.setBounds(525, 568, 64, 103);
 
     fxBox.setBounds(649, 515, 90, 30);

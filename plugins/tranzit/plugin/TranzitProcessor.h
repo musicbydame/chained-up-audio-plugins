@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dsp/SpectrumHistory.h"
 #include "Ducker.h"
 
 #include "ChainedUpLicense.h"
@@ -50,7 +51,7 @@ public:
     TranzitAudioProcessor();
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override {}
+    void releaseResources() override { latencyReporter.release(); }
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -100,12 +101,8 @@ public:
 
     // Raw audio for the spectrum view: mono bass in (before ducking), bass out and the kick
     // (sidechain), in rings the editor reads from the message thread. The audio thread only
-    // copies samples in and bumps 'written'; the FFTs run in the editor.
-    struct SpectrumTap {
-        static constexpr int kSize = 65536, kMask = kSize - 1; // ~1.4 s at 48 kHz
-        std::vector<float> in = std::vector<float>(kSize), out = std::vector<float>(kSize), kick = std::vector<float>(kSize);
-        std::atomic<long long> written { 0 };
-    };
+    // publishes complete hops. The FFTs run in the editor.
+    using SpectrumTap = cua::SpectrumHistory<3, 65536>;
     const SpectrumTap& spectrumTap() const { return tap; }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -136,9 +133,10 @@ private:
     std::atomic<bool> customDirty { true };
     int lastTableCurve = -1;
 
-    int reportedLatency = -1;
     std::atomic<bool> scConnected { false };
     std::atomic<double> sampleRateForUi { 48000.0 };
     SpectrumTap tap;
+    std::vector<float> tapInput; // mono before ducking, one prepared chunk
     std::unique_ptr<TranzitPresets> presets; // after apvts, so it goes first
+    cua::LatencyReporter latencyReporter { *this };
 };

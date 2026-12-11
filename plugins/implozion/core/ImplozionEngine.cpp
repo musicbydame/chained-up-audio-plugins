@@ -364,6 +364,7 @@ void Engine::process(float* const* io, int numCh, int n, const int* midiNotes, i
 void Engine::worker() {
     RiserRenderer renderer;
     const double wfs = renderFs.load();
+    int idleMs = 3;
     while (running.load()) {
         bool any = false;
         int idx = -1;
@@ -416,8 +417,14 @@ void Engine::worker() {
         }
         Riser* d;
         while (done.pop(d)) delete d;
-        // sample mode (the default) has nothing to render here: don't wake 300 times a second for it
-        if (!any) std::this_thread::sleep_for(std::chrono::milliseconds(wantJobs.load(std::memory_order_relaxed) || jobsReady.load() ? 3 : 20));
+        // Back off between live hits. Even the shortest capture takes 20 ms, and
+        // the renderer has at least 250 ms of lookahead after the capture ends.
+        if (any) idleMs = 3;
+        else {
+            const bool liveReady = jobsReady.load(std::memory_order_relaxed);
+            std::this_thread::sleep_for(std::chrono::milliseconds(liveReady ? idleMs : 20));
+            if (liveReady) idleMs = std::min(10, idleMs + 1);
+        }
     }
 }
 

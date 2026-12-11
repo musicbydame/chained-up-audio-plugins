@@ -1423,20 +1423,6 @@ namespace {
 const Identifier kUiWidth { "uiWidth" }, kUiHeight { "uiHeight" };
 constexpr int kMinW = 960;
 
-Rectangle<int> defaultEditorSize() {
-    const double aspect = static_cast<double>(VaultzPanel::kWidth) / VaultzPanel::kHeight;
-    auto area = Rectangle<int>(0, 0, 1600, 1000);
-    if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
-        if (d->userBounds.getWidth() > 0 && d->userBounds.getHeight() > 0) area = d->userBounds.toNearestInt();
-    int h = roundToInt(area.getHeight() * 0.93), w = roundToInt(h * aspect);
-    if (w > area.getWidth() * 0.94) { w = roundToInt(area.getWidth() * 0.94); h = roundToInt(w / aspect); }
-    if (w < VaultzPanel::kWidth && VaultzPanel::kWidth <= area.getWidth() && VaultzPanel::kHeight <= area.getHeight()) {
-        w = VaultzPanel::kWidth;
-        h = VaultzPanel::kHeight;
-    }
-    w = jmax(kMinW, w);
-    return { w, cua::heightFor(w, VaultzPanel::kWidth, VaultzPanel::kHeight) };
-}
 } // namespace
 
 VaultzEditor::VaultzEditor(VaultzAudioProcessor& p)
@@ -1447,7 +1433,7 @@ VaultzEditor::VaultzEditor(VaultzAudioProcessor& p)
     licenseOverlay_.refresh(true);
 #endif
 
-    auto size = defaultEditorSize();
+    auto size = cua::defaultEditorSize(VaultzPanel::kWidth, VaultzPanel::kHeight, kMinW);
     const int savedW = static_cast<int>(proc_.apvts.state.getProperty(kUiWidth, 0));
     const int savedH = static_cast<int>(proc_.apvts.state.getProperty(kUiHeight, 0));
     if (savedW >= kMinW && savedH > 0) {
