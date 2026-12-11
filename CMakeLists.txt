@@ -677,6 +677,10 @@ if(CHAINEDUP_BUILD_PLUGINS)
     juce::juce_audio_utils
     juce::juce_recommended_config_flags)
 
+  if(CHAINEDUP_BUILD_TESTS)
+    add_test(NAME implozion_state COMMAND ImplozionSnapshot --test-state)
+  endif()
+
   # ---------------------------------------------------------------- PRYZM plug-in
   juce_add_plugin(Pryzm
     VERSION ${CHAINEDUP_VERSION_PRYZM}

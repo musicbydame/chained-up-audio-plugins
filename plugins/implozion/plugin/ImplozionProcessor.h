@@ -90,7 +90,7 @@ public:
     void loadSample(const juce::File&);                  // decodes and renders in the background
     void previewSample() { engine.previewSample(); }
     bool hasSample() const { return current != nullptr; }
-    bool sampleBusy() const { return loading || renderInFlight; }
+    bool sampleBusy() const { return busy; }
     juce::String sampleName() const { return sampleFile.getFileNameWithoutExtension(); }
     juce::String lastError() const { return error; }
     // Writes the current riser (and the sample after it if withHit) as a 24-bit WAV in
@@ -120,7 +120,9 @@ private:
     implozion::RenderParams readRender() const;
     implozion::LiveParams readLive(bool bypassed) const;
     void timerCallback() override; // re-renders the sample's riser when settings change; frees old ones
-    void startSampleRender();
+    void decodeSample(const juce::File&);
+    void startSampleRender(const juce::File&, std::shared_ptr<const implozion::SampleAudio>);
+    void sampleFailed(const juce::String&);
     void install(std::unique_ptr<implozion::SampleSource>);
     uint64_t renderSignature() const;
 
@@ -133,12 +135,12 @@ private:
 
     // sample mode
     juce::File sampleFile;
-    std::shared_ptr<const implozion::SampleAudio> sampleAudio; // at the host's rate; shared by every render
     std::unique_ptr<implozion::SampleSource> current;
     std::vector<std::unique_ptr<implozion::SampleSource>> graveyard;
-    bool loading = false, renderInFlight = false;
+    bool busy = false;
     uint64_t renderedSignature = 0, pendingSignature = 0;
-    int stableTicks = 0, renderGen = 0;
+    int stableTicks = 0;
+    uint64_t generation = 0;
     juce::String error;
     SampleView view;
     juce::ThreadPool pool { juce::ThreadPoolOptions().withThreadName("IMPLOZION render").withNumberOfThreads(1) };

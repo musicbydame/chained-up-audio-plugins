@@ -211,12 +211,20 @@ void ImplozionAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buf
 // ------------------------------------------------------------------------------------ sample mode
 
 void ImplozionAudioProcessor::loadSample(const juce::File& file) {
-    loading = true;
+    // A drop selects a file now. Decode completion must never change the user's mode.
+    if (!sampleMode()) apvts.getParameter(IzIds::liveListen)->setValueNotifyingHost(0.0f);
+    apvts.state.setProperty("sample", file.getFullPathName(), nullptr);
+    decodeSample(file);
+}
+
+void ImplozionAudioProcessor::decodeSample(const juce::File& file) {
+    const auto gen = ++generation;
+    busy = true;
     error.clear();
     sampleChanged.sendChangeMessage();
     const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     juce::WeakReference<ImplozionAudioProcessor> self(this);
-    pool.addJob([self, file, fs] {
+    pool.addJob([self, file, fs, gen] {
         juce::String err;
         std::shared_ptr<SampleAudio> audio;
         try { // an exception escaping this thread would take the whole host down
@@ -264,25 +272,21 @@ void ImplozionAudioProcessor::loadSample(const juce::File& file) {
             audio.reset();
             err = "Couldn't decode " + file.getFileName();
         }
-        juce::MessageManager::callAsync([self, file, audio, err] {
+        juce::MessageManager::callAsync([self, file, audio, err, gen, fs] {
             auto* p = self.get();
-            if (p == nullptr) return;
-            p->loading = false;
-            if (audio == nullptr) {
-                p->error = err;
-                p->sampleChanged.sendChangeMessage();
-                return;
-            }
-            p->sampleFile = file;
-            p->sampleAudio = audio;
-            p->apvts.state.setProperty("sample", file.getFullPathName(), nullptr);
-            if (!p->sampleMode()) { // dropping a sample turns live listening off
-                auto* m = p->apvts.getParameter(IzIds::liveListen);
-                m->setValueNotifyingHost(0.0f);
-            }
-            p->startSampleRender();
+            if (p == nullptr || gen != p->generation) return;
+            if (!audio) return p->sampleFailed(err);
+            if (p->getSampleRate() > 0 && fs != p->getSampleRate()) return p->decodeSample(file);
+            p->startSampleRender(file, audio);
         });
     });
+}
+
+void ImplozionAudioProcessor::sampleFailed(const juce::String& reason) {
+    busy = false;
+    error = reason;
+    if (current) apvts.state.setProperty("sample", sampleFile.getFullPathName(), nullptr);
+    sampleChanged.sendChangeMessage();
 }
 
 uint64_t ImplozionAudioProcessor::renderSignature() const {
@@ -300,20 +304,18 @@ uint64_t ImplozionAudioProcessor::renderSignature() const {
     return h;
 }
 
-void ImplozionAudioProcessor::startSampleRender() {
-    if (sampleAudio == nullptr) return;
-    renderInFlight = true;
+void ImplozionAudioProcessor::startSampleRender(const juce::File& file, std::shared_ptr<const SampleAudio> audio) {
+    busy = true;
     renderedSignature = renderSignature();
     stableTicks = 0;
-    const int gen = ++renderGen;
+    const auto gen = ++generation;
     const double fs = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     const auto rp = readRender();
     const int riserLen = juce::jmax(16, (int) std::round(riserSeconds() * fs));
     const int srcLen = juce::jmax(16, (int) (rawParam(IzIds::source)->load() * fs));
     const float gapMs = rawParam(IzIds::gap)->load();
-    auto audio = sampleAudio;
     juce::WeakReference<ImplozionAudioProcessor> self(this);
-    pool.addJob([self, audio, rp, riserLen, srcLen, fs, gapMs, gen] {
+    pool.addJob([self, file, audio, rp, riserLen, srcLen, fs, gapMs, gen] {
         std::unique_ptr<SampleSource> src;
         try { // an exception escaping this thread would take the whole host down
             src = std::make_unique<SampleSource>();
@@ -327,18 +329,16 @@ void ImplozionAudioProcessor::startSampleRender() {
         } catch (...) {
             juce::MessageManager::callAsync([self, gen] {
                 auto* p = self.get();
-                if (p == nullptr || gen != p->renderGen) return;
-                p->renderInFlight = false;
-                p->error = "Not enough memory to render the riser";
-                p->sampleChanged.sendChangeMessage();
+                if (p == nullptr || gen != p->generation) return;
+                p->sampleFailed("Not enough memory to render the riser");
             });
             return;
         }
-        juce::MessageManager::callAsync([self, gen, s = std::shared_ptr<SampleSource>(src.release())]() mutable {
+        juce::MessageManager::callAsync([self, file, gen, s = std::shared_ptr<SampleSource>(src.release())]() mutable {
             auto* p = self.get();
-            if (p == nullptr) return;
-            if (gen == p->renderGen) p->renderInFlight = false;
-            if (gen != p->renderGen) return; // a newer render is on its way
+            if (p == nullptr || gen != p->generation) return;
+            p->busy = false;
+            p->sampleFile = file;
             p->install(std::make_unique<SampleSource>(std::move(*s)));
         });
     });
@@ -370,17 +370,17 @@ void ImplozionAudioProcessor::timerCallback() {
     // An old sample can go once no block is running: the next block sees the new pointer and
     // stops its voices before reading them (see Engine::process).
     if (!graveyard.empty() && !engine.inBlock()) graveyard.clear();
+    if (!current || busy) return;
     // the session's rate changed: decode the sample again for it
-    if (sampleAudio != nullptr && current != nullptr && getSampleRate() > 0.0 && std::abs(current->fs - getSampleRate()) > 0.5 && !loading && !renderInFlight) {
-        loadSample(sampleFile);
+    if (getSampleRate() > 0.0 && std::abs(current->fs - getSampleRate()) > 0.5) {
+        decodeSample(sampleFile);
         return;
     }
     // settings changed: render the sample's riser again once they hold still for ~0.2 s
-    if (sampleAudio == nullptr || loading || renderInFlight) return;
     const auto sig = renderSignature();
     if (sig == renderedSignature) return;
     if (sig != pendingSignature) { pendingSignature = sig; stableTicks = 0; return; }
-    if (++stableTicks >= 2) startSampleRender();
+    if (++stableTicks >= 2) startSampleRender(sampleFile, current->hit);
 }
 
 juce::File ImplozionAudioProcessor::exportRiser(bool withHit) {
@@ -421,9 +421,17 @@ void ImplozionAudioProcessor::setStateInformation(const void* data, int sizeInBy
                 auto* p = self.get();
                 if (p == nullptr) return;
                 const juce::File f(p->apvts.state.getProperty("sample").toString());
-                if (f == juce::File() || f == p->sampleFile) return;
-                if (f.existsAsFile()) { p->loadSample(f); return; }
-                p->error = "Missing sample: " + f.getFileName();
+                if (!p->busy && p->current && f == p->sampleFile) return;
+                // A host may reuse this processor for an empty or missing-file session.
+                ++p->generation;
+                p->busy = false;
+                p->engine.setSample(nullptr);
+                if (p->current) p->graveyard.push_back(std::move(p->current));
+                p->sampleFile = juce::File();
+                p->view = {};
+                p->error.clear();
+                if (f.existsAsFile()) { p->decodeSample(f); return; }
+                if (f != juce::File()) p->error = "Missing sample: " + f.getFileName();
                 p->sampleChanged.sendChangeMessage();
             };
             if (juce::MessageManager::existsAndIsCurrentThread()) restore();

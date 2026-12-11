@@ -31,8 +31,7 @@ struct FakePlayHead : juce::AudioPlayHead {
 };
 
 // a breathy vowel with a pitch glide, 0.6 s
-juce::File makeVocal(double fs) {
-    const auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("implozion-hey.wav");
+bool makeVocal(const juce::File& f, double fs) {
     juce::AudioBuffer<float> b(2, (int) (0.6 * fs));
     juce::Random rng(4);
     double ph = 0.0;
@@ -50,16 +49,66 @@ juce::File makeVocal(double fs) {
         b.setSample(0, i, (float) (0.5 * v * env));
         b.setSample(1, i, (float) (0.5 * v * env));
     }
-    f.deleteFile();
+
     juce::WavAudioFormat wav;
     std::unique_ptr<juce::OutputStream> os(f.createOutputStream());
     std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(os, juce::AudioFormatWriterOptions().withSampleRate(fs).withNumChannels(2).withBitsPerSample(24)));
-    w->writeFromAudioSampleBuffer(b, 0, b.getNumSamples());
-    return f;
+    return w && w->writeFromAudioSampleBuffer(b, 0, b.getNumSamples());
+}
+
+// Save before the message loop can deliver the decode. Exercise the same processor
+// and WAV loader as the editor without opening a window or touching a user file.
+static int testSampleRecall() {
+    const juce::TemporaryFile a(".wav"), b(".wav");
+    if (!makeVocal(a.getFile(), 48000) || !makeVocal(b.getFile(), 48000)) return 1;
+    auto wait = [](ImplozionAudioProcessor& p) {
+        for (int i = 0; i < 500 && p.sampleBusy(); ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+        return p.hasSample() && !p.sampleBusy();
+    };
+    ImplozionAudioProcessor p;
+    juce::MemoryBlock empty, pending, live;
+    p.getStateInformation(empty);
+    p.loadSample(a.getFile());
+    if (!wait(p)) return 1;
+    p.loadSample(b.getFile());
+    p.getStateInformation(pending);
+    if (!wait(p)) return 1;
+    p.apvts.getParameter(IzIds::liveListen)->setValueNotifyingHost(1);
+    p.getStateInformation(live);
+
+    ImplozionAudioProcessor reopened;
+    reopened.setStateInformation(pending.getData(), (int) pending.getSize());
+    const bool latest = wait(reopened) && reopened.sampleName() == b.getFile().getFileNameWithoutExtension();
+    ImplozionAudioProcessor listening;
+    listening.setStateInformation(live.getData(), (int) live.getSize());
+    const bool mode = wait(listening) && !listening.sampleMode();
+    p.loadSample(a.getFile());
+    p.setStateInformation(empty.getData(), (int) empty.getSize());
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+    std::printf("saved latest sample: %d, preserved Live Listen: %d, cleared old sample: %d\n", latest, mode, !p.hasSample());
+    if (!latest || !mode || p.hasSample() || p.sampleBusy()) return 1;
+
+    listening.setRateAndBufferSizeDetails(44100, 256);
+    listening.prepareToPlay(44100, 256);
+    if (listening.getLatencySamples() == 0) return 1;
+    listening.loadSample(a.getFile());
+    juce::AudioBuffer<float> buffer(2, 256);
+    buffer.clear();
+    buffer.setSample(0, 17, 0.5f);
+    juce::MidiBuffer midi;
+    listening.processBlock(buffer, midi);
+    if (!wait(listening)) return 1;
+    for (int i = 0; i < 100 && listening.getLatencySamples() != 0; ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+    std::printf("drop latency: %d samples, impulse at sample 17: %.3f\n",
+                listening.getLatencySamples(), buffer.getSample(0, 17));
+    return listening.getLatencySamples() == 0 && buffer.getSample(0, 17) == 0.5f ? 0 : 1;
 }
 
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc == 2 && juce::String(argv[1]) == "--test-state") return testSampleRecall();
     if (argc > 2 && juce::String(argv[2]) == "--null") { // null-render check: fixed audio in, raw output to argv[1]
         ImplozionAudioProcessor np;
         
@@ -121,11 +170,12 @@ int main(int argc, char** argv) {
         }
     };
 
+    const juce::TemporaryFile vocal(".wav");
     if (empty) {
         pump(0.2, false);
     } else if (sampleMode) {
-        const juce::File f = samplePath.isNotEmpty() ? juce::File(samplePath) : makeVocal(fs);
-        proc.loadSample(f);
+        if (samplePath.isEmpty() && !makeVocal(vocal.getFile(), fs)) return 1;
+        proc.loadSample(samplePath.isNotEmpty() ? juce::File(samplePath) : vocal.getFile());
         for (int i = 0; i < 100 && (!proc.hasSample() || proc.sampleBusy()); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
         proc.previewSample();
         pump(0.2, false);
@@ -135,7 +185,7 @@ int main(int argc, char** argv) {
         for (int k = 0; k < 400 && proc.ui().progress.load() < 0.7f; ++k) pump(block / fs, true);
     }
 
-    std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorIfNeeded());
+    std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorAndMakeActive());
     auto* iz = dynamic_cast<ImplozionEditor*>(ed.get());
     if (width > 0) ed->setSize(width, height > 0 ? height : cua::heightFor(width, ImplozionPanel::kWidth, ImplozionPanel::kHeight));
     iz->refresh();
