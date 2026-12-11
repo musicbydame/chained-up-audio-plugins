@@ -13,7 +13,7 @@ struct Juce { Juce() { static auto* i = new juce::ScopedJuceInitialiser_GUI(); (
 float raw(UmbraAudioProcessor& p, const char* id) { return p.apvts.getRawParameterValue(id)->load(); }
 
 // A V5 (2.0.7) session: every V5 parameter, no focus_skirt.
-juce::MemoryBlock v5Session(float resOn, int stereo) {
+juce::MemoryBlock v5Session(float resOn, int stereo, int quality = 2) {
     juce::XmlElement xml("Umbra");
     auto add = [&xml](const char* id, float v) {
         auto* c = xml.createNewChildElement("PARAM");
@@ -23,7 +23,9 @@ juce::MemoryBlock v5Session(float resOn, int stereo) {
     add("res_on", resOn); add("depth", 11); add("sharpness", 5); add("selectivity", 6); add("attack", 5);
     add("release", 100); add("mode", 1); add("focus_lo_on", 1); add("focus_lo", 300); add("focus_hi_on", 1);
     add("focus_hi", 9000); add("mix", 80); add("delta", 0); add("output", 0); add("stereo", (float) stereo);
-    add("link", 100); add("sidechain", 0); add("quality", 2); add("bypass", 0); // quality: no longer a parameter
+    add("link", 100); add("sidechain", 0);
+    if (quality >= 0) add("quality", (float) quality);
+    add("bypass", 0);
     juce::MemoryBlock mb;
     juce::AudioProcessor::copyXmlToBinary(xml, mb);
     return mb;
@@ -35,6 +37,49 @@ TEST(fresh_instance_processes_with_v6_defaults) {
     UmbraAudioProcessor p;
     CHECK(raw(p, ParamIDs::resOn) > 0.5f);
     CHECK(raw(p, ParamIDs::skirt) > 0.5f); // 24
+}
+
+TEST(legacy_au_parameter_order_is_stable) {
+    Juce j;
+    UmbraAudioProcessor p;
+    // JUCE AU sorts by version hint, then by the positive parameter ID hash.
+    std::vector<std::pair<int, juce::String>> ids;
+    for (auto* param : p.getParameters()) {
+        auto id = dynamic_cast<juce::AudioProcessorParameterWithID*>(param)->getParameterID();
+        CHECK(param->getVersionHint() == 1);
+        if (id == "quality") CHECK(!param->isAutomatable());
+        ids.emplace_back(id.hashCode() & 0x7fffffff, id);
+    }
+    std::sort(ids.begin(), ids.end());
+    juce::StringArray order;
+    for (const auto& id : ids) order.add(id.second);
+    CHECK(order.joinIntoString(" ") == "mix link mode focus_hi focus_lo delta depth selectivity sidechain "
+                                       "sharpness quality attack bypass release output res_on stereo focus_hi_on focus_lo_on focus_skirt");
+}
+
+TEST(legacy_quality_restores_before_and_after_prepare) {
+    Juce j;
+    UmbraAudioProcessor p;
+    p.prepareToPlay(48000, 128);
+    CHECK(p.getLatencySamples() == 2048);
+    for (int q : { 2, 0, -1 }) {
+        const auto mb = v5Session(1, 0, q);
+        p.setStateInformation(mb.getData(), (int) mb.getSize());
+        const int expected = q == 2 ? 4096 : q == 0 ? 1024 : 2048; // absent means Standard
+        juce::AudioBuffer<float> audio(p.getTotalNumInputChannels(), 128);
+        audio.clear();
+        juce::MidiBuffer midi;
+        p.processBlockBypassed(audio, midi);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        CHECK(p.getLatencySamples() == expected);
+
+        juce::MemoryBlock saved;
+        p.getStateInformation(saved);
+        UmbraAudioProcessor reopened;
+        reopened.setStateInformation(saved.getData(), (int) saved.getSize());
+        reopened.prepareToPlay(48000, 128);
+        CHECK(reopened.getLatencySamples() == expected);
+    }
 }
 
 TEST(v5_session_with_resonance_off_stays_off) {
@@ -86,10 +131,12 @@ TEST(ab_compare_swaps_settings_but_not_routing) {
     CHECK(std::abs(value(ParamIDs::depth) - 5.0f) < 0.01f);
     set(ParamIDs::depth, 12.0f);
     set(ParamIDs::sidechain, 1.0f);
+    set(ParamIDs::quality, 2.0f);
     extra = "b";
     ab.select(0);
     CHECK(std::abs(value(ParamIDs::depth) - 5.0f) < 0.01f);
     CHECK(value(ParamIDs::sidechain) > 0.5f); // routing is not part of A/B
+    CHECK(value(ParamIDs::quality) == 2.0f);
     CHECK(extra == "a");
     ab.select(1);
     CHECK(std::abs(value(ParamIDs::depth) - 12.0f) < 0.01f);

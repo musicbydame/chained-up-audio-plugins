@@ -65,8 +65,9 @@ drawn gap is exaggerated 2.35x so small cuts read; the numbers are exact.
 
 **Resonance:** RESONANCE switches the suppressor on or off (BYPASS is separate). DEPTH is the most
 any frequency can be cut; SHARP, SELECT, LINK, ATTACK, RELEASE, SOFT / HARD and L/R / M/S shape it.
-SIDECHAIN detects on the sidechain input. The FFT size is fixed at 2048 (4096 at 96 kHz), so the
-latency only changes with the sample rate.
+SIDECHAIN detects on the sidechain input. New instances use Standard (2048 samples at 48 kHz).
+Older sessions retain their saved FFT size, including Low (1024) and High (4096) at 48 kHz.
+Quality stays out of the editor, and presets and A/B leave it unchanged.
 The meter shows the deepest cut now, its recent peak and the DEPTH ceiling.
 
 **Range:** LOW CUT and HIGH CUT switch each edge. Nothing at or outside an edge is cut; the effect

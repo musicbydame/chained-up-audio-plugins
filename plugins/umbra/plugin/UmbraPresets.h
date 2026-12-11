@@ -2,7 +2,7 @@
 // UMBRA's factory presets. Each lists only what differs from the defaults ("Init": the V6 defaults,
 // suppressor on). Choices are by index: mode 0 Soft 1 Hard; stereo 0 L/R 1 M/S 2 Mid 3 Side.
 // focus lo / hi is the low / high cut of the range resonances are suppressed in.
-// Bypass, sidechain and delta are left alone by presets.
+// Bypass, quality, sidechain and delta are left alone by presets.
 
 #include "ChainedUpPresets.h"
 

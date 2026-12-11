@@ -27,6 +27,7 @@ inline constexpr const char* output = "output";
 inline constexpr const char* stereo = "stereo";
 inline constexpr const char* link = "link";
 inline constexpr const char* sidechain = "sidechain";
+inline constexpr const char* quality = "quality";
 inline constexpr const char* bypass = "bypass";
 inline constexpr const char* skirt = "focus_skirt"; // V6: range edge steepness, 0 = "12", 1 = "24"
 } // namespace ParamIDs
@@ -37,7 +38,7 @@ public:
     ~UmbraAudioProcessor() override = default;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override {}
+    void releaseResources() override { latencyReporter.release(); }
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -82,6 +83,7 @@ private:
     void process(juce::AudioBuffer<float>& buffer, bool forceBypass);
     void processChunk(float* const* io, int numCh, const float* const* sc, int numSc, int n, bool bypassed);
     umbra::SuppressorParams readSuppressor() const;
+    void applyQuality();
 
     umbra::Suppressor suppressor;
     std::atomic<float>* p[20] {};
@@ -94,4 +96,5 @@ private:
     cua::CleanSidechain scClean;
     double bypassMix = 0.0, bypassStep = 0.0;
     std::atomic<double> sampleRateForUi { 48000.0 };
+    cua::LatencyReporter latencyReporter { *this };
 };

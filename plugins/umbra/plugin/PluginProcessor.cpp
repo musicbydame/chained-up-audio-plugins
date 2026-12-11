@@ -7,12 +7,12 @@ using namespace umbra;
 
 namespace {
 
-enum GlobalParam { pResOn, pDepth, pSharp, pSel, pAtt, pRel, pMode, pFLo, pFHi, pMix, pDelta, pOut, pStereo, pLink, pSc, pBypass,
+enum GlobalParam { pResOn, pDepth, pSharp, pSel, pAtt, pRel, pMode, pFLo, pFHi, pMix, pDelta, pOut, pStereo, pLink, pSc, pQuality, pBypass,
                    pFLoOn, pFHiOn, pSkirt, pCount };
 const char* const kGlobalIds[pCount] = { ParamIDs::resOn, ParamIDs::depth, ParamIDs::sharpness, ParamIDs::selectivity,
                                          ParamIDs::attack, ParamIDs::release, ParamIDs::mode, ParamIDs::focusLo,
                                          ParamIDs::focusHi, ParamIDs::mix, ParamIDs::delta, ParamIDs::output,
-                                         ParamIDs::stereo, ParamIDs::link, ParamIDs::sidechain,
+                                         ParamIDs::stereo, ParamIDs::link, ParamIDs::sidechain, ParamIDs::quality,
                                          ParamIDs::bypass, ParamIDs::focusLoOn, ParamIDs::focusHiOn, ParamIDs::skirt };
 
 juce::NormalisableRange<float> logRange(float lo, float hi) {
@@ -79,6 +79,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout UmbraAudioProcessor::createL
     layout.add(std::move(res));
 
     layout.add(floatParam(ParamIDs::output, "Output", { -12.0f, 12.0f, 0.1f }, 0.0f, "dB", 1));
+    // Keep the original ID and version for AU automation order and session recall. No editor switch.
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID { ParamIDs::quality, 1 }, "Quality", juce::StringArray { "Low-latency", "Standard", "High" }, 1,
+        juce::AudioParameterChoiceAttributes().withAutomatable(false)));
     layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { ParamIDs::bypass, 1 }, "Bypass", false));
 
     return layout;
@@ -93,9 +97,9 @@ UmbraAudioProcessor::UmbraAudioProcessor()
     setAnalysisEnabled(false);
     for (int i = 0; i < pCount; ++i) p[i] = apvts.getRawParameterValue(kGlobalIds[i]);
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(ParamIDs::bypass));
-    // presets leave monitoring and routing alone
+    // presets leave monitoring, routing and quality (latency) alone
     presets = std::make_unique<cua::PresetManager>(apvts, umbra_presets::factory(), "UMBRA", "umbrapreset",
-                                                   juce::StringArray { ParamIDs::bypass, ParamIDs::sidechain, ParamIDs::delta });
+                                                   juce::StringArray { ParamIDs::bypass, ParamIDs::quality, ParamIDs::sidechain, ParamIDs::delta });
 }
 
 bool UmbraAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
@@ -112,11 +116,11 @@ bool UmbraAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) con
 void UmbraAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     numMainChannels = juce::jlimit(1, 2, getMainBusNumInputChannels());
     sampleRateForUi = sampleRate;
-    suppressor.prepare(sampleRate, numMainChannels, Quality::Standard); // fixed FFT size, like the rest of the suite
+    suppressor.prepare(sampleRate, numMainChannels, (Quality) juce::roundToInt(p[pQuality]->load()));
     suppressor.setParams(readSuppressor());
     suppressor.reset();
 
-    const int maxN = suppressor.latencySamples();
+    const int maxN = fftSizeFor(Quality::High, sampleRate);
     const int scratchSize = juce::jmax(64, samplesPerBlock);
     scClean.prepare(scratchSize);
     bypassRing.assign((size_t) numMainChannels, std::vector<float>((size_t) maxN, 0.0f));
@@ -124,7 +128,7 @@ void UmbraAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) 
     bypassPos = 0;
     bypassMix = p[pBypass]->load() > 0.5f ? 1.0 : 0.0;
     bypassStep = 1.0 / juce::jmax(1.0, 0.02 * sampleRate);
-    setLatencySamples(suppressor.latencySamples());
+    latencyReporter.prepare(suppressor.latencySamples());
 }
 
 void UmbraAudioProcessor::reset() {
@@ -155,6 +159,15 @@ SuppressorParams UmbraAudioProcessor::readSuppressor() const {
     return s;
 }
 
+void UmbraAudioProcessor::applyQuality() {
+    const auto q = (Quality) juce::jlimit(0, 2, juce::roundToInt(p[pQuality]->load()));
+    if (q == suppressor.quality()) return;
+    suppressor.setQuality(q);           // no allocation: buffers are sized for High
+    std::for_each(bypassRing.begin(), bypassRing.end(), [](auto& r) { std::fill(r.begin(), r.end(), 0.0f); });
+    bypassPos = 0;
+    latencyReporter.request(suppressor.latencySamples());
+}
+
 void UmbraAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) {
     if (licence.locked()) return processBlockBypassed(buffer, midi); // not activated: behave as bypassed
     process(buffer, false);
@@ -163,6 +176,7 @@ void UmbraAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer,
 
 void UmbraAudioProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBypass) {
     juce::ScopedNoDenormals noDenormals;
+    applyQuality();
 
     auto main = getBusBuffer(buffer, true, 0);
     cua::dropNonFinite(main);
