@@ -93,6 +93,7 @@ UmbraAudioProcessor::UmbraAudioProcessor()
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)
                          .withInput("Sidechain", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, &undo, "Umbra", createLayout()) {
+    setAnalysisEnabled(false);
     for (int i = 0; i < pCount; ++i) p[i] = apvts.getRawParameterValue(kGlobalIds[i]);
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(ParamIDs::bypass));
     // presets leave monitoring, routing and quality (latency) alone

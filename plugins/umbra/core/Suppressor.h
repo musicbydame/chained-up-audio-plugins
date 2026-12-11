@@ -11,6 +11,7 @@
 #include "Params.h"
 #include "SpectralOps.h"
 
+#include <atomic>
 #include <cmath>
 #include <vector>
 
@@ -36,6 +37,7 @@ public:
     // 1 or 2 channels). Works for any block size; output is identical for any block split.
     void process(float* const* io, int numChannels, const float* const* sc, int numScChannels, int numSamples);
 
+    void setAnalysisEnabled(bool enabled) { analysisEnabled_.store(enabled, std::memory_order_relaxed); }
     TripleBuffer<AnalysisFrame>& analysis() { return tap_; }
 
 private:
@@ -92,6 +94,7 @@ private:
     struct PointMap { int k0, k1; double frac; bool interp; };
     std::vector<PointMap> pointMap_;
     TripleBuffer<AnalysisFrame> tap_;
+    std::atomic<bool> analysisEnabled_ { true };
     int seq_ = 0;
 
     Smoother mix_, delta_, outGain_;

@@ -73,6 +73,7 @@ public:
     cua::OutputLevel outLevel; // footer LED meter
     juce::AudioProcessorValueTreeState apvts;
     cua::PresetManager& presetManager() { return *presets; }
+    void setAnalysisEnabled(bool enabled) { suppressor.setAnalysisEnabled(enabled); }
     umbra::TripleBuffer<umbra::AnalysisFrame>& analysis() { return suppressor.analysis(); }
     double currentSampleRate() const { return sampleRateForUi.load(); }
 

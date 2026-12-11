@@ -57,10 +57,11 @@ SpectrumDisplay::SpectrumDisplay(UmbraAudioProcessor& p) : proc(p), util({ "HOLD
     addAndMakeVisible(util);
     setOpaque(true);
     setMouseCursor(MouseCursor::CrosshairCursor);
+    proc.setAnalysisEnabled(true);
     startTimerHz(30);
 }
 
-SpectrumDisplay::~SpectrumDisplay() { stopTimer(); }
+SpectrumDisplay::~SpectrumDisplay() { stopTimer(); proc.setAnalysisEnabled(false); }
 
 void SpectrumDisplay::toggleHold() {
     holdEnabled = !holdEnabled;

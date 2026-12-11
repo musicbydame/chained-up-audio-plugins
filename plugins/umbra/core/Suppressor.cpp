@@ -190,6 +190,11 @@ void Suppressor::computeTarget(Channel& ch) {
     for (int k = 0; k <= K; ++k) x.envelope[(size_t) k] = std::min(P[k], x.envelope[(size_t) k] * cm);
     logBox(x.envelope.data(), x.targetGain.data(), K, envWin_.data(), prefix_.data());
     for (int k = 0; k <= K; ++k) {
+        // Below the envelope the positive threshold guarantees zero gain reduction.
+        if (focus_[(size_t) k] <= 0.0 || P[k] <= x.targetGain[(size_t) k]) {
+            x.targetGain[(size_t) k] = 0.0;
+            continue;
+        }
         const double ex = powToDb(P[k]) - powToDb(x.targetGain[(size_t) k]) - mp_.theta;
         x.targetGain[(size_t) k] = gainCurve(ex, mp_.depth, mp_.knee) * focus_[(size_t) k];
     }
@@ -238,7 +243,11 @@ void Suppressor::processFrame() {
 
     // 2. stereo link: blend each channel's detection toward the per-bin max
     const double lambda = std::clamp((double) params_.link, 0.0, 1.0);
-    if (stereo && active[0] && active[1] && lambda > 0.0) {
+    const bool sharedMask = stereo && active[0] && active[1] && lambda == 1.0;
+    if (sharedMask) {
+        for (int k = 0; k <= K; ++k)
+            ch_[0].Pl[(size_t) k] = std::max(ch_[0].P[(size_t) k], ch_[1].P[(size_t) k]);
+    } else if (stereo && active[0] && active[1] && lambda > 0.0) {
         for (int k = 0; k <= K; ++k) {
             const double m = std::max(ch_[0].P[(size_t) k], ch_[1].P[(size_t) k]);
             ch_[0].Pl[(size_t) k] = (1.0 - lambda) * ch_[0].P[(size_t) k] + lambda * m;
@@ -248,16 +257,21 @@ void Suppressor::processFrame() {
         for (int c = 0; c < C; ++c) std::copy(ch_[c].P.begin(), ch_[c].P.begin() + K + 1, ch_[c].Pl.begin());
     }
 
-    std::fill(anaIn_.begin(), anaIn_.begin() + K + 1, 0.0);
-    std::fill(anaOut_.begin(), anaOut_.begin() + K + 1, 0.0);
-    std::fill(anaG_.begin(), anaG_.begin() + K + 1, 0.0);
+    const bool analyse = analysisEnabled_.load(std::memory_order_relaxed);
+    if (analyse) {
+        std::fill(anaIn_.begin(), anaIn_.begin() + K + 1, 0.0);
+        std::fill(anaOut_.begin(), anaOut_.begin() + K + 1, 0.0);
+        std::fill(anaG_.begin(), anaG_.begin() + K + 1, 0.0);
+    }
 
     for (int c = 0; c < C; ++c) {
         auto& ch = ch_[(size_t) c];
         // 3. target gain mask into the shared scratch (inactive channels release toward 0 dB =
         //    perfect reconstruction)
-        if (active[c]) computeTarget(ch);
-        else std::fill(sx_.targetGain.begin(), sx_.targetGain.begin() + K + 1, 0.0);
+        // Fully linked channels share the target, but keep independent attack/release
+        // histories so changing Link during playback remains sample-identical.
+        if (!active[c]) std::fill(sx_.targetGain.begin(), sx_.targetGain.begin() + K + 1, 0.0);
+        else if (c == 0 || !sharedMask) computeTarget(ch);
 
         // 4. per-bin attack/release, 5. apply real zero-phase gains
         for (int k = 0; k <= K; ++k) {
@@ -266,11 +280,13 @@ void Suppressor::processFrame() {
             double g = a * gp + (1.0 - a) * gs;
             if (g > -1e-12) g = 0.0; // keep the smoothers out of denormal range on silence
             ch.G[(size_t) k] = g;
-            const double lin = std::pow(10.0, g / 20.0);
-            const double pin = (double) ch.re[(size_t) k] * ch.re[(size_t) k] + (double) ch.im[(size_t) k] * ch.im[(size_t) k];
-            anaIn_[(size_t) k] = std::max(anaIn_[(size_t) k], pin);
-            anaOut_[(size_t) k] = std::max(anaOut_[(size_t) k], pin * lin * lin);
-            anaG_[(size_t) k] = std::min(anaG_[(size_t) k], g);
+            const double lin = g == 0.0 ? 1.0 : std::pow(10.0, g / 20.0);
+            if (analyse) {
+                const double pin = (double) ch.re[(size_t) k] * ch.re[(size_t) k] + (double) ch.im[(size_t) k] * ch.im[(size_t) k];
+                anaIn_[(size_t) k] = std::max(anaIn_[(size_t) k], pin);
+                anaOut_[(size_t) k] = std::max(anaOut_[(size_t) k], pin * lin * lin);
+                anaG_[(size_t) k] = std::min(anaG_[(size_t) k], g);
+            }
             ch.re[(size_t) k] = (float) (ch.re[(size_t) k] * lin);
             ch.im[(size_t) k] = (float) (ch.im[(size_t) k] * lin);
         }
@@ -286,7 +302,7 @@ void Suppressor::processFrame() {
         if (scActive_) std::memmove(ch.scFifo.data(), ch.scFifo.data() + H, sizeof(float) * (size_t) (N - H));
     }
 
-    publishAnalysis();
+    if (analyse) publishAnalysis();
 }
 
 void Suppressor::publishAnalysis() {

@@ -78,6 +78,7 @@ int main(int argc, char** argv) {
     }
 
     UmbraAudioProcessor proc;
+    proc.setAnalysisEnabled(true); // warm up the spectrum before constructing the editor
     const double fs = 48000.0;
     const int block = 512;
     proc.setRateAndBufferSizeDetails(fs, block);

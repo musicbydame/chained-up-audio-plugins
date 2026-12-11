@@ -373,3 +373,23 @@ TEST(matches_js_reference_model) {
     }
 }
 #endif
+
+TEST(spectrum_subscription_keeps_audio_identical) {
+    Suppressor visible, closed;
+    visible.prepare(96000, 2, Quality::High);
+    closed.prepare(96000, 2, Quality::High);
+    closed.setAnalysisEnabled(false);
+    for (float link : { 1.0f, 0.4f, 1.0f }) {
+        SuppressorParams params;
+        params.link = link;
+        visible.setParams(params);
+        closed.setParams(params);
+        const std::vector<std::vector<float>> in { noise(24576, 1), noise(24576, 2) };
+        CHECK(run(visible, in, [] { return 32; }) == run(closed, in, [] { return 257; }));
+        CHECK(visible.analysis().fetch());
+        CHECK(!closed.analysis().fetch());
+    }
+    closed.setAnalysisEnabled(true);
+    run(closed, { noise(8192, 3), noise(8192, 4) }, [] { return 64; });
+    CHECK(closed.analysis().fetch());
+}
