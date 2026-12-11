@@ -7,13 +7,13 @@ set -euo pipefail
 # and install directly from Chained Up Audio Hub.
 #
 # Usage:
-#   ./tools/package-prerelease.sh [--skip-build] [--no-licensing] [--arch "arm64;x86_64"] [--version 3.0.0]
+#   ./tools/package-prerelease.sh [--skip-build] [--no-licensing] [--arch "arm64;x86_64"] [--version X.Y.Z]
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SKIP_BUILD=0
 ENABLE_LICENSING="ON"
 OSX_ARCH="arm64;x86_64"
-VERSION="3.0.0"
+VERSION=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -33,27 +33,32 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ -z "$VERSION" ]]; then
+  pkg="$(cargo pkgid --locked --manifest-path "$ROOT_DIR/hub/src-tauri/Cargo.toml")"
+  VERSION="${pkg##*@}"
+fi
 BUILD_DIR="$ROOT_DIR/build/release"
 HUB_APP="$ROOT_DIR/hub/src-tauri/target/release/bundle/macos/Chained Up Audio Hub.app"
 PKG_NAME="ChainedUpAudioHub-v${VERSION}-macOS-unsigned"
 STAGE_DIR="$ROOT_DIR/dist/$PKG_NAME"
 ZIP_PATH="$ROOT_DIR/dist/${PKG_NAME}.zip"
 
-PLUGIN_TARGETS=(
-  Umbra_All
-  Tranzit_All
-  Fuzion_All
-  Eclipze_All
-  Quazar_All
-  Implozion_All
-  Pryzm_All
-  Starburzt_All
-  Seizmic_All
-  SeizmicFxVst3_All
-  SeizmicFxAu_All
-  Chronoz_All
-  Vaultz_All
-)
+# Each catalog entry ships both formats. SEIZMIC FX builds them separately.
+products="$(node -e '
+  const { plugins } = require(process.argv[1]);
+  if (!plugins.length || new Set(plugins.map(p => p.productName)).size !== plugins.length)
+    throw Error("Empty catalog or duplicate product name");
+  for (const { cmakeTarget, auCmakeTarget = cmakeTarget, productName } of plugins)
+    console.log(cmakeTarget, auCmakeTarget, productName);
+' "$ROOT_DIR/hub/catalog.json")"
+PLUGIN_TARGETS=()
+BUNDLES=()
+while read -r target au name; do
+  PLUGIN_TARGETS+=("${target}_All")
+  if [[ "$au" != "$target" ]]; then PLUGIN_TARGETS+=("${au}_All"); fi
+  BUNDLES+=("$BUILD_DIR/${target}_artefacts/Release/VST3/$name.vst3"
+            "$BUILD_DIR/${au}_artefacts/Release/AU/$name.component")
+done <<< "$products"
 
 if [[ "$SKIP_BUILD" -eq 0 ]]; then
   echo "==> Building universal Release plug-ins ($OSX_ARCH, licensing=$ENABLE_LICENSING)..."
@@ -97,37 +102,7 @@ ditto "$HUB_APP" "$STAGED_APP"
 rm -f "$STAGED_APP/Contents/MacOS/mint_lifetime" "$STAGED_APP/Contents/MacOS/issue_friend_key"
 mkdir -p "$EMBEDDED_BUNDLES_DIR"
 
-VST3_BUNDLES=(
-  "$BUILD_DIR/Umbra_artefacts/Release/VST3/UMBRA.vst3"
-  "$BUILD_DIR/Tranzit_artefacts/Release/VST3/TRANZIT.vst3"
-  "$BUILD_DIR/Fuzion_artefacts/Release/VST3/FUZION.vst3"
-  "$BUILD_DIR/Eclipze_artefacts/Release/VST3/ECLIPZE.vst3"
-  "$BUILD_DIR/Quazar_artefacts/Release/VST3/QUAZAR.vst3"
-  "$BUILD_DIR/Implozion_artefacts/Release/VST3/IMPLOZION.vst3"
-  "$BUILD_DIR/Pryzm_artefacts/Release/VST3/PRYZM.vst3"
-  "$BUILD_DIR/Starburzt_artefacts/Release/VST3/STARBURZT.vst3"
-  "$BUILD_DIR/Seizmic_artefacts/Release/VST3/SEIZMIC.vst3"
-  "$BUILD_DIR/SeizmicFxVst3_artefacts/Release/VST3/SEIZMIC FX.vst3"
-  "$BUILD_DIR/Chronoz_artefacts/Release/VST3/CHRONOZ.vst3"
-  "$BUILD_DIR/Vaultz_artefacts/Release/VST3/VAULTZ.vst3"
-)
-
-AU_BUNDLES=(
-  "$BUILD_DIR/Umbra_artefacts/Release/AU/UMBRA.component"
-  "$BUILD_DIR/Tranzit_artefacts/Release/AU/TRANZIT.component"
-  "$BUILD_DIR/Fuzion_artefacts/Release/AU/FUZION.component"
-  "$BUILD_DIR/Eclipze_artefacts/Release/AU/ECLIPZE.component"
-  "$BUILD_DIR/Quazar_artefacts/Release/AU/QUAZAR.component"
-  "$BUILD_DIR/Implozion_artefacts/Release/AU/IMPLOZION.component"
-  "$BUILD_DIR/Pryzm_artefacts/Release/AU/PRYZM.component"
-  "$BUILD_DIR/Starburzt_artefacts/Release/AU/STARBURZT.component"
-  "$BUILD_DIR/Seizmic_artefacts/Release/AU/SEIZMIC.component"
-  "$BUILD_DIR/SeizmicFxAu_artefacts/Release/AU/SEIZMIC FX.component"
-  "$BUILD_DIR/Chronoz_artefacts/Release/AU/CHRONOZ.component"
-  "$BUILD_DIR/Vaultz_artefacts/Release/AU/VAULTZ.component"
-)
-
-for b in "${VST3_BUNDLES[@]}" "${AU_BUNDLES[@]}"; do
+for b in "${BUNDLES[@]}"; do
   if [[ ! -d "$b" ]]; then
     echo "Error: Missing built bundle: $b" >&2
     exit 1
@@ -199,9 +174,6 @@ INSTALL THE PLUG-INS
 8. Rescan plug-ins: Ableton (Settings > Plug-Ins > Rescan), FL Studio
    (Options > Manage plugins > Find installed plugins), or restart Logic.
 EOF
-
-mkdir -p "$STAGE_DIR/Studio V5 4K"
-cp "$ROOT_DIR"/docs/mockups/studio-v5/screenshots/4k/*.png "$STAGE_DIR/Studio V5 4K/"
 
 echo "==> Creating archive $ZIP_PATH..."
 ditto -c -k --sequesterRsrc --keepParent "$STAGE_DIR" "$ZIP_PATH"

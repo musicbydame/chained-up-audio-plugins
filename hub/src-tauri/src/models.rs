@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+fn suite_version() -> String {
+    env!("CARGO_PKG_VERSION").to_owned()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Finish {
@@ -84,6 +88,7 @@ pub struct CatalogPlugin {
     pub au_type: String,
     pub au_sub_type: String,
     pub manufacturer: String,
+    #[serde(skip_deserializing, default = "suite_version")]
     pub version: String,
     pub category: String,
     pub role: String,
@@ -92,8 +97,7 @@ pub struct CatalogPlugin {
     pub formats: Vec<PluginFormat>,
     pub supports_presets: bool,
     pub cmake_target: String,
-    pub build_artifact_subpath: String,
-    pub au_build_artifact_subpath: Option<String>,
+    pub au_cmake_target: Option<String>,
     pub icon_path: String,
     pub preview_path: String,
 }

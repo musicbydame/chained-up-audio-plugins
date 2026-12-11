@@ -1,7 +1,14 @@
 cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
-project(ChainedUpAudioPlugins VERSION 3.0.0 LANGUAGES C CXX)
+# The Hub and every JUCE target ship together. Core builds need no Rust toolchain.
+set(hub_manifest "${CMAKE_CURRENT_SOURCE_DIR}/hub/src-tauri/Cargo.toml")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hub_manifest}")
+file(STRINGS "${hub_manifest}" version_line REGEX "^version *= *" LIMIT_COUNT 1)
+if(NOT version_line MATCHES [[^version *= *"([0-9]+[.][0-9]+[.][0-9]+)"$]])
+  message(FATAL_ERROR "Expected a numeric suite version in ${hub_manifest}")
+endif()
+project(ChainedUpAudioPlugins VERSION ${CMAKE_MATCH_1} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,20 +34,6 @@ if(DEFINED UMBRA_INSTALL_PLUGIN)
 endif()
 
 add_compile_definitions(CHAINEDUP_ENABLE_LICENSING=$<BOOL:${CHAINEDUP_ENABLE_LICENSING}>)
-
-# Per-plugin versions (kept in sync with hub/catalog.json)
-set(CHAINEDUP_VERSION_UMBRA     "3.0.0")
-set(CHAINEDUP_VERSION_TRANZIT   "3.0.0")
-set(CHAINEDUP_VERSION_FUZION    "3.0.0")
-set(CHAINEDUP_VERSION_ECLIPZE   "3.0.0")
-set(CHAINEDUP_VERSION_QUAZAR    "3.0.0")
-set(CHAINEDUP_VERSION_IMPLOZION "3.0.0")
-set(CHAINEDUP_VERSION_PRYZM     "3.0.0")
-set(CHAINEDUP_VERSION_STARBURZT "3.0.0")
-set(CHAINEDUP_VERSION_SEIZMIC      "3.0.0")
-set(CHAINEDUP_VERSION_SEIZMIC_FX   "3.0.0")
-set(CHAINEDUP_VERSION_CHRONOZ      "3.0.0")
-set(CHAINEDUP_VERSION_VAULTZ       "3.0.0")
 
 set(CHAINEDUP_SHARED_DIR      "${CMAKE_CURRENT_SOURCE_DIR}/shared")
 set(CHAINEDUP_SHARED_DSP_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/shared/dsp")
@@ -376,7 +369,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
 
   # ---------------------------------------------------------------- UMBRA plug-in
   juce_add_plugin(Umbra
-    VERSION ${CHAINEDUP_VERSION_UMBRA}
     PRODUCT_NAME "UMBRA"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/umbra.png"
@@ -444,7 +436,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
 
   # ---------------------------------------------------------------- TRANZIT plug-in
   juce_add_plugin(Tranzit
-    VERSION ${CHAINEDUP_VERSION_TRANZIT}
     PRODUCT_NAME "TRANZIT"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/tranzit.png"
@@ -496,7 +487,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
 
   # ---------------------------------------------------------------- FUZION plug-in
   juce_add_plugin(Fuzion
-    VERSION ${CHAINEDUP_VERSION_FUZION}
     PRODUCT_NAME "FUZION"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/fuzion.png"
@@ -542,7 +532,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
 
   # ---------------------------------------------------------------- ECLIPZE plug-in
   juce_add_plugin(Eclipze
-    VERSION ${CHAINEDUP_VERSION_ECLIPZE}
     PRODUCT_NAME "ECLIPZE"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/eclipze.png"
@@ -588,7 +577,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
 
   # ---------------------------------------------------------------- QUAZAR plug-in
   juce_add_plugin(Quazar
-    VERSION ${CHAINEDUP_VERSION_QUAZAR}
     PRODUCT_NAME "QUAZAR"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/quazar.png"
@@ -633,7 +621,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
 
   # ---------------------------------------------------------------- IMPLOZION plug-in
   juce_add_plugin(Implozion
-    VERSION ${CHAINEDUP_VERSION_IMPLOZION}
     PRODUCT_NAME "IMPLOZION"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/implozion.png"
@@ -683,7 +670,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
 
   # ---------------------------------------------------------------- PRYZM plug-in
   juce_add_plugin(Pryzm
-    VERSION ${CHAINEDUP_VERSION_PRYZM}
     PRODUCT_NAME "PRYZM"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/pryzm.png"
@@ -739,7 +725,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
 
   # ---------------------------------------------------------------- STARBURZT plug-in
   juce_add_plugin(Starburzt
-    VERSION ${CHAINEDUP_VERSION_STARBURZT}
     PRODUCT_NAME "STARBURZT"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/starburzt.png"
@@ -796,7 +781,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
     JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0)
 
   juce_add_plugin(Seizmic
-    VERSION ${CHAINEDUP_VERSION_SEIZMIC}
     PRODUCT_NAME "SEIZMIC"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/seizmic.png"
@@ -828,7 +812,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
   # Ableton Live requires VST3 MIDI generators to declare IS_SYNTH TRUE, IS_MIDI_EFFECT FALSE,
   # and expose a dummy silent stereo output bus so it loads on a MIDI track and appears in Track MIDI From.
   juce_add_plugin(SeizmicFxVst3
-    VERSION ${CHAINEDUP_VERSION_SEIZMIC_FX}
     PRODUCT_NAME "SEIZMIC FX"
     COMPANY_NAME "Chained Up Audio"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/seizmic.png"
@@ -858,7 +841,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
   # ---------------------------------------------------------------- SEIZMIC FX AU (Logic Pro / MainStage MIDI FX aumi)
   if(APPLE)
     juce_add_plugin(SeizmicFxAu
-      VERSION ${CHAINEDUP_VERSION_SEIZMIC_FX}
       PRODUCT_NAME "SEIZMIC FX"
       COMPANY_NAME "Chained Up Audio"
       ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/seizmic.png"
@@ -908,7 +890,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
 
   # ---------------------------------------------------------------- CHRONOZ plug-in (VST3 + AU)
   juce_add_plugin(Chronoz
-    VERSION ${CHAINEDUP_VERSION_CHRONOZ}
     PRODUCT_NAME "CHRONOZ"
     COMPANY_NAME "Chained Up Audio"
     BUNDLE_ID "com.chainedupaudio.chronoz"
@@ -976,7 +957,6 @@ if(CHAINEDUP_BUILD_PLUGINS)
 
   # ---------------------------------------------------------------- VAULTZ plug-in (VST3 + AU)
   juce_add_plugin(Vaultz
-    VERSION ${CHAINEDUP_VERSION_VAULTZ}
     PRODUCT_NAME "VAULTZ"
     COMPANY_NAME "Chained Up Audio"
     BUNDLE_ID "com.chainedupaudio.vaultz"

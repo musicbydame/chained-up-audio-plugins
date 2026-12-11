@@ -2,24 +2,11 @@
 
 Desktop plugin manager, selective installer, and offline Ed25519 license hub for the **Chained Up Audio** suite on macOS — built with **Tauri 2** (Rust + React/TypeScript).
 
-## Current Suite Version (`v3.0.0`)
+## Suite builds
 
-All plugins in the suite are tracked at **`v3.0.0`** across both `hub/catalog.json` and the per-plugin `CHAINEDUP_VERSION_*` variables in `../CMakeLists.txt`:
+Change the package version in [Cargo.toml](src-tauri/Cargo.toml) and refresh Cargo.lock. Tauri, the catalog, CMake and the packager use that version.
 
-| Product | Bundle ID | AU Type / SubType | Role | License Product ID |
-|---|---|---|---|---|
-| **UMBRA** | `com.chainedupaudio.umbra` | `aufx` / `Umbr` | Mixing — EQ / Resonance | `umbra` |
-| **TRANZIT** | `com.chainedupaudio.tranzit` | `aufx` / `Tzit` | Mixing — Dynamics / Ducker | `tranzit` |
-| **FUZION** | `com.chainedupaudio.fuzion` | `aufx` / `Fzon` | Mixing — Dynamics / Glue | `fuzion` |
-| **ECLIPZE** | `com.chainedupaudio.eclipze` | `aufx` / `Eclz` | Mixing — Analyzer / Reference | `eclipze` |
-| **QUAZAR** | `com.chainedupaudio.quazar` | `aumf` / `Qzar` | Mixing — Bass Enhancer | `quazar` |
-| **IMPLOZION** | `com.chainedupaudio.implozion` | `aumf` / `Iplz` | Mixing — Reverb / Risers | `implozion` |
-| **PRYZM** | `com.chainedupaudio.pryzm` | `aufx` / `Pryz` | Writing — Chords | `pryzm` |
-| **STARBURZT** | `com.chainedupaudio.starburzt` | `aufx` / `Sbzt` | Mixing — Dynamics / Transient | `starburzt` |
-| **SEIZMIC** | `com.chainedupaudio.seizmic` | `aumu` / `Szmc` | Writing — Instrument / Bassline | `seizmic` |
-| **SEIZMIC FX** | `com.chainedupaudio.seizmic.fx.au` | `aumi` / `Szmm` | Writing — MIDI FX Companion | `seizmic` (shared) |
-| **CHRONOZ** | `com.chainedupaudio.chronoz` | `aufx` / `Crnz` | Time / Vocal Warper | `chronoz` |
-| **VAULTZ** | `com.chainedupaudio.vaultz` | `aufx` / `Vltz` | Library / Sample Organizer | `vaultz` |
+[The catalog](catalog.json) lists the products and build targets. Rebuild the Hub after editing it. Each target supplies both AU and VST3 unless the product specifies a separate `auCmakeTarget`, as SEIZMIC FX does.
 
 ## Features
 
@@ -82,7 +69,7 @@ When a friend opens the Hub and requests a lifetime license with their email, ru
 cargo run --manifest-path hub/src-tauri/Cargo.toml --bin issue_friend_key -- friend@example.com
 ```
 
-Reply to their email with the generated `CUA2-...` code. It is cryptographically signed with Ed25519 and bound exclusively to `friend@example.com` — entering any other email fails verification.
+Send the generated `CUAP-` code to the same email address. Activation exchanges the code online for a signed license that the plug-ins verify offline. Older `CUA2-` codes still work.
 
 ### Automatic reply drafts
 

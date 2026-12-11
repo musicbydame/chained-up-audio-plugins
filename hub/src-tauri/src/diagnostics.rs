@@ -99,11 +99,9 @@ pub fn build_plugin_local(
             .find(|p| p.id == id)
             .ok_or_else(|| format!("Unknown plugin id: {id}"))?;
         args.push("--target".to_string());
-        if id == "seizmic-fx" {
-            args.push("SeizmicFxVst3_VST3".to_string());
-            args.push("SeizmicFxAu_AU".to_string());
-        } else {
-            args.push(format!("{}_All", plugin.cmake_target));
+        args.push(format!("{}_All", plugin.cmake_target));
+        if let Some(au) = &plugin.au_cmake_target {
+            args.push(format!("{au}_All"));
         }
         target_label = Some(plugin.cmake_target.clone());
     }

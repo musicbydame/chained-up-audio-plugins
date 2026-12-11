@@ -19,8 +19,7 @@ export interface CatalogPlugin {
   formats: PluginFormat[];
   supportsPresets: boolean;
   cmakeTarget: string;
-  buildArtifactSubpath: string;
-  auBuildArtifactSubpath?: string | null;
+  auCmakeTarget?: string | null;
   iconPath: string;
   previewPath: string;
 }

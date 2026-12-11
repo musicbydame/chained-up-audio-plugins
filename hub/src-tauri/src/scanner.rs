@@ -42,13 +42,11 @@ pub fn find_local_build_bundle(
 
     // 2. Fall back to local CMake build output during development.
     let repo = paths::detect_repo_root()?;
-    let subpath = match format {
-        PluginFormat::Au => plugin
-            .au_build_artifact_subpath
-            .as_deref()
-            .unwrap_or(&plugin.build_artifact_subpath),
-        PluginFormat::Vst3 => &plugin.build_artifact_subpath,
+    let target = match format {
+        PluginFormat::Au => plugin.au_cmake_target.as_ref().unwrap_or(&plugin.cmake_target),
+        PluginFormat::Vst3 => &plugin.cmake_target,
     };
+    let subpath = format!("{target}_artefacts/Release");
     let folder = match format {
         PluginFormat::Vst3 => "VST3",
         PluginFormat::Au => "AU",
@@ -56,12 +54,11 @@ pub fn find_local_build_bundle(
 
     let candidate_build_dirs = [
         repo.join(&catalog.default_build_dir),
-        repo.join("build/release"),
         repo.join("build"),
     ];
 
     for bdir in candidate_build_dirs {
-        let p = bdir.join(subpath).join(folder).join(&bundle_name);
+        let p = bdir.join(&subpath).join(folder).join(&bundle_name);
         if p.exists() {
             return Some(p);
         }

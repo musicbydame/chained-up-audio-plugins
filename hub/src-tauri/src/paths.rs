@@ -85,7 +85,7 @@ pub fn bundled_plugins_dir() -> Option<PathBuf> {
     }
 }
 
-/// Attempt to locate the chained-up-audio-plugins repository root (for local builds & dev catalog).
+/// Attempt to locate the chained-up-audio-plugins repository root (for local builds).
 pub fn detect_repo_root() -> Option<PathBuf> {
     if let Ok(env_root) = std::env::var("CHAINEDUP_REPO_ROOT") {
         let p = PathBuf::from(env_root);
