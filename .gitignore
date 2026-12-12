@@ -9,3 +9,11 @@ hub/src-tauri/target/
 *.cualic
 dev.key
 
+
+# Mockups live in the private repo only
+docs/mockups/*
+!docs/mockups/hub-logo/
+!docs/mockups/plugin-icons-v2/
+!docs/mockups/refresh/
+!docs/mockups/studio-v5/
+!docs/mockups/sunset/
