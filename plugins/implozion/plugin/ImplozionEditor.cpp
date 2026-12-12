@@ -314,12 +314,7 @@ void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const s
 
     Image spectrogram(Image::ARGB, kSpecPoints, kSpecCols, true);
     if ((int) cells.size() == kSpecCols * kSpecPoints) {
-        PixelARGB lut[256];
-        for (int i = 0; i < 256; ++i) {
-            const auto amount = (float) i / 255.0f;
-            lut[i] = v6::col::cryoA(amount * amount).getPixelARGB();
-            lut[i].premultiply();
-        }
+        const auto& lut = cua::spec::heatLut();
         Image::BitmapData pixels(spectrogram, Image::BitmapData::writeOnly);
         for (int r = 0; r < kSpecCols; ++r) {
             auto* line = reinterpret_cast<PixelARGB*>(pixels.getLinePointer(r));
@@ -327,10 +322,11 @@ void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const s
         }
     }
 
+    v6::stageFreqGrid(g, p, xOf);
     g.saveState();
     g.reduceClipRegion(p.toNearestInt());
     g.setImageResamplingQuality(Graphics::highResamplingQuality);
-    g.setOpacity(0.45f);
+    g.setOpacity(cua::spec::heatOpacity);
     g.drawImage(spectrogram, p);
     g.setOpacity(1.0f);
     for (float v = top - 24.0f; v > bottom; v -= 24.0f)
@@ -366,7 +362,6 @@ void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const s
     }
     v6::litSpectrum(g, p, pocket, xs, ys, ys, gain, act, kSpecPoints, p.getX(), p.getRight());
     g.restoreState();
-    v6::stageFreqGrid(g, p, xOf);
 }
 
 // ------------------------------------------------------------------------------------ panel

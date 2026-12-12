@@ -181,7 +181,7 @@ void TranzitScope::tick() {
         meter(mIn, inPk); meter(mOut, outPk); meter(mKick, kickPk); meter(mCut, -cutPk);
     }
     if (grab == Grab::None) shape = proc.shapeForDisplay();
-    if (view == View::Spectrum) spectrum.update();
+    const bool heatMoved = view == View::Spectrum && spectrum.update();
 
     // lane zoom: the loudest peak in view fills most of its lane; grows at once, shrinks slowly
     float kickPeak = 0.0f, bassPeak = 0.0f;
@@ -203,8 +203,7 @@ void TranzitScope::tick() {
     zoom(bassScale, bassPeak, 0.8f); // a little smaller than the kick, so the kick reads around it
 
     // Identical frames land in the same bins (the playhead isn't moving), so the curve and
-    // timeline views only change with new frames. The meter history (3 s) and the spectrogram
-    // (~1.5 s) keep scrolling a while after the last change.
+    // timeline views only change with new frames. The meter history (3 s) keeps scrolling a while after the last change.
     if (framesMoved) lastMotion = nowZ;
     const double still = nowZ - lastMotion;
     double params = 0.0;
@@ -227,7 +226,7 @@ void TranzitScope::tick() {
     if (view == View::Spectrum)
         for (const float* a : { spectrum.in, spectrum.out, spectrum.kick, spectrum.peak, spectrum.cut })
             gate.track(a, TzSpectrum::kPoints, 0.05f, -97.0f);
-    const bool scrolling = (view == View::Meter && still < 3.2) || (view == View::Spectrum && still < 2.0);
+    const bool scrolling = (view == View::Meter && still < 3.2) || heatMoved;
     // UMBRA's frame rate: 60 fps while something moves fast or the mouse is in, else 30 (easing is time-based)
     vblank.setFps(rate.fps(nowZ, framesMoved || gate.motion() > 10.0f || hoverPos.x >= 0.0f || grab != Grab::None));
     if (gate.end() || framesMoved || scrolling) repaint();
@@ -768,7 +767,7 @@ void TzSpectrum::analyse(const std::vector<float>& ring, long long endPos, float
     }
 }
 
-void TzSpectrum::update() {
+bool TzSpectrum::update() {
     using Tap = TranzitAudioProcessor::SpectrumTap;
     const auto& tap = proc.spectrumTap();
     const double fs = proc.currentSampleRate();
@@ -777,25 +776,20 @@ void TzSpectrum::update() {
     const long long now = tap.read(spectrumHistory);
     const int lat = jmax(0, proc.getLatencySamples());
     const long long oldest = now - Tap::kSize + kWin + ((lat + kHop - 1) / kHop + 1) * kHop;
-    if (now < kWin + lat) return;
+    if (now < kWin + lat) return false;
     // first time, or fell far behind: start a spectrogram's worth back (seeds it from the ring)
     if (lastPos < 0 || lastPos < oldest || lastPos > now) lastPos = jmax(oldest, now - (long long) kRows * kHop);
 
     // spectrogram rows: the bass out, once per hop
+    bool heatMoved = false;
     int added = 0;
     while (lastPos + kHop <= now) {
         lastPos += kHop;
         if (now - lastPos >= (long long) kRows * kHop) continue; // would scroll off at once
         analyse(spectrumHistory.audio[1], lastPos, tOut);
-        rowHead = (rowHead + 1) % kRows;
-        auto* dst = rows.data() + (size_t) rowHead * kPoints;
-        for (int i = 0; i < kPoints; ++i) {
-            const float v = jlimit(0.0f, 1.0f, (tOut[i] + 92.0f) / 82.0f);
-            dst[i] = (uint8) (std::pow(v, 1.55f) * 255.0f); // a little more contrast for the six-stop map
-        }
+        heatMoved = history.push(tOut, kPoints) || heatMoved;
         ++added;
     }
-    if (added > 0) rowsDirty = true;
 
     // the current spectra: in and kick lined up with the (delayed) out
     if (added == 0 && rateChanged) analyse(spectrumHistory.audio[1], lastPos, tOut);
@@ -805,50 +799,29 @@ void TzSpectrum::update() {
         lastLatency = lat;
     }
 
-    // ballistics by elapsed time: fast attack, slower release; peak hold hangs 0.7 s, then falls 14 dB/s
+    // ballistics by elapsed time: fast attack, slower release; peak hold hangs 0.7 s, then falls 18 dB/s
     const double t = Time::getMillisecondCounterHiRes() / 1000.0;
     const float dt = lastTime > 0.0 ? (float) jlimit(0.0, 0.1, t - lastTime) : 0.0f;
     lastTime = t;
     // UMBRA's: spectra 25 ms / 140 ms, the cut (its GR) 20 ms / 120 ms
-    const float att = 1.0f - std::exp(-dt / 0.025f), rel = 1.0f - std::exp(-dt / 0.14f);
+    const cua::spec::SpectrumEase ease(dt, !haveFrame);
+    ease.apply(in, tIn, kPoints);
+    ease.apply(out, tOut, kPoints);
+    ease.apply(kick, tKick, kPoints);
     const float cutAtt = 1.0f - std::exp(-dt / 0.02f), cutRel = 1.0f - std::exp(-dt / 0.12f);
     kickLevel = -120.0f;
     const float maxCut = proc.apvts.getRawParameterValue(TzIds::depth)->load(); // TRANZIT never cuts deeper
     for (int i = 0; i < kPoints; ++i) {
-        auto ease = [&](float& v, float target) { v = !haveFrame ? target : v + (target - v) * (target > v ? att : rel); };
-        ease(in[i], tIn[i]);
-        ease(out[i], tOut[i]);
-        ease(kick[i], tKick[i]);
         if (!haveFrame || in[i] >= peak[i]) { peak[i] = in[i]; peakHold[i] = 0.7f; }
         else if (peakHold[i] > 0.0f) peakHold[i] -= dt;
-        else peak[i] = jmax(peak[i] - 14.0f * dt, in[i]);
+        else peak[i] = jmax(peak[i] - 18.0f * dt, in[i]);
         // the cut: how far the out sits under the in, where there is bass to cut (not the noise floor)
         const float c = in[i] > -80.0f ? jlimit(0.0f, maxCut, in[i] - jmax(out[i], -100.0f)) : 0.0f;
         cut[i] = !haveFrame ? c : cut[i] + (c - cut[i]) * (c > cut[i] ? cutAtt : cutRel);
         kickLevel = jmax(kickLevel, kick[i]);
     }
     haveFrame = true;
-}
-
-const Image& TzSpectrum::spectrogram() {
-    if (image.isNull()) {
-        image = Image(Image::ARGB, kPoints, kRows, true);
-        for (int i = 0; i < 256; ++i) { // clear -> cryo -> ice, opening up with level
-            const float u = (float) i / 255.0f;
-            lut[i] = col::cryo.interpolatedWith(col::cryoHi, jmax(0.0f, 2.0f * u - 1.0f)).withAlpha(0.96f * u * std::sqrt(u)).getPixelARGB();
-            lut[i].premultiply();
-        }
-    }
-    if (rowsDirty) {
-        rowsDirty = false;
-        Image::BitmapData bd(image, Image::BitmapData::writeOnly);
-        for (int r = 0; r < kRows; ++r) { // r = 0 is the newest
-            const auto* src = rows.data() + (size_t) ((rowHead - r + kRows) % kRows) * kPoints;
-            auto* line = reinterpret_cast<PixelARGB*>(bd.getLinePointer(r));
-            for (int i = 0; i < kPoints; ++i) line[i] = lut[src[i]];
-        }
-    }
-    return image;
+    return heatMoved;
 }
 
 void TranzitScope::paintSpectrum(Graphics& g) {
@@ -868,7 +841,7 @@ void TranzitScope::paintSpectrum(Graphics& g) {
         Graphics::ScopedSaveState ss(g);
         g.reduceClipRegion(p.toNearestInt());
         // the bass out's spectrogram behind everything, a faint texture
-        g.setOpacity(0.12f);
+        g.setOpacity(cua::spec::heatOpacity);
         g.drawImage(spectrum.spectrogram(), p);
         g.setOpacity(1.0f);
 
@@ -909,14 +882,14 @@ void TranzitScope::paintSpectrum(Graphics& g) {
         }
         g.setColour(col::white(0.12f));
         g.strokePath(peak, PathStrokeType(1.0f));
-        v6::litSpectrum(g, p, pocket, xs, yIn, yOut, gain, act, N, p.getX(), sx, true, kGlowWeight); // UMBRA's look, thinner
+        v6::litSpectrum(g, p, pocket, xs, yIn, yOut, gain, act, N, p.getX(), sx);
 
         // cut per frequency, hanging from the top
         ColourGradient cg(col::cryoA(0.02f), 0, p.getY(), col::rgba(155, 228, 255, 0.28f), 0, p.getY() + grH, false);
         cg.addColour(0.55, col::rgba(120, 210, 255, 0.10f)); // eases in instead of a straight ramp to a bright rim
         g.setGradientFill(cg);
         g.fillPath(closed(cut, p.getY()));
-        v6::strokeGlowCurve(g, p, xs, yCut, act, N, 1.15f * kGlowWeight, true, kGlowWeight);
+        v6::strokeGlowCurve(g, p, xs, yCut, act, N, 1.15f);
 
         // above the split nothing is touched: veiled, as UMBRA outside its range
         g.setColour(col::rgba(1, 2, 4, 0.58f));

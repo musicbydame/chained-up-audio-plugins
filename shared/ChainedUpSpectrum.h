@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChainedUpTheme.h"
+#include "ChainedUpV6.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -16,6 +17,19 @@
 // downward live-spectrum suppression shading, crisp optical traces (zero arcade neon bloom),
 // and anti-aliased continuous waveform envelopes. None of this touches audio.
 namespace cua::spec {
+
+// One pair of elapsed-time coefficients per frame, independent of monitor refresh.
+struct SpectrumEase {
+    explicit SpectrumEase(float dt, bool first)
+        : rise(first ? 1.0f : 1.0f - std::exp(-dt / 0.025f)),
+          fall(first ? 1.0f : 1.0f - std::exp(-dt / 0.14f)) {}
+
+    void apply(float* shown, const float* target, int n) const {
+        for (int i = 0; i < n; ++i)
+            shown[i] += (target[i] - shown[i]) * (target[i] > shown[i] ? rise : fall);
+    }
+    const float rise, fall;
+};
 
 // Smooth curve (Catmull-Rom) through every point, so 256-point analyses read as one fine line
 // instead of a chain of straight segments. It still passes exactly through each measured point.
@@ -495,24 +509,72 @@ inline void freqTicks(juce::Graphics& g, XOf xOf, float bottom, float loHz = 20.
         }
 }
 
-// Spectrogram colour map for the current finish: well -> deep accent -> accent -> luminous hi.
-inline void buildHeatLut(juce::PixelARGB* lut) {
-    using juce::Colour;
-    struct Stop { float u; Colour c; float a; };
-    const Stop st[] = { { 0.00f, Cua::well, 0.00f },
-                        { 0.14f, Cua::well.interpolatedWith(Cua::purpleLo, 0.45f), 0.07f },
-                        { 0.34f, Cua::purpleLo, 0.27f },
-                        { 0.58f, Cua::purpleLo.interpolatedWith(Cua::purple, 0.7f), 0.55f },
-                        { 0.80f, Cua::purple, 0.78f },
-                        { 1.00f, Cua::purpleHi, 0.96f } };
-    for (int i = 0; i < 256; ++i) {
-        const float u = (float) i / 255.0f;
-        int k = 0;
-        while (k < 4 && u > st[k + 1].u) ++k;
-        const float e = (u - st[k].u) / (st[k + 1].u - st[k].u);
-        lut[i] = st[k].c.interpolatedWith(st[k + 1].c, e).withAlpha(st[k].a + (st[k + 1].a - st[k].a) * e).getPixelARGB();
-        lut[i].premultiply();
-    }
+// All three spectrogram sources encode -92..-10 dB with a 1.55 power curve.
+// JUCE getPixelARGB already premultiplies the colour.
+inline constexpr float heatOpacity = 0.25f;
+inline const auto& heatLut() {
+    static const auto table = [] {
+        std::array<juce::PixelARGB, 256> lut;
+        for (size_t i = 0; i < lut.size(); ++i) {
+            const float u = (float) i / 255.0f;
+            lut[i] = v6::col::cryo.interpolatedWith(v6::col::cryoHi, juce::jmax(0.0f, 2.0f * u - 1.0f))
+                         .withAlpha(0.96f * u * std::sqrt(u)).getPixelARGB();
+        }
+        return lut;
+    }();
+    return table;
 }
+
+// Scrolling spectrogram: one row per push (newest at the top), drawn with the finish's heat map.
+class SpectroImage {
+public:
+    SpectroImage(int columns, int rows) : cols(columns), numRows(rows), cells((size_t) (columns * rows)) {}
+
+    // Returns false when the picture can't have changed: a blank row (silence) scrolled into an
+    // already blank image, so a stopped host's display can skip the redraw.
+    bool push(const float* db, int n, float dbMin = -92.0f, float dbMax = -10.0f) {
+        if (cols <= 1 || numRows <= 0 || n <= 0 || db == nullptr || dbMax <= dbMin) return false;
+        head = (head + 1) % numRows;
+        auto* dst = cells.data() + (size_t) head * (size_t) cols;
+        const float invSpan = 1.0f / (dbMax - dbMin);
+        const float scale = (float) (n - 1) / (float) (cols - 1);
+        bool blank = true;
+        for (int i = 0; i < cols; ++i) {
+            const int k = cols == n ? i : juce::jlimit(0, n - 1, (int) ((float) i * scale));
+            const float d = std::isfinite(db[k]) ? db[k] : dbMin;
+            const float v = juce::jlimit(0.0f, 1.0f, (d - dbMin) * invSpan);
+            dst[i] = (juce::uint8) (std::pow(v, 1.55f) * 255.0f);
+            blank = blank && dst[i] == 0;
+        }
+        const bool changed = !blank || blankRows < numRows;
+        blankRows = blank ? juce::jmin(blankRows + 1, numRows) : 0;
+        dirty = dirty || changed;
+        return changed;
+    }
+    void clear() { std::fill(cells.begin(), cells.end(), (juce::uint8) 0); blankRows = numRows; dirty = true; }
+
+    const juce::Image& image() {
+        if (img.isNull()) {
+            img = juce::Image(juce::Image::ARGB, cols, numRows, true);
+        }
+        if (dirty) {
+            dirty = false;
+            const auto& lut = heatLut();
+            juce::Image::BitmapData bd(img, juce::Image::BitmapData::writeOnly);
+            for (int r = 0; r < numRows; ++r) {
+                const auto* src = cells.data() + (size_t) ((head - r + numRows) % numRows) * (size_t) cols;
+                auto* line = reinterpret_cast<juce::PixelARGB*>(bd.getLinePointer(r));
+                for (int i = 0; i < cols; ++i) line[i] = lut[src[i]];
+            }
+        }
+        return img;
+    }
+
+private:
+    int cols, numRows, head = 0, blankRows = numRows; // blankRows: newest rows in a row that are blank
+    bool dirty = true;
+    std::vector<juce::uint8> cells;
+    juce::Image img;
+};
 
 } // namespace cua::spec

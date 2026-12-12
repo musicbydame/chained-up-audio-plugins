@@ -13,10 +13,6 @@ constexpr double kSpecTop = 0.0, kSpecBottom = -96.0;
 const Rectangle<float> kPlot { 48, 44, 1068, 258 }, kLane { 48, 334, 1068, 70 };
 
 float activityOf(float changeDb) { return jlimit(0.0f, 1.0f, std::abs(changeDb) / 4.5f); }
-Colour crestColour(float a) {
-    const float t = jlimit(0.0f, 1.0f, (a - 0.05f) / 0.4f);
-    return col::rgba(205, 216, 232, 0.62f * t * t * (3 - 2 * t));
-}
 
 } // namespace
 
@@ -81,10 +77,9 @@ void StarburztDisplay::tick() {
     auto& tap = proc.analysis();
     if (tap.fetch()) {
         const auto& f = tap.front();
-        const float up = haveFrame ? ease(0.02f) : 1.0f, down = haveFrame ? ease(0.16f) : 1.0f;
+        cua::spec::SpectrumEase(dt, !haveFrame).apply(specIn, f.inputDb, P);
         const float chIn = haveFrame ? ease(0.008f) : 1.0f, chOut = haveFrame ? ease(0.10f) : 1.0f;
         for (int i = 0; i < P; ++i) {
-            specIn[i] += (f.inputDb[i] - specIn[i]) * (f.inputDb[i] > specIn[i] ? up : down);
             // transients are brief: a new change shows at once, then falls back gently
             change[i] += (f.gainDb[i] - change[i]) * (std::abs(f.gainDb[i]) > std::abs(change[i]) ? chIn : chOut);
         }
@@ -145,10 +140,10 @@ void StarburztDisplay::paint(Graphics& g) {
 
     // perceptually (ERB) smoothed input and change
     float smIn[P], smCh[P], xs[P], yIn[P], yOut[P], yCh[P], act[P];
-    cua::spec::smoothERB(smIn, specIn, P, 1.45f);
+    cua::spec::smoothDisplay(smIn, specIn, P);
     cua::spec::smoothERB(smCh, change, P, 1.25f);
     for (int i = 0; i < P; ++i) {
-        xs[i] = xForFreq(Frame::pointHz(i));
+        xs[i] = r.getX() + r.getWidth() * (float) i / (P - 1);
         yIn[i] = yForSpecDb(smIn[i]);
         // change < 0 cut (dips), > 0 boost (lifts), drawn 2.35x deep like UMBRA's (the line only)
         yOut[i] = yForSpecDb(smIn[i] + 2.35f * smCh[i]);
@@ -160,27 +155,7 @@ void StarburztDisplay::paint(Graphics& g) {
         Graphics::ScopedSaveState ss(g);
         g.reduceClipRegion(r.toNearestInt());
 
-        // input body
-        Path body;
-        body.startNewSubPath(xs[0], r.getBottom());
-        v6::smoothLines(body, xs, yIn, P, false);
-        body.lineTo(xs[P - 1], r.getBottom());
-        body.closeSubPath();
-        ColourGradient bg(col::rgba(150, 165, 190, 0.11f), 0, r.getY() + r.getHeight() * 0.18f, Colours::transparentBlack, 0, r.getBottom(), false);
-        bg.addColour(0.6, col::rgba(120, 135, 160, 0.045f));
-        g.setGradientFill(bg);
-        g.fillPath(body);
-
-        // calm base contours, the input crest where transients are shaped, then the light
-        Path in, out;
-        v6::smoothLines(in, xs, yIn, P);
-        v6::smoothLines(out, xs, yOut, P);
-        g.setColour(col::rgba(154, 166, 186, 0.34f));
-        g.strokePath(in, PathStrokeType(1.05f));
-        g.setColour(col::rgba(162, 174, 192, 0.58f));
-        g.strokePath(out, PathStrokeType(1.35f));
-        v6::strokeActive(g, r, xs, yIn, act, P, 1.2f, 0.05f, crestColour);
-        pocket.paint(g, r, xs, yIn, yOut, smCh, P, r.getX(), r.getRight(), act);
+        v6::litSpectrum(g, r, pocket, xs, yIn, yOut, smCh, act, P, r.getX(), r.getRight());
 
         // the change curtain hanging from the top
         Path c;
@@ -193,7 +168,6 @@ void StarburztDisplay::paint(Graphics& g) {
         g.setGradientFill(cg);
         g.fillPath(c);
         v6::strokeGlowCurve(g, r, xs, yCh, act, P, 1.15f);
-        v6::strokeGlowCurve(g, r, xs, yOut, act, P, 1.6f, false);
 
         // outside the multiband range nothing is processed: veil it, fading like the DSP does
         const auto veil = col::rgba(1, 2, 4, 0.58f);

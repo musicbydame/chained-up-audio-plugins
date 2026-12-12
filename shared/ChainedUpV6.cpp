@@ -1010,11 +1010,17 @@ void litSpectrum(Graphics& g, Rectangle<float> PL, PocketGlow& pocket, const flo
 
     if (!processing || xHi <= xLo) return;
     g.reduceClipRegion(Rectangle<float>(xLo, PL.getY(), xHi - xLo, PL.getHeight()).toNearestIntEdges());
-    std::vector<float> lit(act, act + n); // light fades out before a limit inside the plot instead of being cut off by the clip
-    for (int i = 0; i < n; ++i) lit[(size_t) i] *= edgeFade(px[i], PL, xLo, xHi);
-    strokeActive(g, PL, px, yIn, lit.data(), n, 1.2f, 0.05f, crestColour);
-    pocket.paint(g, PL, px, yIn, yOut, gainDb, n, xLo, xHi, lit.data(), 8.5f * weight, true);
-    strokeGlowCurve(g, PL, px, yOut, lit.data(), n, 1.6f * weight, false, weight);
+    // Full-width plots can use the caller's activity directly.
+    std::vector<float> faded;
+    if (xLo > PL.getX() + 1 || xHi < PL.getRight() - 1) {
+        faded.reserve((size_t) n);
+        for (int i = 0; i < n; ++i) faded.push_back(act[i] * edgeFade(px[i], PL, xLo, xHi));
+        act = faded.data();
+    }
+    if (std::none_of(act, act + n, [](float a) { return a > 0.0f; })) return;
+    strokeActive(g, PL, px, yIn, act, n, 1.2f, 0.05f, crestColour);
+    pocket.paint(g, PL, px, yIn, yOut, gainDb, n, xLo, xHi, act, 8.5f * weight, true);
+    strokeGlowCurve(g, PL, px, yOut, act, n, 1.6f * weight, false, weight);
 }
 
 String hzText(double f) {

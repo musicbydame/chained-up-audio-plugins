@@ -1,5 +1,6 @@
 // Old sessions must open as they were saved; fresh instances open the V6 way.
 #include "ChainedUpState.h"
+#include "ChainedUpSpectrum.h"
 #include "ChainedUpV6.h"
 #include "../plugin/PluginProcessor.h"
 #include "TestHarness.h"
@@ -31,6 +32,32 @@ juce::MemoryBlock v5Session(float resOn, int stereo, int quality = 2) {
     return mb;
 }
 } // namespace
+
+TEST(spectrum_motion_tracks_elapsed_time) {
+    const float target[] = { -12, -84 };
+    float slow[] = { -70, -20 }, fast[] = { -70, -20 };
+    cua::spec::SpectrumEase(1.0f / 30, false).apply(slow, target, 2);
+    for (int i = 0; i < 2; ++i) cua::spec::SpectrumEase(1.0f / 60, false).apply(fast, target, 2);
+    CHECK(std::abs(slow[0] - fast[0]) < 0.001f);
+    CHECK(std::abs(slow[1] - fast[1]) < 0.001f);
+    CHECK(slow[0] > -30 && slow[1] < -30);
+    cua::spec::SpectrumEase(0, true).apply(fast, target, 2);
+    CHECK(fast[0] == target[0] && fast[1] == target[1]);
+}
+
+TEST(spectrogram_stops_redrawing_once_silence_fills_the_history) {
+    Juce j;
+    cua::spec::SpectroImage image(2, 2);
+    const float silent[] = { -140, -140 }, pulse[] = { -10, -140 };
+    CHECK(!image.push(silent, 2));
+    CHECK(image.push(pulse, 2));
+    CHECK(image.image().getPixelAt(0, 0).getAlpha() > 230);
+    CHECK(image.push(silent, 2));
+    CHECK(image.image().getPixelAt(0, 1).getAlpha() > 230);
+    CHECK(image.push(silent, 2));
+    CHECK(!image.push(silent, 2));
+    CHECK(image.image().getPixelAt(0, 1).getAlpha() == 0);
+}
 
 TEST(fresh_instance_processes_with_v6_defaults) {
     Juce j;

@@ -49,7 +49,7 @@ private:
 
     // display model (D in the prototype)
     float specIn[P], specOut[P], gr[P], hold[P], holdT[P];
-    float smIn[P], smOut[P], smGr[P], smHold[P];
+    float smIn[P], smGr[P], smHold[P];
     float yIn[P], yOut[P], yGr[P], yHold[P], act[P];
     bool have = false, holdEnabled = false, isFrozen = false;
     float grShownDb = 0, grHoldDb = 0, grHoldT = 0;

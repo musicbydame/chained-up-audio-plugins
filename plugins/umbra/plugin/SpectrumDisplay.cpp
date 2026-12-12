@@ -24,12 +24,15 @@ float yForGr(float db) { return PL.getY() + clampf(-db, 0, kGrRange) / kGrRange 
 float grActivity(float g) { return clampf(-g / 4.5f, 0, 1); }
 
 struct PX_ {
-    float x[SpectrumDisplay::P];
-    PX_() { for (int i = 0; i < SpectrumDisplay::P; ++i) x[i] = xForFreq(AnalysisFrame::pointHz(i)); }
+    float x[SpectrumDisplay::P], hz[SpectrumDisplay::P];
+    PX_() {
+        for (int i = 0; i < SpectrumDisplay::P; ++i) {
+            hz[i] = AnalysisFrame::pointHz(i);
+            x[i] = xForFreq(hz[i]);
+        }
+    }
 };
 const PX_& PX() { static PX_ p; return p; }
-
-Colour crestColour(float a) { return col::rgba(205, 216, 232, 0.62f * sstep(0.05f, 0.45f, a)); }
 
 float raw(UmbraAudioProcessor& p, const char* id) { return p.apvts.getRawParameterValue(id)->load(); }
 } // namespace
@@ -47,7 +50,7 @@ using v6::hzText;
 // ---------------------------------------------------------------------------------------- display
 
 SpectrumDisplay::SpectrumDisplay(UmbraAudioProcessor& p) : proc(p), util({ "HOLD", "FREEZE" }, { 10, 9, 24 }) {
-    for (int i = 0; i < P; ++i) { specIn[i] = specOut[i] = hold[i] = -120.0f; gr[i] = holdT[i] = 0.0f; smIn[i] = smOut[i] = smGr[i] = smHold[i] = 0; }
+    for (int i = 0; i < P; ++i) { specIn[i] = specOut[i] = hold[i] = -120.0f; gr[i] = holdT[i] = 0.0f; smIn[i] = smGr[i] = smHold[i] = 0; }
     lo.bind(p.apvts, ParamIDs::focusLo, nullptr, &p.undo);
     hi.bind(p.apvts, ParamIDs::focusHi, nullptr, &p.undo);
     // HOLD and FREEZE are both "on" buttons in one .seg (either, both or neither lit)
@@ -102,10 +105,11 @@ void SpectrumDisplay::tick() {
     if (!isFrozen) {
         if (fresh) {
             const auto& f = tap.front();
-            const float up = have ? ease(0.025f) : 1, down = have ? ease(0.14f) : 1, gIn = have ? ease(0.02f) : 1, gOut = have ? ease(0.12f) : 1;
+            const cua::spec::SpectrumEase spectrum(dt, !have);
+            spectrum.apply(specIn, f.inputDb, P);
+            spectrum.apply(specOut, f.outputDb, P);
+            const float gIn = have ? ease(0.02f) : 1, gOut = have ? ease(0.12f) : 1;
             for (int i = 0; i < P; ++i) {
-                specIn[i] += (f.inputDb[i] - specIn[i]) * (f.inputDb[i] > specIn[i] ? up : down);
-                specOut[i] += (f.outputDb[i] - specOut[i]) * (f.outputDb[i] > specOut[i] ? up : down);
                 gr[i] += (f.gainDb[i] - gr[i]) * (f.gainDb[i] < gr[i] ? gIn : gOut);
             }
             have = true;
@@ -134,14 +138,14 @@ void SpectrumDisplay::tick() {
     }
 
     // drawStage() geometry
-    cua::spec::smoothERB(smIn, specIn, P, 1.45f);
-    cua::spec::smoothERB(smOut, specOut, P, 1.45f);
+    cua::spec::smoothDisplay(smIn, specIn, P);
     cua::spec::smoothERB(smGr, gr, P, 1.25f);
-    if (holdEnabled) cua::spec::smoothERB(smHold, hold, P, 1.45f);
+    if (holdEnabled) cua::spec::smoothDisplay(smHold, hold, P);
     const bool lowOn = raw(proc, ParamIDs::focusLoOn) > 0.5f, highOn = raw(proc, ParamIDs::focusHiOn) > 0.5f;
     const float fLo = raw(proc, ParamIDs::focusLo), fHi = raw(proc, ParamIDs::focusHi), out = raw(proc, ParamIDs::output);
     const float outBoost = r && out > 0.05f ? out : 0.0f;
-    auto inRange = [&](int i) { const double f = AnalysisFrame::pointHz(i); return (!lowOn || f >= fLo) && (!highOn || f <= fHi); };
+    const auto& hz = PX().hz;
+    auto inRange = [&](int i) { const double f = hz[i]; return (!lowOn || f >= fLo) && (!highOn || f <= fHi); };
     for (int i = 0; i < P; ++i) {
         const bool ir = inRange(i);
         const float inDb = smIn[i], gDb = (r && ir) ? smGr[i] : 0.0f;
@@ -243,34 +247,16 @@ void SpectrumDisplay::paint(Graphics& g) {
             if (xHi < PL.getRight()) g.fillRect(xHi, PL.getY(), PL.getRight() - xHi, PL.getHeight());
         }
 
-        // input body
-        Path body;
-        body.startNewSubPath(px[0], PL.getBottom());
-        v6::smoothLines(body, px, yIn, P, false);
-        body.lineTo(px[P - 1], PL.getBottom());
-        body.closeSubPath();
-        ColourGradient bg(col::rgba(150, 165, 190, 0.11f), 0, PL.getY() + PL.getHeight() * 0.18f, Colours::transparentBlack, 0, PL.getBottom(), false);
-        bg.addColour(0.6, col::rgba(120, 135, 160, 0.045f));
-        g.setGradientFill(bg);
-        g.fillPath(body);
+        v6::litSpectrum(g, PL, pocket, px, yIn, yOut, smGr, act, P, xLo, xHi, r);
+        Path reduction;
+        v6::smoothLines(reduction, px, yGr, P);
+        g.setColour(col::rgba(148, 160, 180, r ? 0.28f : 0.16f));
+        g.strokePath(reduction, PathStrokeType(1.1f));
 
-        // 1. calm unlit base contours across the whole plot
-        auto stroke = [&](const float* ys, Colour c, float w) {
-            Path p;
-            v6::smoothLines(p, px, ys, P);
-            g.setColour(c);
-            g.strokePath(p, PathStrokeType(w));
-        };
-        stroke(yIn, col::rgba(154, 166, 186, 0.34f), 1.05f);
-        stroke(yGr, col::rgba(148, 160, 180, r ? 0.28f : 0.16f), 1.1f);
-        stroke(yOut, r ? col::rgba(162, 174, 192, 0.58f) : col::rgba(214, 222, 234, 0.85f), 1.35f);
-
-        // 2. every glow clipped to the active range
+        // Keep the gain-reduction overlay inside the active range.
         if (r && xHi > xLo) {
             Graphics::ScopedSaveState s2(g);
             g.reduceClipRegion(Rectangle<float>(xLo, PL.getY(), xHi - xLo, PL.getHeight()).toNearestIntEdges());
-            v6::strokeActive(g, PL, px, yIn, act, P, 1.2f, 0.05f, crestColour); // un-suppressed input crest over the carved cuts
-            pocket.paint(g, PL, PX().x, yIn, yOut, smGr, P, xLo, xHi, act);
             {   // GR curtain hanging from 0 dB
                 Path c;
                 c.startNewSubPath(xLo, PL.getY());
@@ -283,7 +269,6 @@ void SpectrumDisplay::paint(Graphics& g) {
                 g.fillPath(c);
             }
             v6::strokeGlowCurve(g, PL, px, yGr, act, P, 1.15f);
-            v6::strokeGlowCurve(g, PL, px, yOut, act, P, 1.6f, false);
         }
 
         if (holdEnabled) {

@@ -61,10 +61,10 @@ public:
     static constexpr int kPoints = 384, kRows = 128, kHop = 512, kWin = 4096, kOrder = 13, kFft = 1 << kOrder;
     static constexpr float kMinHz = 20.0f, kMaxHz = 20000.0f;
     explicit TzSpectrum(const TranzitAudioProcessor&);
-    void update();                 // pull new audio, advance the ballistics and the spectrogram
+    bool update(); // true if the spectrogram scrolled visibly
     bool ready() const { return haveFrame; }
     static float pointHz(int i) { return kMinHz * std::pow(kMaxHz / kMinHz, (float) i / (float) (kPoints - 1)); }
-    const juce::Image& spectrogram(); // kPoints x kRows
+    const juce::Image& spectrogram() { return history.image(); } // kPoints x kRows
     float in[kPoints] {}, out[kPoints] {}, kick[kPoints] {}, peak[kPoints] {}, cut[kPoints] {};
     float peakHold[kPoints] {}; // seconds each peak point still hangs before it falls
     float kickLevel = -120.0f;     // loudest point of the kick spectrum
@@ -85,11 +85,7 @@ private:
     double lastTime = 0.0;
     bool haveFrame = false;
     float tIn[kPoints] {}, tOut[kPoints] {}, tKick[kPoints] {};
-    std::vector<juce::uint8> rows = std::vector<juce::uint8>(kPoints * kRows);
-    int rowHead = 0;
-    bool rowsDirty = true;
-    juce::Image image;
-    juce::PixelARGB lut[256]; // level -> well, cryo, ice
+    cua::spec::SpectroImage history { kPoints, kRows };
 };
 
 // The waveform view: time runs left to right, one bar (or the chosen length) wide, locked to

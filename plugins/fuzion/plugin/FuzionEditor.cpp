@@ -134,9 +134,10 @@ bool FzScope::updateSpectrum(float dt) {
     analyzer.analyse(spectrumHistory.audio[1].data(), Tap::kMask, now, fs, tTop);
 
     const bool jump = !specReady || dt < 0.0f;
-    cua::easeSpectrum(sSub, tSub, kSpecPts, jmax(dt, 0.0f), jump);
-    cua::easeSpectrum(sTop, tTop, kSpecPts, jmax(dt, 0.0f), jump);
-    cua::easeSpectrum(sOut, tOut, kSpecPts, jmax(dt, 0.0f), jump);
+    const cua::spec::SpectrumEase ease(dt, jump);
+    ease.apply(sSub, tSub, kSpecPts);
+    ease.apply(sTop, tTop, kSpecPts);
+    ease.apply(sOut, tOut, kSpecPts);
     specReady = true;
     // lines: a visible step is 0.05 dB; below the plot floor (-96 dB) everything looks the same
     specGate.begin();
@@ -258,7 +259,7 @@ void FzScope::paintSpectrum(Graphics& g, Rectangle<float> p) {
     Graphics::ScopedSaveState clip(g);
     g.reduceClipRegion(p.getSmallestIntegerContainer());
     if (specReady) {
-        g.setOpacity(0.25f);
+        g.setOpacity(cua::spec::heatOpacity);
         g.drawImage(spectro.image(), p);
         g.setOpacity(1.0f);
     }

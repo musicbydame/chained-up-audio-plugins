@@ -46,7 +46,7 @@ private:
     static constexpr int kSpecPts = cua::RingSpectrum::kPoints, kSpecRows = 96;
     fuzion::BandTap::Snapshot spectrumHistory;
     cua::RingSpectrum analyzer;
-    cua::SpectroImage spectro { kSpecPts, kSpecRows };
+    cua::spec::SpectroImage spectro { kSpecPts, kSpecRows };
     float tSub[kSpecPts] {}, tTop[kSpecPts] {}, tOut[kSpecPts] {}, sSub[kSpecPts] {}, sTop[kSpecPts] {}, sOut[kSpecPts] {};
     long long specPos = -1, lastWritten = -1;
     bool specReady = false;
