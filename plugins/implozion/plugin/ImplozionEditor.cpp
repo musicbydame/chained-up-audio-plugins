@@ -22,7 +22,7 @@ void ImplozionChoice::attach(v6::APVTS& state, const char* id, UndoManager* undo
 void ImplozionChoice::paint(Graphics& g) {
     auto bounds = getLocalBounds().toFloat();
     v6::segFrame(g, bounds);
-    const auto ink = isMouseOver() ? v6::col::ink1 : v6::col::ink2;
+    const auto ink = v6::col::ink2.interpolatedWith(v6::col::ink1, hover.amount());
     bounds = bounds.reduced(10.0f, 0.0f);
     auto arrow = bounds.removeFromRight(8.0f).withSizeKeepingCentre(8.0f, 4.0f);
     Path chevron;
@@ -41,6 +41,7 @@ void ImplozionChoice::mouseUp(const MouseEvent& e) {
     PopupMenu menu;
     for (int i = 0; i < items.size(); ++i)
         menu.addItem(i + 1, items[i], true, i == roundToInt(binding.value()));
+    v6::animateMenuItems(menu);
     menu.showMenuAsync(PopupMenu::Options().withTargetComponent(this), [safe = SafePointer<ImplozionChoice>(this)](int result) {
         if (safe != nullptr && result > 0) safe->binding.setValue((float) (result - 1));
     });

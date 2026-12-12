@@ -146,6 +146,12 @@ struct Binding {
 };
 
 // ------------------------------------------------------------------------------------- components
+#if JUCE_MAC
+bool reduceMotion(); // ChainedUpWindowMac.mm
+#else
+inline bool reduceMotion() { return false; }
+#endif
+
 // Hub hover timing. One message-thread timer per active control, including multi-item controls.
 class HoverFade : private juce::Timer {
 public:
@@ -162,6 +168,15 @@ private:
     std::vector<Level> levels;
     int target = -1;
     double started = 0;
+};
+
+// Decorate plain rows before showing a popup. JUCE still owns input, selection and dismissal.
+void animateMenuItems(juce::PopupMenu&, int rowHeight = 0);
+
+class MenuBox : public juce::ComboBox {
+public:
+    void showPopup() override;
+    HoverFade hover { *this };
 };
 
 // .seg: one lit button. Bound to a choice / bool parameter (index = value), or driven by callbacks.

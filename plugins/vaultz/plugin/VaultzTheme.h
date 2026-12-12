@@ -16,6 +16,12 @@ namespace v6 = cua::v6;
 inline const juce::Identifier kDotButton { "dot" };   // TextButton with the HTML's status dot (.tgl)
 inline const juce::Identifier kSearchField { "search" };
 
+class ActionButton : public juce::TextButton {
+public:
+    using juce::TextButton::TextButton;
+    v6::HoverFade hover { *this };
+};
+
 // .btn / .preset / .seg surfaces on plain JUCE widgets. A lit button is one whose toggle state is on.
 class VaultzLookAndFeel : public juce::LookAndFeel_V4 {
 public:
@@ -35,9 +41,17 @@ public:
     static juce::Font buttonFont() { return v6::sans(11, 500, 0.06f); }
     static int buttonWidth(const juce::String& label) { return juce::roundToInt(v6::textWidth(buttonFont(), label.toUpperCase()) + 24); }
 
+    static float hoverAmount(juce::Button& b, bool over) {
+        if (auto* action = dynamic_cast<ActionButton*>(&b)) {
+            action->hover.highlight(over && b.isEnabled() ? 0 : -1);
+            return action->hover.amount();
+        }
+        return over && b.isEnabled() ? 1.0f : 0.0f;
+    }
+
     void drawButtonBackground(juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool) override {
         if (!b.isEnabled()) g.beginTransparencyLayer(0.4f);
-        v6::btnFrame(g, b.getLocalBounds().toFloat(), b.getToggleState(), over && b.isEnabled());
+        v6::btnFrame(g, b.getLocalBounds().toFloat(), b.getToggleState(), hoverAmount(b, over));
         if (!b.isEnabled()) g.endTransparencyLayer();
     }
 
@@ -50,20 +64,26 @@ public:
             v6::dot(g, { x + 3.0f, r.getCentreY() }, on && b.isEnabled());
             r.translate(6.0f, 0);
         }
-        const auto ink = on ? v6::col::cryoHi : over ? v6::col::ink1 : v6::col::ink2;
+        const auto ink = on ? v6::col::cryoHi : v6::col::ink2.interpolatedWith(v6::col::ink1, hoverAmount(b, over));
         v6::text(g, label, r, buttonFont(), ink.withMultipliedAlpha(b.isEnabled() ? 1.0f : 0.4f));
     }
 
     // ---- menus
     void drawComboBox(juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box) override {
         const juce::Rectangle<float> r(0, 0, (float) w, (float) h);
-        field(g, r, box.isMouseOver(true) ? v6::col::white(0.18f) : v6::col::white(0.10f));
+        const bool over = box.isEnabled() && box.isMouseOver(true);
+        float a = over ? 1.0f : 0.0f;
+        if (auto* menu = dynamic_cast<v6::MenuBox*>(&box)) {
+            menu->hover.highlight(over ? 0 : -1);
+            a = menu->hover.amount();
+        }
+        field(g, r, v6::col::white(0.10f + 0.08f * a));
         juce::Path chevron;
         const float cx = r.getRight() - 12.0f, cy = r.getCentreY();
         chevron.startNewSubPath(cx - 3.5f, cy - 1.75f);
         chevron.lineTo(cx, cy + 1.75f);
         chevron.lineTo(cx + 3.5f, cy - 1.75f);
-        g.setColour(v6::col::ink3);
+        g.setColour(v6::col::ink3.interpolatedWith(v6::col::ink1, a));
         g.strokePath(chevron, juce::PathStrokeType(1.25f));
     }
     juce::Font getComboBoxFont(juce::ComboBox&) override { return v6::sans(12); }

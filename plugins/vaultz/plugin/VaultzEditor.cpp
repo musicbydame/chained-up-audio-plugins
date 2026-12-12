@@ -334,7 +334,9 @@ void SampleTableComponent::showContextMenu(const vaultz::SampleRecord& rec) {
     m.addItem(3, "Edit Tags (Author / Pack / Type)...");
     m.addItem(4, "Reveal in Finder");
     m.addItem(5, "Export Organized Pack...");
-    m.showMenuAsync(PopupMenu::Options(), [this, rec](int res) {
+    v6::animateMenuItems(m);
+    m.showMenuAsync(PopupMenu::Options(), [this, rec, safe = SafePointer<SampleTableComponent>(this)](int res) {
+        if (safe == nullptr) return;
         if (res == 1 && onDoubleClickRow) onDoubleClickRow(rec);
         else if (res == 2 && onToggleFavorite) onToggleFavorite(rec);
         else if (res == 3 && onEditTags) onEditTags(rec);

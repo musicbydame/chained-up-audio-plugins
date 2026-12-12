@@ -87,7 +87,11 @@ void segItem(Graphics& g, Rectangle<float> r, const String& s, const Font& f, bo
 void btnFrame(Graphics& g, Rectangle<float> r, bool on, float hover, bool inGroup) {
     const float rad = inGroup ? 0.0f : 5.0f;
     if (on) roundedFill(g, r, rad, col::cryoA(0.16f), col::cryoA(0.06f));
-    else roundedFill(g, r, rad, Colour(0xff181c24), Colour(0xff11141a));
+    else {
+        const Colour over(0xff1c2a3c); // Hub --bg-key-hover
+        roundedFill(g, r, rad, Colour(0xff181c24).interpolatedWith(over, hover),
+                    Colour(0xff11141a).interpolatedWith(over, hover));
+    }
     if (inGroup) return;
     border(g, r, rad, on ? col::cryoA(0.45f) : col::white(0.10f + 0.08f * hover));
     if (!on) insetTop(g, r, rad, col::white(0.07f));
@@ -247,13 +251,7 @@ void Binding::setNorm(float n) {
 }
 void Binding::end() { if (attach) attach->endGesture(); }
 
-// ------------------------------------------------------------------------------------------- Seg
-
-#if JUCE_MAC
-bool reduceMotion(); // ChainedUpWindowMac.mm
-#else
-static bool reduceMotion() { return false; }
-#endif
+// --------------------------------------------------------------------------- hover and menu rows
 
 constexpr double hoverMs = 120.0;
 
@@ -283,6 +281,58 @@ void HoverFade::update(float t) {
     if (t >= 1.0f) stopTimer();
     owner.repaint();
 }
+
+namespace {
+class MenuRow final : public PopupMenu::CustomComponent {
+public:
+    explicit MenuRow(int h) : rowHeight(h) { setInterceptsMouseClicks(false, false); }
+
+    void getIdealSize(int& w, int& h) override {
+        if (const auto* row = getItem())
+            getLookAndFeel().getIdealPopupMenuItemSize(row->text, false, rowHeight, w, h);
+    }
+
+    void paint(Graphics& g) override {
+        const auto* row = getItem();
+        if (row == nullptr) return;
+        // JUCE repaints when the highlight changes, including keyboard navigation.
+        hover.highlight(isItemHighlighted() ? 0 : -1);
+        const auto a = hover.amount();
+        const auto ink = findColour(PopupMenu::textColourId).interpolatedWith(findColour(PopupMenu::highlightedTextColourId), a);
+        if (a > 0) {
+            g.setColour(findColour(PopupMenu::highlightedBackgroundColourId).withMultipliedAlpha(a));
+            g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1), 3);
+        }
+        getLookAndFeel().drawPopupMenuItem(g, getLocalBounds(), false, row->isEnabled, false, row->isTicked,
+                                           false, row->text, row->shortcutKeyDescription, row->image.get(), &ink);
+    }
+
+private:
+    const int rowHeight;
+    HoverFade hover { *this };
+};
+} // namespace
+
+void animateMenuItems(PopupMenu& menu, int rowHeight) {
+    if (reduceMotion()) return;
+    for (PopupMenu::MenuItemIterator it(menu); it.next();) {
+        auto& row = it.getItem();
+        if (row.itemID > 0 && row.isEnabled && !row.isSectionHeader && !row.isSeparator
+            && row.subMenu == nullptr && row.customComponent == nullptr)
+            row.customComponent = new MenuRow(rowHeight);
+    }
+}
+
+void MenuBox::showPopup() {
+    // ComboBox copies its menu for the async popup. Keep live row components out of the stored list.
+    auto& menu = *getRootMenu();
+    auto original = menu;
+    animateMenuItems(menu, getHeight() - 2);
+    ComboBox::showPopup();
+    menu = std::move(original);
+}
+
+// ------------------------------------------------------------------------------------------- Seg
 
 Seg::Seg(StringArray l, Style s) : labels(std::move(l)), style(s) { setBufferedToImage(true); }
 
@@ -646,6 +696,7 @@ void PresetBox::showMenu() {
     m.addSeparator();
     m.addItem(20000, "Save as...");
     m.addItem(20001, "Show presets folder");
+    animateMenuItems(m);
     m.showMenuAsync(PopupMenu::Options().withTargetComponent(this), [this, user, safe = Component::SafePointer<PresetBox>(this)](int r) {
         if (safe == nullptr) return;
         if (r >= 1 && r <= presets.numFactory()) presets.loadFactory(r - 1);

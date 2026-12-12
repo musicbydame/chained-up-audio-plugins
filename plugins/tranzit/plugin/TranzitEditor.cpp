@@ -929,14 +929,13 @@ void TranzitScope::paintSpectrum(Graphics& g) {
 void TzMenu::paint(Graphics& g) {
     const auto r = getLocalBounds().toFloat();
     v6::segFrame(g, r);
-    const bool hov = isMouseOver();
     v6::text(g, b.param->getCurrentValueAsText().toUpperCase(), r.withTrimmedLeft(13).withTrimmedRight(26), v6::sans(11.5f, 500, 0.04f), col::ink1, Justification::centredLeft);
     Path chevron;
     const float cx = r.getRight() - 15, cy = r.getCentreY();
     chevron.startNewSubPath(cx - 3.5f, cy - 1.75f);
     chevron.lineTo(cx, cy + 1.75f);
     chevron.lineTo(cx + 3.5f, cy - 1.75f);
-    g.setColour(hov ? col::ink1 : col::ink3);
+    g.setColour(col::ink3.interpolatedWith(col::ink1, hover.amount()));
     g.strokePath(chevron, PathStrokeType(1.25f));
 }
 
@@ -945,6 +944,7 @@ void TzMenu::mouseUp(const MouseEvent& e) {
     PopupMenu m;
     const auto values = b.param->getAllValueStrings();
     for (int i = 0; i < values.size(); ++i) m.addItem(i + 1, values[i], true, roundToInt(b.value()) == i);
+    v6::animateMenuItems(m);
     m.showMenuAsync(PopupMenu::Options().withTargetComponent(this).withMinimumWidth(getWidth()), [safe = SafePointer<TzMenu>(this)](int r) {
         if (safe != nullptr && r > 0) safe->b.setValue((float) (r - 1));
     });

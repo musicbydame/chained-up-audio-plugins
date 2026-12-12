@@ -32,12 +32,15 @@ private:
 // A choice with too many values for a Seg: the preset box's frame, the value and a menu.
 class TzMenu : public juce::Component, public juce::SettableTooltipClient {
 public:
-    TzMenu() { setBufferedToImage(true); setRepaintsOnMouseActivity(true); }
+    TzMenu() { setBufferedToImage(true); }
     void attach(cua::v6::APVTS& s, const juce::String& id, juce::UndoManager* u) { b.bind(s, id, [this] { repaint(); }, u); }
     void paint(juce::Graphics&) override;
     void mouseUp(const juce::MouseEvent&) override;
+    void mouseEnter(const juce::MouseEvent&) override { if (isEnabled()) hover.highlight(0); }
+    void mouseExit(const juce::MouseEvent&) override { hover.highlight(-1); }
 
 private:
+    cua::v6::HoverFade hover { *this };
     cua::v6::Binding b;
 };
 

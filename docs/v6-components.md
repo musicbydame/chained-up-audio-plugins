@@ -72,6 +72,16 @@ change allowed, and it must not change sound, parameters or defaults:
   `setExtra`, so A/B and saved presets carry it.
 - Old sessions without preset properties must load exactly as before (name shows "Init").
 
+## Hover motion
+
+Shared buttons, segmented switches and preset controls use the Hub’s 120 ms ease-out timing.
+Call `v6::animateMenuItems(menu)` before `showMenuAsync` for plain popup rows. Use `v6::MenuBox`
+for combo boxes. JUCE handles clicks, keyboard navigation, ticks and disabled items.
+
+`v6::HoverFade` runs on the message thread only while a highlight changes. It repaints its owner
+and stops when settled. Hidden controls and macOS Reduce Motion skip the fade. Keep parameter
+changes immediate and independent of the animation.
+
 ## Rules
 
 - **UI only.** No change to sound, parameters, IDs, defaults or presets.

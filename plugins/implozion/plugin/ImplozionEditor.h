@@ -12,10 +12,11 @@ public:
     void attach(cua::v6::APVTS&, const char* id, juce::UndoManager*);
     void paint(juce::Graphics&) override;
     void mouseUp(const juce::MouseEvent&) override;
-    void mouseEnter(const juce::MouseEvent&) override { repaint(); }
-    void mouseExit(const juce::MouseEvent&) override { repaint(); }
+    void mouseEnter(const juce::MouseEvent&) override { if (isEnabled()) hover.highlight(0); }
+    void mouseExit(const juce::MouseEvent&) override { hover.highlight(-1); }
 
 private:
+    cua::v6::HoverFade hover { *this };
     cua::v6::Binding binding;
 };
 

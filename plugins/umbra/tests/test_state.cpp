@@ -308,3 +308,57 @@ TEST(hover_fades_settle_and_stop) {
     settle();
     CHECK(hover.amount(1) == 0.0f);
 }
+
+TEST(animated_menu_keeps_keyboard_selection_and_cancel) {
+    Juce j;
+    cua::v6::MenuBox box;
+    box.setSize(160, 28);
+    box.addItem("First", 10);
+    box.addItem("Disabled", 20);
+    box.setItemEnabled(20, false);
+    box.addItem("Last", 30);
+    box.setSelectedId(10, juce::dontSendNotification);
+    box.addToDesktop(0);
+    box.setVisible(true);
+    auto choose = [&](int key) {
+        box.showPopup();
+        auto* menu = juce::Component::getCurrentlyModalComponent();
+        CHECK(menu != nullptr);
+        if (menu == nullptr) return;
+        menu->keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+        menu->keyPressed(juce::KeyPress(key));
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(60);
+        CHECK(!box.isPopupActive());
+    };
+    choose(juce::KeyPress::returnKey);
+    CHECK(box.getSelectedId() == 30);
+    choose(juce::KeyPress::escapeKey);
+    CHECK(box.getSelectedId() == 30);
+}
+
+TEST(hover_changes_button_fill_without_delaying_clicks) {
+    Juce j;
+    cua::v6::Button button("SAVE", {});
+    int clicks = 0;
+    button.onClick = [&] { ++clicks; };
+    button.setSize(90, 28);
+    button.addToDesktop(0);
+    button.setVisible(true);
+    const auto now = juce::Time::getCurrentTime();
+    const juce::Point<float> p(10, 14);
+    const juce::MouseEvent e(juce::Desktop::getInstance().getMainMouseSource(), p, {}, 0, 0, 0, 0, 0,
+                             &button, &button, now, p, now, 1, false);
+    auto fill = [&] {
+        return button.createComponentSnapshot(button.getLocalBounds()).getPixelAt(8, 14);
+    };
+    const auto idle = fill();
+    button.mouseEnter(e);
+    CHECK(clicks == 0);
+    button.mouseUp(e);
+    CHECK(clicks == 1);
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + 500;
+    while (fill() == idle && juce::Time::getMillisecondCounterHiRes() < deadline)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+    CHECK(fill() != idle);
+    button.mouseExit(e);
+}

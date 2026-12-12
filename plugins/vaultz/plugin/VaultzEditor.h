@@ -159,10 +159,10 @@ private:
     vaultz::SampleRecord target_;
     juce::Label authorLbl_, packLbl_, packTypeLbl_, formLbl_, catLbl_, subLbl_, bpmLbl_, keyLbl_;
     juce::TextEditor authorEdit_, packEdit_, bpmEdit_, keyEdit_;
-    juce::ComboBox packTypeBox_, formBox_, catBox_, subBox_;
-    juce::TextButton saveSampleBtn_ { "SAVE SAMPLE" };
-    juce::TextButton applyPackBtn_ { "APPLY TO PACK" };
-    juce::TextButton cancelBtn_ { "CANCEL" };
+    cua::v6::MenuBox packTypeBox_, formBox_, catBox_, subBox_;
+    vaultz::ui::ActionButton saveSampleBtn_ { "SAVE SAMPLE" };
+    vaultz::ui::ActionButton applyPackBtn_ { "APPLY TO PACK" };
+    vaultz::ui::ActionButton cancelBtn_ { "CANCEL" };
 };
 
 class ExportOverlay : public juce::Component {
@@ -192,11 +192,11 @@ private:
 
     juce::Label destLbl_, scopeLbl_, layoutLbl_, modeLbl_, previewLbl_, statusLbl_;
     juce::TextEditor destEdit_;
-    juce::TextButton browseBtn_ { "BROWSE..." };
-    juce::ComboBox scopeBox_, layoutBox_, modeBox_;
-    juce::TextButton exportBtn_ { "EXPORT NOW" };
-    juce::TextButton openFinderBtn_ { "OPEN FOLDER" };
-    juce::TextButton closeBtn_ { "CLOSE" };
+    vaultz::ui::ActionButton browseBtn_ { "BROWSE..." };
+    cua::v6::MenuBox scopeBox_, layoutBox_, modeBox_;
+    vaultz::ui::ActionButton exportBtn_ { "EXPORT NOW" };
+    vaultz::ui::ActionButton openFinderBtn_ { "OPEN FOLDER" };
+    vaultz::ui::ActionButton closeBtn_ { "CLOSE" };
     std::unique_ptr<juce::FileChooser> chooser_;
 };
 
@@ -238,12 +238,12 @@ private:
 
     // Header, with the selected sample's re-tag and the export
     cua::v6::Header header_;
-    juce::TextButton editTagsBtn_ { "Re-Tag" };
-    juce::TextButton exportBtn_ { "Export" };
+    vaultz::ui::ActionButton editTagsBtn_ { "Re-Tag" };
+    vaultz::ui::ActionButton exportBtn_ { "Export" };
 
     // Stage: search, five facet columns, sample table
     juce::TextEditor searchEditor_;
-    juce::TextButton favFilterBtn_ { "Fav" };
+    vaultz::ui::ActionButton favFilterBtn_ { "Fav" };
     FacetListComponent authorList_;
     FacetListComponent packList_;
     FacetListComponent formList_;
@@ -254,21 +254,21 @@ private:
     // Deck left: how samples are auditioned
     cua::v6::Knob pitchKnob_ { "PITCH", 76, true };
     cua::v6::Knob gainKnob_ { "LEVEL", 64 };
-    juce::TextButton playBtn_ { "Play" };
+    vaultz::ui::ActionButton playBtn_ { "Play" };
     cua::v6::Button dawSyncBtn_ { "SYNC", { 11, 22, 30, 6, true } };
     cua::v6::Seg loopTabs_ { { "AUTO", "LOOP", "1-SHOT" }, { 11.5f, 10, 30 } };
 
     // Deck middle: the selected sample
     juce::Label sampleLabel_;
-    juce::TextButton revealBtn_ { "Finder" };
+    vaultz::ui::ActionButton revealBtn_ { "Finder" };
     WaveformWellComponent waveformView_;
     SampleDragHandle dragHandle_;
 
     // Deck right: sources and filters
-    juce::TextButton spliceBtn_ { "Splice" };
-    juce::TextButton icloudBtn_ { "iCloud" };
-    juce::TextButton scanBtn_ { "Scan Library" };
-    juce::ComboBox keyBox_, bpmBox_, sortBox_;
+    vaultz::ui::ActionButton spliceBtn_ { "Splice" };
+    vaultz::ui::ActionButton icloudBtn_ { "iCloud" };
+    vaultz::ui::ActionButton scanBtn_ { "Scan Library" };
+    cua::v6::MenuBox keyBox_, bpmBox_, sortBox_;
 
     // Footer
     cua::v6::Footer footer_;
