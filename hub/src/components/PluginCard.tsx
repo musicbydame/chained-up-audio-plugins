@@ -1,34 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, RefreshCw, Trash2 } from "lucide-react";
 import type { PluginFormat, PluginState } from "../lib/types";
+import { Formats, type FormatProps } from "./Formats";
+import { CardWaveform } from "./CardWaveform";
 import { PluginLogo } from "./PluginLogo";
 
-interface Props {
-  plugin: PluginState;
+interface Props extends FormatProps {
+  featured: boolean;
   busy: boolean;
   onInstall: (pluginId: string, formats: PluginFormat[]) => void;
   onUninstall: (pluginId: string, formats: PluginFormat[]) => void;
   onStartTrial: (licenseProductId: string) => void;
   onOpenActivate: (licenseProductId: string) => void;
   onRevealPresets: (productName: string) => void;
-  onPreview: (plugin: PluginState) => void;
+  onFeature: () => void;
 }
 
 export function PluginCard({
   plugin,
+  featured,
+  selectedFormats,
+  onToggle,
   busy,
   onInstall,
   onUninstall,
   onStartTrial,
   onOpenActivate,
   onRevealPresets,
-  onPreview,
+  onFeature,
 }: Props) {
   const { catalog, vst3, au, entitlement, updateAvailable } = plugin;
-  const [selectedFormats, setSelectedFormats] = useState<PluginFormat[]>([
-    "vst3",
-    "au",
-  ]);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -47,16 +48,6 @@ export function PluginCard({
   const installedVersion = vst3.version ?? au.version;
   const isLocked =
     entitlement.tier === "locked" || entitlement.tier === "expired";
-
-  const toggleFormat = (fmt: PluginFormat) => {
-    setSelectedFormats((prev) =>
-      prev.includes(fmt)
-        ? prev.length > 1
-          ? prev.filter((f) => f !== fmt)
-          : prev
-        : [...prev, fmt]
-    );
-  };
 
   // entitlement note sits top-left, opposite the version
   const entitlementNote =
@@ -79,7 +70,7 @@ export function PluginCard({
     >
       Update
     </button>
-  ) : !anyInstalled ? (
+  ) : selectedFormats.some(fmt => !plugin[fmt].installed) ? (
     <button
       type="button"
       className="btn btn-primary btn-sm"
@@ -101,35 +92,20 @@ export function PluginCard({
     <span className="hub-status tone-ok">Installed</span>
   );
 
-  const fmtChip = (fmt: PluginFormat, label: string, installed: boolean) => (
-    <button
-      type="button"
-      className={`hub-fmt ${selectedFormats.includes(fmt) ? "is-on" : ""}`}
-      aria-pressed={selectedFormats.includes(fmt)}
-      title={installed ? `${label} installed` : `${label} not installed`}
-      onClick={() => toggleFormat(fmt)}
-    >
-      {installed && <span className="fmt-dot" />}
-      {label}
-    </button>
-  );
-
   return (
     <article className={`hub-card ${isLocked && !anyInstalled ? "locked" : ""}`}>
       {entitlementNote}
       <span className="hub-card-ver">
         V{updateAvailable && installedVersion ? `${installedVersion} → ${catalog.version}` : installedVersion ?? catalog.version}
       </span>
-      <button type="button" className="hub-card-body" onClick={() => onPreview(plugin)}>
+      <button type="button" className="hub-card-body" aria-pressed={featured} onClick={onFeature}>
         <PluginLogo catalog={catalog} />
         <span className="hub-card-cat">{catalog.category}</span>
+        <CardWaveform id={catalog.id} />
       </button>
 
       <div className="hub-card-foot">
-        <div className="hub-fmt-group" aria-label="Formats">
-          {fmtChip("vst3", "VST3", vst3.installed)}
-          {fmtChip("au", "AU", au.installed)}
-        </div>
+        <Formats plugin={plugin} selectedFormats={selectedFormats} onToggle={onToggle} />
 
         <div className="hub-status-wrap">
           {action}
