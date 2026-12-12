@@ -72,7 +72,7 @@ void segFrame(Graphics& g, Rectangle<float> r) {
     border(g, r, 5.0f, col::white(0.09f));
 }
 
-void segItem(Graphics& g, Rectangle<float> r, const String& s, const Font& f, bool on, bool hover) {
+void segItem(Graphics& g, Rectangle<float> r, const String& s, const Font& f, bool on, float hover) {
     if (on) {
         // 0 1px 2px rgba(0,0,0,.6)
         g.setColour(col::black(0.3f));
@@ -81,15 +81,15 @@ void segItem(Graphics& g, Rectangle<float> r, const String& s, const Font& f, bo
         border(g, r, 3.0f, col::white(0.14f));
         insetTop(g, r, 3.0f, col::white(0.12f));
     }
-    text(g, s, r, f, on ? col::ink1 : hover ? col::ink2 : col::ink3);
+    text(g, s, r, f, on ? col::ink1 : col::ink3.interpolatedWith(col::ink2, hover));
 }
 
-void btnFrame(Graphics& g, Rectangle<float> r, bool on, bool hover, bool inGroup) {
+void btnFrame(Graphics& g, Rectangle<float> r, bool on, float hover, bool inGroup) {
     const float rad = inGroup ? 0.0f : 5.0f;
     if (on) roundedFill(g, r, rad, col::cryoA(0.16f), col::cryoA(0.06f));
     else roundedFill(g, r, rad, Colour(0xff181c24), Colour(0xff11141a));
     if (inGroup) return;
-    border(g, r, rad, on ? col::cryoA(0.45f) : col::white(hover ? 0.18f : 0.10f));
+    border(g, r, rad, on ? col::cryoA(0.45f) : col::white(0.10f + 0.08f * hover));
     if (!on) insetTop(g, r, rad, col::white(0.07f));
 }
 
@@ -249,7 +249,42 @@ void Binding::end() { if (attach) attach->endGesture(); }
 
 // ------------------------------------------------------------------------------------------- Seg
 
-Seg::Seg(StringArray l, Style s) : labels(std::move(l)), style(s) { setRepaintsOnMouseActivity(true); setBufferedToImage(true); }
+#if JUCE_MAC
+bool reduceMotion(); // ChainedUpWindowMac.mm
+#else
+static bool reduceMotion() { return false; }
+#endif
+
+constexpr double hoverMs = 120.0;
+
+void HoverFade::highlight(int index) {
+    if (target == index) return;
+    target = index;
+    for (auto& level : levels) level.from = level.value;
+    if (!owner.isShowing() || reduceMotion()) {
+        update(1.0f);
+    } else {
+        started = Time::getMillisecondCounterHiRes();
+        if (!isTimerRunning()) startTimer(17);
+    }
+}
+
+void HoverFade::timerCallback() {
+    const auto elapsed = Time::getMillisecondCounterHiRes() - started;
+    update(owner.isShowing() ? jlimit(0.0f, 1.0f, (float) (elapsed / hoverMs)) : 1.0f);
+}
+
+void HoverFade::update(float t) {
+    const float ease = t * (2.0f - t);
+    for (int i = 0; i < (int) levels.size(); ++i) {
+        auto& level = levels[(size_t) i];
+        level.value = jmap(ease, level.from, i == target ? 1.0f : 0.0f);
+    }
+    if (t >= 1.0f) stopTimer();
+    owner.repaint();
+}
+
+Seg::Seg(StringArray l, Style s) : labels(std::move(l)), style(s) { setBufferedToImage(true); }
 
 void Seg::attach(APVTS& s, const String& id, UndoManager* undo) {
     b.bind(s, id, [this] { repaint(); }, undo);
@@ -266,29 +301,31 @@ float Seg::naturalWidth() const {
     return w;
 }
 
-Rectangle<float> Seg::item(int i) const {
+// Measure labels once per layout. Hit-testing and fade frames share the same rectangles.
+void Seg::resized() {
     const auto f = segFont(style);
-    const float h = (float) getHeight() - 6;
+    const auto n = labels.size();
+    items.clear();
     float x = 3;
-    if (fixedW > 0) {
-        const float each = ((float) getWidth() - 6 - 2 * (float) (labels.size() - 1)) / (float) labels.size();
-        return { 3 + (float) i * (each + 2), 3, each, h };
+    for (int i = 0; i < n; ++i) {
+        const float w = fixedW > 0 ? ((float) getWidth() - 6 - 2 * (float) (n - 1)) / (float) n
+                                   : textWidth(f, labels[i]) + 2 * style.padX + 2;
+        items.emplace_back(x, 3, w, (float) getHeight() - 6);
+        x += w + 2;
     }
-    for (int k = 0; k < i; ++k) x += textWidth(f, labels[k]) + 2 * style.padX + 2 + 2;
-    return { x, 3, textWidth(f, labels[i]) + 2 * style.padX + 2, h };
 }
 
 int Seg::itemAt(Point<float> p) const {
-    for (int i = 0; i < labels.size(); ++i) if (item(i).expanded(1, 3).contains(p)) return i;
+    for (int i = 0; i < (int) items.size(); ++i) if (items[(size_t) i].expanded(1, 3).contains(p)) return i;
     return -1;
 }
 
 void Seg::paint(Graphics& g) {
     segFrame(g, getLocalBounds().toFloat());
     const int on = current ? current() : -1;
-    const auto mp = getMouseXYRelative().toFloat();
-    const int hov = isMouseOver() ? itemAt(mp) : -1;
-    for (int i = 0; i < labels.size(); ++i) segItem(g, item(i), labels[i], segFont(style), lit ? lit(i) : i == on, i == hov);
+    const auto f = segFont(style);
+    for (int i = 0; i < (int) items.size(); ++i)
+        segItem(g, items[(size_t) i], labels[i], f, lit ? lit(i) : i == on, hover.amount(i));
 }
 
 void Seg::mouseUp(const MouseEvent& e) {
@@ -320,10 +357,10 @@ float Button::naturalWidth() const {
 }
 
 void Button::paint(Graphics& g) {
-    const bool on = isOn && isOn(), hover = isMouseOver();
+    const bool on = isOn && isOn();
     const auto r = getLocalBounds().toFloat();
-    btnFrame(g, r, on, hover, style.inGroup);
-    const Colour ink = on ? col::cryoHi : hover ? col::ink1 : col::ink2;
+    btnFrame(g, r, on, hover.amount(), style.inGroup);
+    const Colour ink = on ? col::cryoHi : col::ink2.interpolatedWith(col::ink1, hover.amount());
     if (iconW > 0) {
         auto p = iconPath;
         p.applyTransform(AffineTransform::scale(14.0f / 16.0f).translated(r.getCentreX() - 7, r.getCentreY() - 7));
@@ -554,12 +591,15 @@ void PresetBox::paint(Graphics& g) {
     g.setColour(Colour(0xff07080b));
     g.fillRoundedRectangle(r, 5);
     border(g, r, 5, col::white(0.10f));
-    const auto mp = getMouseXYRelative().toFloat();
-    const Rectangle<float> prev(5, (r.getHeight() - 24) / 2, 24, 24), next(r.getWidth() - 29, prev.getY(), 24, 24);
-    for (auto [box, glyph] : { std::pair { prev, "\xe2\x80\xb9" }, std::pair { next, "\xe2\x80\xba" } }) {
-        const bool hov = isMouseOver() && box.contains(mp);
-        if (hov) { g.setColour(col::white(0.05f)); g.fillRoundedRectangle(box, 3); }
-        text(g, String::fromUTF8(glyph), box, sans(14), hov ? col::ink1 : col::ink3);
+    for (int i : { 0, 2 }) {
+        const Rectangle<float> box(i == 0 ? 5 : r.getWidth() - 29, (r.getHeight() - 24) / 2, 24, 24);
+        const auto a = hover.amount(i);
+        if (a > 0) { g.setColour(col::white(0.05f * a)); g.fillRoundedRectangle(box, 3); }
+        text(g, String::fromUTF8(i == 0 ? "\xe2\x80\xb9" : "\xe2\x80\xba"), box, sans(14), col::ink3.interpolatedWith(col::ink1, a));
+    }
+    if (hover.amount(1) > 0) {
+        g.setColour(col::white(0.05f * hover.amount(1)));
+        g.fillRoundedRectangle(r.reduced(30, 3), 3);
     }
     const auto f = mono(11.5f, 500, 0.05f);
     String s = shown;
@@ -568,8 +608,8 @@ void PresetBox::paint(Graphics& g) {
 }
 
 void PresetBox::mouseUp(const MouseEvent& e) {
-    if (e.position.x < 29) step(-1);
-    else if (e.position.x > (float) getWidth() - 29) step(1);
+    const int delta = zone(e.position.x) - 1;
+    if (delta != 0) step(delta);
     else showMenu();
 }
 

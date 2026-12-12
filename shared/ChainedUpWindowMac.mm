@@ -5,6 +5,10 @@
 
 namespace cua {
 
+namespace v6 {
+bool reduceMotion() { return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
+}
+
 bool blendHostTitleBar(juce::Component& editor, int designW) {
     auto* peer = editor.getPeer();
     if (peer == nullptr || editor.getWidth() <= 0) return false;

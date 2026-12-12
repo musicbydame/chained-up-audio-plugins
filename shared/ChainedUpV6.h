@@ -47,8 +47,8 @@ void text(juce::Graphics&, const juce::String&, juce::Rectangle<float> r, const 
 // ------------------------------------------------------------------------------------ paint atoms
 void roundedFill(juce::Graphics&, juce::Rectangle<float>, float radius, juce::Colour top, juce::Colour bottom);
 void segFrame(juce::Graphics&, juce::Rectangle<float>);                                  // .seg
-void segItem(juce::Graphics&, juce::Rectangle<float>, const juce::String&, const juce::Font&, bool on, bool hover); // .seg button
-void btnFrame(juce::Graphics&, juce::Rectangle<float>, bool on, bool hover, bool inGroup = false); // .btn
+void segItem(juce::Graphics&, juce::Rectangle<float>, const juce::String&, const juce::Font&, bool on, float hover); // .seg button
+void btnFrame(juce::Graphics&, juce::Rectangle<float>, bool on, float hover, bool inGroup = false); // .btn
 void dot(juce::Graphics&, juce::Point<float> centre, bool on);                          // .dot
 void chassis(juce::Graphics&, juce::Rectangle<float> panel);                             // .plugin
 void headerBg(juce::Graphics&, juce::Rectangle<float>);                                  // .hdr
@@ -146,6 +146,24 @@ struct Binding {
 };
 
 // ------------------------------------------------------------------------------------- components
+// Hub hover timing. One message-thread timer per active control, including multi-item controls.
+class HoverFade : private juce::Timer {
+public:
+    explicit HoverFade(juce::Component& c, int count = 1) : owner(c), levels((size_t) count) {}
+    void highlight(int index); // -1 clears the highlight
+    float amount(int index = 0) const { return levels[(size_t) index].value; }
+    bool active() const { return isTimerRunning(); }
+
+private:
+    void timerCallback() override;
+    void update(float t);
+    struct Level { float from = 0, value = 0; };
+    juce::Component& owner;
+    std::vector<Level> levels;
+    int target = -1;
+    double started = 0;
+};
+
 // .seg: one lit button. Bound to a choice / bool parameter (index = value), or driven by callbacks.
 // lit(i) decides which button shows on (e.g. none, when a stored value has no button).
 class Seg : public juce::Component, public juce::SettableTooltipClient {
@@ -157,16 +175,19 @@ public:
     std::function<bool(int)> lit;          // instead of current: each button lit on its own (HOLD / FREEZE)
     std::function<void(int)> pick;
     float naturalWidth() const;            // .seg sized by its labels
-    void setFixedWidth(float w) { fixedW = w; } // .c1-sel .seg { width } with flex: 1 buttons
+    void setFixedWidth(float w) { fixedW = w; resized(); } // .c1-sel .seg { width } with flex: 1 buttons
     void paint(juce::Graphics&) override;
     void mouseUp(const juce::MouseEvent&) override;
-    void mouseMove(const juce::MouseEvent&) override { repaint(); }
-    void mouseExit(const juce::MouseEvent&) override { repaint(); }
+    void mouseEnter(const juce::MouseEvent& e) override { mouseMove(e); }
+    void mouseMove(const juce::MouseEvent& e) override { hover.highlight(isEnabled() ? itemAt(e.position) : -1); }
+    void mouseExit(const juce::MouseEvent&) override { hover.highlight(-1); }
 
 private:
-    juce::Rectangle<float> item(int i) const;
+    void resized() override;
+    std::vector<juce::Rectangle<float>> items;
     int itemAt(juce::Point<float>) const;
     juce::StringArray labels;
+    HoverFade hover { *this, labels.size() };
     Style style;
     float fixedW = 0;
     Binding b;
@@ -184,11 +205,12 @@ public:
     float naturalWidth() const;
     void paint(juce::Graphics&) override;
     void mouseUp(const juce::MouseEvent&) override;
-    void mouseEnter(const juce::MouseEvent&) override { repaint(); }
-    void mouseExit(const juce::MouseEvent&) override { repaint(); }
+    void mouseEnter(const juce::MouseEvent&) override { if (isEnabled()) hover.highlight(0); }
+    void mouseExit(const juce::MouseEvent&) override { hover.highlight(-1); }
 
 private:
     juce::String label;
+    HoverFade hover { *this };
     juce::Path iconPath;
     Style style;
     float iconW = 0;
@@ -296,12 +318,15 @@ public:
     ~PresetBox() override { stopTimer(); saveDialog.reset(); }
     void paint(juce::Graphics&) override;
     void mouseUp(const juce::MouseEvent&) override;
-    void mouseMove(const juce::MouseEvent&) override { repaint(); }
-    void mouseExit(const juce::MouseEvent&) override { repaint(); }
+    void mouseEnter(const juce::MouseEvent& e) override { mouseMove(e); }
+    void mouseMove(const juce::MouseEvent& e) override { hover.highlight(zone(e.position.x)); }
+    void mouseExit(const juce::MouseEvent&) override { hover.highlight(-1); }
     void save();
 
 private:
     void timerCallback() override;
+    HoverFade hover { *this, 3 };
+    int zone(float x) const { return x < 29 ? 0 : x > (float) getWidth() - 29 ? 2 : 1; }
     void step(int delta);
     void showMenu();
     cua::PresetSource& presets;

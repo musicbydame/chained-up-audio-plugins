@@ -253,3 +253,31 @@ TEST(sidechain_guard_cleans_a_copy_and_leaves_the_source_alone) {
     CHECK(std::isinf(right[32]));
     CHECK(left[66] == -1001.0f);
 }
+
+TEST(hover_fades_settle_and_stop) {
+    Juce j;
+    juce::Component control;
+    cua::v6::HoverFade hover(control, 2);
+    hover.highlight(0); // hidden controls never start timers
+    CHECK(!hover.active());
+    CHECK(hover.amount(0) == 1.0f);
+    control.setSize(100, 28);
+    control.addToDesktop(0);
+    control.setVisible(true);
+    auto settle = [&] {
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 500;
+        while (hover.active() && juce::Time::getMillisecondCounterHiRes() < deadline)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+        CHECK(!hover.active());
+    };
+    hover.highlight(-1);
+    hover.highlight(1); // change direction before the next frame
+    settle();
+    CHECK(hover.amount(0) == 0.0f);
+    CHECK(hover.amount(1) == 1.0f);
+    hover.highlight(1);
+    CHECK(!hover.active());
+    hover.highlight(-1);
+    settle();
+    CHECK(hover.amount(1) == 0.0f);
+}
