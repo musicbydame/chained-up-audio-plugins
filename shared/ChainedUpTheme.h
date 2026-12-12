@@ -2,22 +2,13 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-// Chained Up Audio's 2027 theme: dark onyx plates, hairline edges, metal knobs, and one of three
-// hardware finishes (Chrome, Frost, Lime) that the user picks in the Hub.
-//
-// The finish is shared by every Chained Up plug-in (saved in ~/Library/Application Support/
-// Chained Up Audio/finish.txt) and switches live: the Cua:: colours below are the current
-// finish's palette, so code that reads them at paint time follows the switch.
-//
+// Frost palette shared by all editors.
 // Widgets can opt into extras through component properties and colours:
 //  - a rotary slider with Slider::rotarySliderFillColourId set draws its arc in that colour
 //  - a TextButton with the "tab" property is drawn as a small square tab (band selectors); its
 //    "bandOn" property marks it, and TextButton::buttonOnColourId is its colour
 namespace Cua {
 
-enum class Finish { Chrome = 0, Frost, Lime, Sunset }; // Sunset: mock-up only, see CUA_FINISH
-
-// ---- the current palette (set by setFinish; never cache these in static copies)
 inline juce::Colour bg;        // plate / card surface
 inline juce::Colour side;      // sidebar
 inline juce::Colour well;      // recessed value wells, displays
@@ -30,32 +21,27 @@ inline juce::Colour track;     // knob track
 inline juce::Colour ink;       // text ("bone")
 inline juce::Colour dim;       // secondary text ("steel")
 inline juce::Colour faint;     // disabled text, minor labels
-inline juce::Colour purple;    // the finish's accent (purple in Chrome, ice in Frost, lime in Lime)
+inline juce::Colour purple;    // ice accent
 inline juce::Colour purpleHi;  // lighter accent
 inline juce::Colour purpleLo;  // deep accent
 inline juce::Colour onAccent;  // text on an accent fill
 inline juce::Colour shade;     // cut / reduction curves
 inline juce::Colour bass;      // background spectrum fill
-inline juce::Colour alt;       // second data series (bass, reference, sub, hit): pink, tuned per finish
+inline juce::Colour alt;       // second data series (bass, reference, sub, hit): pink
 inline juce::Colour altPale;   // alt, dimmed for fills
-inline juce::Colour refTone;   // reference / sample material: the finish's complement (gold, rose pink, periwinkle)
+inline juce::Colour refTone;   // reference / sample material: gold
 inline juce::Colour refPale;   // refTone, dimmed for fills
 inline juce::Colour knobHi, knobMid, knobLo, knobCap, knobRim;
 inline juce::Colour ok;
 inline juce::Colour warn;
 
-// Studio V5 surfaces (docs/mockups/studio-v5/styles.css tokens, per finish)
+// Studio V5 surfaces (docs/mockups/studio-v5/styles.css tokens)
 inline juce::Colour chassis, deckTop, deckBot, bayTop, bayBot, keyTop, keyBot, keyHover, keyOnTop, keyOnBot;
 inline juce::Colour seam, edge;                 // --line-seam, --line-hi (translucent)
 inline juce::Colour silverTop, silverMid, silverBot, silverEdge, silverInk; // satin-silver primary keys
 inline juce::Colour rimCatch, rimWarm, horizonDeep;
 
 inline constexpr float kR = 2.0f; // corner radius for cards, wells and buttons
-
-Finish finish();
-void setFinish(Finish);
-juce::String finishName(Finish);       // "Chrome"
-int generation();                      // bumps on every finish change (for cached images)
 
 // ---- fonts (built once and cached: cheap to call from paint)
 juce::Font display(float height);      // wordmarks (Bolden Display, as on musicbydame.com)
@@ -102,19 +88,6 @@ enum class Icon { Prev, Next, Save, Undo, Redo, Chevron };
 void paintIcon(juce::Graphics&, Icon, juce::Rectangle<float> box, juce::Colour);
 } // namespace studio
 
-// ---- live switching
-// Lets components hear about finish changes (all editors in this process).
-struct FinishListener {
-    virtual ~FinishListener() = default;
-    virtual void finishChanging() {}
-    virtual void finishChanged() = 0;
-};
-void addListener(FinishListener*);
-void removeListener(FinishListener*);
-// Re-skins a component tree after a finish change: colours set on components that match the
-// old palette are moved to the new one, look-and-feels refresh, everything repaints.
-void refreshTree(juce::Component& root);
-
 } // namespace Cua
 
 namespace cua {
@@ -158,19 +131,11 @@ struct AdaptiveRate {
     double until = 0.0;
 };
 
-// One file reader per loaded plug-in, shared by its open editors.
-class HubFinishWatcher : private juce::Timer {
-public:
-    HubFinishWatcher();
-private:
-    void timerCallback() override;
-};
 } // namespace cua
 
-class ChainedUpLookAndFeel : public juce::LookAndFeel_V4, private Cua::FinishListener {
+class ChainedUpLookAndFeel : public juce::LookAndFeel_V4 {
 public:
     ChainedUpLookAndFeel();
-    ~ChainedUpLookAndFeel() override;
     void applyColours();
 
     void drawRotarySlider(juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
@@ -192,6 +157,4 @@ public:
     static juce::Font font(float height, bool bold = false); // text (Apfel Grotezk; Mittel when bold)
     static juce::Font caption(); // small uppercase-tracked captions
 
-private:
-    void finishChanged() override { applyColours(); }
 };

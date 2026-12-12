@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
-import { flushSync } from "react-dom";
+import { useCallback, useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrent } from "@tauri-apps/plugin-deep-link";
 import type {
   FinderTarget,
-  Finish,
   NavScreen,
   PluginFormat,
   SuiteState,
@@ -19,7 +17,6 @@ import {
   refreshAuCache,
   requestFriendLicense,
   revealInFinder,
-  setFinish,
   startTrial,
   uninstallPlugin,
 } from "./lib/tauri";
@@ -47,7 +44,6 @@ export function App() {
   const [licenseModalOpen, setLicenseModalOpen] = useState(false);
   const [licenseModalPlugin, setLicenseModalPlugin] = useState<string | null>(null);
 
-  const finish: Finish = suite?.activeFinish ?? "frost";
   const lic = suite?.licenseSummary;
   const licensed = !!lic && lic.licensePresent && lic.signatureValid && lic.machineMatch;
 
@@ -77,10 +73,6 @@ export function App() {
     loadState();
     if (isTauriRuntime()) getVersion().then(setVersion).catch(() => {});
   }, [loadState]);
-
-  useLayoutEffect(() => {
-    document.documentElement.setAttribute("data-finish", finish);
-  }, [finish]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -125,19 +117,6 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [loadState, notify]);
-
-  const handleFinishChange = async (finish: Finish) => {
-    try {
-      await setFinish(finish);
-      const update = () => setSuite((prev) => (prev ? { ...prev, activeFinish: finish } : prev));
-      if (document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-        document.startViewTransition(() => flushSync(update));
-      else update();
-      notify(`Finish: ${finish.toUpperCase()}`);
-    } catch (e) {
-      notify(String(e));
-    }
-  };
 
   const handleInstall = async (pluginId: string, formats: PluginFormat[]) => {
     setBusy(true);
@@ -324,7 +303,6 @@ export function App() {
           <SuiteView
             suite={suite}
             busy={busy}
-            onFinishChange={handleFinishChange}
             onReveal={handleReveal}
             onRefreshAuCache={handleRefreshAuCache}
             onNotify={notify}

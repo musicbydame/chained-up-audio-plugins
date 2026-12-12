@@ -354,7 +354,6 @@ dependencies = [
  "dirs 5.0.1",
  "ed25519-dalek",
  "hex",
- "objc2",
  "plist",
  "rand",
  "serde",

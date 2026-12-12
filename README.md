@@ -29,7 +29,7 @@ The [Studio V6](docs/v6-components.md) screenshots below show development builds
 
 ### Chained Up Audio Hub
 
-Install and update individual plug-ins here. Choose Frost, Chrome or Lime in the Suite view to change the finish across open editors.
+Install and update individual plug-ins here. Select a card to preview the plug-in in the shared Frost interface.
 
 ![Hub design mockup](docs/images/hub.png)
 

@@ -2,12 +2,9 @@
 #include "ChainedUpBrandImages.h"
 #include "ChainedUpFonts.h"
 #include "DameLogo.h"
-#include "ChainedUpMarks.h"
 #include "ChainedUpEqIcons.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
-#include <cstdlib>
-#include <fstream>
 #include <map>
 #include <tuple>
 #include <string>
@@ -18,92 +15,31 @@ using namespace juce;
 
 namespace {
 
-struct FinishSpec {
-    uint32 voidC, panel, panelHi, panel2, well, edge, edgeHi, bone, steel, dimC, acc, acc2, accInk;
-    uint32 knobHi, knobMid, knobLo, knobCap, alt, ref;
-};
-
-// Tokens from the 2027 suite (musicbydame.com design system + the cu5 hardware finishes).
-const FinishSpec kSpecs[4] = {
-    // Chrome: liquid mercury + UV lilac
-    { 0xff070709, 0xff101014, 0xff1b1b22, 0xff141419, 0xff050507, 0xff2a2a34, 0xff4d4d5e, 0xffeceae6, 0xffb6b5bd, 0xff74747c,
-      0xffa288e3, 0xff5a189a, 0xff0a0a0a, 0xfff7f7fc, 0xff9b9ca8, 0xff22232b, 0xff141419, 0xfff062a8, 0xffe3c27a },
-    // Frost: cryogenic titanium + sapphire
-    { 0xff04080e, 0xff09121d, 0xff122234, 0xff0c1826, 0xff03070c, 0xff1b3044, 0xff396082, 0xffeaf4ff, 0xff94b1cc, 0xff57738b,
-      0xffa4daff, 0xff1e6aa5, 0xff04080e, 0xffffffff, 0xff8ec1e6, 0xff16283b, 0xff0b1623, 0xffff8ec4, 0xffff8ec4 },
-    // Lime: obsidian gunmetal + anodized lime
-    { 0xff050605, 0xff0c0e0a, 0xff161a12, 0xff10130d, 0xff050604, 0xff252b1d, 0xff485434, 0xffeff4e6, 0xff9ba48b, 0xff626b55,
-      0xffb6ff00, 0xff4b7300, 0xff050605, 0xfff7faef, 0xff9da68e, 0xff202618, 0xff0d100a, 0xffff5cab, 0xff8f9dff },
-    // Sunset (mock-up only, CUA_FINISH=sunset): the Dame Master Hub palette, violet night + pink, orange second series
-    { 0xff0c0712, 0xff191122, 0xff21172c, 0xff150e1d, 0xff0a0610, 0xff2c2136, 0xff4e3b5e, 0xfff2ecf5, 0xffac9fb7, 0xff74687e,
-      0xffff6fb5, 0xff7a5cff, 0xff22061a, 0xfffbf5fa, 0xffa99bb0, 0xff261b2e, 0xff150e1d, 0xffffa24d, 0xff9a86ff },
-};
-
-// Studio V5 tokens (docs/mockups/studio-v5/styles.css), one row per finish; Sunset borrows Chrome's surfaces.
 struct StudioSpec {
     uint32 chassis, deckTop, deckBot, bayTop, bayBot, keyTop, keyBot, keyHover, keyOnTop, keyOnBot;
     uint32 silverTop, silverMid, silverBot, silverEdge, silverInk, seam, edge;
     uint32 ink1, ink2, ink3, acc, accHi, accLo, rimCatch, rimWarm, horizonDeep, alt, ref, well;
 };
-const StudioSpec kStudio[3] = {
-    { 0xff07070a, 0xff121218, 0xff09090d, 0xff0b0b10, 0xff060609, 0xff1a1a22, 0xff121218, 0xff21212c, 0xff1e1e28, 0xff14141c,
-      0xffe4e5eb, 0xffc8cad4, 0xffb2b5c2, 0x8cffffff, 0xff08080c, 0x13ffffff, 0x25ffffff,
-      0xfff0eff0, 0xffbfc0cc, 0xff9d9daf, 0xffa88cf2, 0xffe2d7ff, 0xff4c2ba6, 0x9ecebaff, 0x5cebb8d8, 0x5c221256, 0xffeb72b0, 0xffe3c482, 0xff030305 },
-    { 0xff05080d, 0xff0e1520, 0xff070b12, 0xff090f18, 0xff05080e, 0xff15202e, 0xff0e1621, 0xff1c2a3c, 0xff182536, 0xff101926,
+constexpr StudioSpec kFrost {
+      0xff05080d, 0xff0e1520, 0xff070b12, 0xff090f18, 0xff05080e, 0xff15202e, 0xff0e1621, 0xff1c2a3c, 0xff182536, 0xff101926,
       0xffe5eff8, 0xffc4d7ea, 0xffabc4dc, 0x99e2f2ff, 0xff05080d, 0x15c4e2ff, 0x28c4e2ff,
-      0xffedf4fb, 0xffb6cbe0, 0xff92abc3, 0xff84ccfc, 0xffdef2ff, 0xff1a5ba8, 0xa6a4deff, 0x57a89ef8, 0x660c2c5c, 0xfff086bc, 0xffebd090, 0xff020408 },
-    { 0xff060806, 0xff10140e, 0xff080a07, 0xff0b0e09, 0xff050704, 0xff181e14, 0xff11150e, 0xff20281b, 0xff1c2417, 0xff131910,
-      0xffe7ece0, 0xffcbd3c0, 0xffb4beaa, 0x8febf8d6, 0xff060805, 0x14daf4b6, 0x25daf4b6,
-      0xffeff3e8, 0xffbdc8af, 0xff9ba78e, 0xffaef230, 0xffe4ffa8, 0xff3e6e0c, 0x94c4fa60, 0x5758d6a2, 0x611c3a0a, 0xffed6aa4, 0xff92a4f8, 0xff030403 },
-};
-
-Colour* const kTokens[] = { &Cua::bg, &Cua::side, &Cua::well, &Cua::raised, &Cua::line, &Cua::lineHi, &Cua::grid, &Cua::gridMaj,
-                            &Cua::track, &Cua::ink, &Cua::dim, &Cua::faint, &Cua::purple, &Cua::purpleHi, &Cua::purpleLo,
-                            &Cua::onAccent, &Cua::shade, &Cua::bass, &Cua::alt, &Cua::altPale, &Cua::refTone, &Cua::refPale, &Cua::knobHi, &Cua::knobMid,
-                            &Cua::knobLo, &Cua::knobCap, &Cua::knobRim, &Cua::ok, &Cua::warn };
-constexpr int kNumTokens = (int) (sizeof(kTokens) / sizeof(kTokens[0]));
-Colour previous[kNumTokens];
+      0xffedf4fb, 0xffb6cbe0, 0xff92abc3, 0xff84ccfc, 0xffdef2ff, 0xff1a5ba8, 0xa6a4deff, 0x57a89ef8, 0x660c2c5c, 0xfff086bc, 0xffebd090, 0xff020408 };
 Colour plateBottom, voidCol;
 
-Cua::Finish current = Cua::Finish::Chrome;
-int gen = 0;
-
-void apply(Cua::Finish f) {
-    const auto& s = kSpecs[(int) f];
-    const Colour panel(s.panel), panelHi(s.panelHi), panel2(s.panel2), wellC(s.well), bone(s.bone), acc(s.acc), acc2(s.acc2);
-    for (int i = 0; i < kNumTokens; ++i) previous[i] = *kTokens[i];
-    voidCol = Colour(s.voidC);
-    plateBottom = panel;
-    Cua::bg = panel2;
-    Cua::side = panel.interpolatedWith(voidCol, 0.55f);
-    Cua::well = wellC;
-    Cua::raised = panelHi;
-    Cua::line = Colour(s.edge);
-    Cua::lineHi = Colour(s.edgeHi);
-    Cua::grid = wellC.interpolatedWith(bone, 0.05f);
-    Cua::gridMaj = wellC.interpolatedWith(bone, 0.11f);
-    Cua::track = Colour(s.edge);
-    Cua::ink = bone;
-    Cua::dim = Colour(s.steel);
-    Cua::faint = Colour(s.dimC);
-    Cua::purple = acc;
-    Cua::purpleHi = acc.interpolatedWith(Colours::white, 0.35f);
-    Cua::purpleLo = acc2;
-    Cua::onAccent = Colour(s.accInk);
-    Cua::shade = acc.interpolatedWith(bone, 0.3f);
-    Cua::bass = wellC.interpolatedWith(acc2, 0.45f);
-    Cua::alt = Colour(s.alt);
-    Cua::altPale = wellC.interpolatedWith(Colour(s.alt), 0.38f);
-    // reference / sample material: the accent's complement, about 150 degrees round the wheel, softened
-    Cua::refTone = Colour(s.ref);
-    Cua::refPale = wellC.interpolatedWith(Colour(s.ref), 0.38f);
-    Cua::knobHi = Colour(s.knobHi);
-    Cua::knobMid = Colour(s.knobMid);
-    Cua::knobLo = Colour(s.knobLo);
-    Cua::knobCap = Colour(s.knobCap);
-    Cua::knobRim = acc.withAlpha(0.4f);
-    {
-        const auto& v = kStudio[f == Cua::Finish::Sunset ? 0 : (int) f];
+// Initialise the single palette before constructing any editors.
+struct Palette {
+    Palette() {
+        const auto& v = kFrost;
+        voidCol = Colour(0xff04080e);
+        plateBottom = Colour(0xff09121d);
+        Cua::bg = Colour(0xff0c1826);
+        Cua::side = plateBottom.interpolatedWith(voidCol, 0.55f);
+        Cua::raised = Colour(0xff122234);
+        Cua::track = Colour(0xff1b3044);
+        Cua::knobHi = Colours::white;
+        Cua::knobMid = Colour(0xff8ec1e6);
+        Cua::knobLo = Colour(0xff16283b);
+        Cua::knobCap = Colour(0xff0b1623);
         Cua::chassis = Colour(v.chassis);
         Cua::deckTop = Colour(v.deckTop); Cua::deckBot = Colour(v.deckBot);
         Cua::bayTop = Colour(v.bayTop); Cua::bayBot = Colour(v.bayBot);
@@ -113,116 +49,36 @@ void apply(Cua::Finish f) {
         Cua::silverEdge = Colour(v.silverEdge); Cua::silverInk = Colour(v.silverInk);
         Cua::seam = Colour(v.seam); Cua::edge = Colour(v.edge);
         Cua::rimCatch = Colour(v.rimCatch); Cua::rimWarm = Colour(v.rimWarm); Cua::horizonDeep = Colour(v.horizonDeep);
-        if (f != Cua::Finish::Sunset) { // V5 inks and accents; everything derived from them follows
-            const Colour w(v.well), a(v.acc);
-            Cua::well = w;
-            Cua::ink = Colour(v.ink1);
-            Cua::dim = Colour(v.ink2);
-            Cua::faint = Colour(v.ink3);
-            Cua::purple = a;
-            Cua::purpleHi = Colour(v.accHi);
-            Cua::purpleLo = Colour(v.accLo);
-            Cua::onAccent = Colour(v.silverInk);
-            Cua::alt = Colour(v.alt);
-            Cua::altPale = w.interpolatedWith(Cua::alt, 0.38f);
-            Cua::refTone = Colour(v.ref);
-            Cua::refPale = w.interpolatedWith(Cua::refTone, 0.38f);
-            Cua::grid = w.interpolatedWith(Cua::ink, 0.05f);
-            Cua::gridMaj = w.interpolatedWith(Cua::ink, 0.11f);
-            Cua::shade = a.interpolatedWith(Cua::ink, 0.3f);
-            Cua::bass = w.interpolatedWith(Cua::purpleLo, 0.45f);
-            Cua::knobRim = a.withAlpha(0.4f);
-            Cua::line = Cua::chassis.overlaidWith(Cua::seam);
-            Cua::lineHi = Cua::chassis.overlaidWith(Cua::edge);
-        }
+        const Colour w(v.well), a(v.acc);
+        Cua::well = w;
+        Cua::ink = Colour(v.ink1);
+        Cua::dim = Colour(v.ink2);
+        Cua::faint = Colour(v.ink3);
+        Cua::purple = a;
+        Cua::purpleHi = Colour(v.accHi);
+        Cua::purpleLo = Colour(v.accLo);
+        Cua::onAccent = Colour(v.silverInk);
+        Cua::alt = Colour(v.alt);
+        Cua::altPale = w.interpolatedWith(Cua::alt, 0.38f);
+        Cua::refTone = Colour(v.ref);
+        Cua::refPale = w.interpolatedWith(Cua::refTone, 0.38f);
+        Cua::grid = w.interpolatedWith(Cua::ink, 0.05f);
+        Cua::gridMaj = w.interpolatedWith(Cua::ink, 0.11f);
+        Cua::shade = a.interpolatedWith(Cua::ink, 0.3f);
+        Cua::bass = w.interpolatedWith(Cua::purpleLo, 0.45f);
+        Cua::knobRim = a.withAlpha(0.4f);
+        Cua::line = Cua::chassis.overlaidWith(Cua::seam);
+        Cua::lineHi = Cua::chassis.overlaidWith(Cua::edge);
+        Cua::ok = Colour(0xff34d399);
+        Cua::warn = Colour(0xfff59e0b);
     }
-    Cua::ok = Colour(0xff34d399);
-    Cua::warn = Colour(0xfff59e0b);
-    current = f;
-    ++gen;
-}
-
-std::string settingsPath() {
-#if JUCE_MAC
-    return File::getSpecialLocation(File::userHomeDirectory)
-        .getChildFile("Library/Application Support/Chained Up Audio/finish.txt").getFullPathName().toStdString();
-#else
-    return File::getSpecialLocation(File::userApplicationDataDirectory)
-        .getChildFile("Chained Up Audio/finish.txt").getFullPathName().toStdString();
-#endif
-}
-
-bool parse(const std::string& s, Cua::Finish& out) {
-    if (s.rfind("chrome", 0) == 0) { out = Cua::Finish::Chrome; return true; }
-    if (s.rfind("frost", 0) == 0)  { out = Cua::Finish::Frost; return true; }
-    if (s.rfind("lime", 0) == 0)   { out = Cua::Finish::Lime; return true; }
-    return false;
-}
-
-// shortcut: Sunset is only reachable from CUA_FINISH (snapshot mock-ups); add it to parse() and the Hub to ship it.
-bool parseEnv(const std::string& s, Cua::Finish& out) {
-    if (s.rfind("sunset", 0) == 0) { out = Cua::Finish::Sunset; return true; }
-    return parse(s, out);
-}
-
-bool readSaved(Cua::Finish& out) {
-    std::ifstream in(settingsPath());
-    std::string s;
-    return in && std::getline(in, s) && parse(s, out);
-}
-
-// Runs at load time, before any editor exists: the snapshot tools can force a finish with CUA_FINISH.
-struct Init {
-    Init() {
-        auto f = Cua::Finish::Frost;
-        if (const char* e = std::getenv("CUA_FINISH"); e == nullptr || !parseEnv(e, f)) readSaved(f);
-        apply(f);
-        apply(f); // twice, so "previous" matches too
-    }
-} init;
-
-ListenerList<Cua::FinishListener>& listeners() {
-    static ListenerList<Cua::FinishListener> l;
-    return l;
-}
+} frostPalette;
 
 const String kSans { "Helvetica Neue" }, kDisplay { "DIN Condensed" };
 
 } // namespace
 
 namespace Cua {
-
-Finish finish() { return current; }
-int generation() { return gen; }
-
-void setFinish(Finish f) {
-    if (f == current) return;
-    listeners().call([](FinishListener& l) { l.finishChanging(); });
-    apply(f);
-    listeners().call([](FinishListener& l) { l.finishChanged(); });
-}
-
-String finishName(Finish f) { return f == Finish::Sunset ? "Sunset" : f == Finish::Frost ? "Frost" : f == Finish::Lime ? "Lime" : "Chrome"; }
-
-void addListener(FinishListener* l) { listeners().add(l); }
-void removeListener(FinishListener* l) { listeners().remove(l); }
-
-void refreshTree(Component& root) {
-    std::function<void(Component&)> remap = [&](Component& c) {
-        auto& props = c.getProperties();
-        for (int i = 0; i < props.size(); ++i) {
-            const auto name = props.getName(i).toString();
-            if (!name.startsWith("jcclr_")) continue;
-            const auto argb = (uint32) (int) props.getValueAt(i);
-            for (int t = 0; t < kNumTokens; ++t)
-                if (previous[t].getARGB() == argb) { props.set(props.getName(i), (int) kTokens[t]->getARGB()); break; }
-        }
-        for (auto* ch : c.getChildren()) remap(*ch);
-    };
-    remap(root);
-    root.sendLookAndFeelChange();
-    root.repaint();
-}
 
 // ==================================================================================== fonts
 
@@ -291,12 +147,6 @@ void paintChassis(Graphics& g, Rectangle<int> bounds, int sideW) {
     const auto sb = r.withWidth((float) sideW);
     g.setColour(side);
     g.fillRect(sb);
-    if (current == Finish::Sunset) { // the sidebar sits in the evening sky, faintly (as in the Dame hub)
-        ColourGradient sky(Colour(0x294b3bd0), 0, sb.getY(), Colour(0x14ff8c46), 0, sb.getBottom(), false);
-        sky.addColour(0.55, Colour(0x1a96187a));
-        g.setGradientFill(sky);
-        g.fillRect(sb);
-    }
     // accent glow from the top-left of the sidebar (radial-gradient(120% 55% at 15% 0%, --acc-glow))
     g.setGradientFill(ColourGradient(purple.withAlpha(0.22f), sb.getX() + sb.getWidth() * 0.15f, sb.getY(), Colours::transparentBlack,
                                      sb.getX() + sb.getWidth() * 0.15f, sb.getY() + jmin(sb.getHeight() * 0.32f, sb.getWidth() * 1.1f), true));
@@ -314,20 +164,19 @@ void paintChassis(Graphics& g, Rectangle<int> bounds, int sideW) {
 
 static Image finishIcon(const unsigned char* data, int size) {
     auto source = ImageCache::getFromMemory(data, size);
-    if (current == Finish::Chrome || !source.isValid()) return source;
+    if (!source.isValid()) return source;
 
-    // Each embedded PNG has a distinct address. Reserve one cache key per alternate finish.
-    const auto key = reinterpret_cast<intptr_t>(data + static_cast<int>(current));
+    // Each embedded PNG has a distinct address. Keep the tinted image separate from the original.
+    const auto key = reinterpret_cast<intptr_t>(data + 1);
     auto tinted = ImageCache::getFromHashCode(key);
     if (tinted.isValid()) return tinted;
 
     tinted = source.createCopy();
-    const auto& spec = kSpecs[static_cast<int>(current)];
-    ColourGradient palette(Colour(spec.voidC), 0, 0, Colour(spec.knobHi), 1, 0, false);
-    palette.addColour(0.15, Colour(spec.edge));
-    palette.addColour(0.35, Colour(spec.acc2));
-    palette.addColour(0.60, Colour(spec.acc));
-    palette.addColour(0.85, Colour(current == Finish::Sunset ? spec.alt : spec.bone));
+    ColourGradient palette(voidCol, 0, 0, Cua::knobHi, 1, 0, false);
+    palette.addColour(0.15, Cua::track);
+    palette.addColour(0.35, Colour(0xff1e6aa5));
+    palette.addColour(0.60, Colour(0xffa4daff));
+    palette.addColour(0.85, Colour(0xffeaf4ff));
     Image::BitmapData pixels(tinted, Image::BitmapData::readWrite);
     for (int y = 0; y < pixels.height; ++y) {
         for (int x = 0; x < pixels.width; ++x) {
@@ -453,12 +302,7 @@ static void ellipseGlow(Graphics& g, Rectangle<float> r, float cx, float cy, flo
 }
 
 void paintDisplayWell(Graphics& g, Rectangle<float> r) {
-    // per finish: horizon, second horizon, deep horizon, rim catch, warm rim (the V5 mock-up's tokens)
-    static const uint32 kHorizon[4][5] = { { 0x47724ee0, 0x21e6aed6, 0x5c221256, 0x9ecebaff, 0x5cebb8d8 },
-                                           { 0x472e86e4, 0x21a298f8, 0x660c2c5c, 0xa6a4deff, 0x57a89ef8 },
-                                           { 0x3d70c21a, 0x213ac492, 0x611c3a0a, 0x94c4fa60, 0x5758d6a2 },
-                                           { 0x42ff6fb5, 0x21ffa24d, 0x613c1446, 0x9effa0cf, 0x5cffa24d } };
-    const auto* h = kHorizon[(int) current];
+    constexpr uint32 h[] = { 0x472e86e4, 0x21a298f8, 0x660c2c5c, 0xa6a4deff, 0x57a89ef8 };
     constexpr float rad = 8.0f;
     g.setColour(well);
     g.fillRoundedRectangle(r, rad);
@@ -561,19 +405,6 @@ void paintIcon(Graphics& g, Icon icon, Rectangle<float> box, Colour c) {
 
 } // namespace Cua
 
-cua::HubFinishWatcher::HubFinishWatcher() {
-    Cua::Finish forced;
-    const auto* env = std::getenv("CUA_FINISH");
-    if (env == nullptr || !parseEnv(env, forced)) {
-        startTimer(250);
-    }
-}
-
-void cua::HubFinishWatcher::timerCallback() {
-    Cua::Finish finish;
-    if (readSaved(finish)) Cua::setFinish(finish);
-}
-
 // ==================================================================================== look and feel
 
 namespace {
@@ -581,11 +412,8 @@ bool isCaption(const Label& l) { return Cua::isMonoFace(l.getFont()) && l.getFon
 } // namespace
 
 ChainedUpLookAndFeel::ChainedUpLookAndFeel() {
-    Cua::addListener(this);
     applyColours();
 }
-
-ChainedUpLookAndFeel::~ChainedUpLookAndFeel() { Cua::removeListener(this); }
 
 void ChainedUpLookAndFeel::applyColours() {
     setColour(ResizableWindow::backgroundColourId, Cua::bg);
@@ -677,7 +505,7 @@ Label* ChainedUpLookAndFeel::createSliderTextBox(Slider& s) {
 
 // Dark machined knobs (Studio V5): a tick scale lit up to the value, a recessed track with a glowing
 // arc, a black cap with a glass highlight and a bone pointer. The body (shadow, scale, track, cap)
-// never changes with the value, so it is drawn once per size and finish into an image and blitted;
+// never changes with the value, so it is drawn once per size into an image and blitted;
 // each repaint only strokes the arc, the lit ticks and the pointer.
 namespace {
 struct KnobGeom {
@@ -701,8 +529,8 @@ Point<float> polar(Point<float> c, float a, float rad) { return { c.x + std::sin
 
 Image knobBody(const KnobGeom& kg, float start, float end, float scale) {
     // Logical size sets tick geometry; matching physical diameters alone can mix two different dials.
-    static std::map<std::tuple<float, float, int, int, int>, Image> cache;
-    const auto key = std::make_tuple(kg.size, scale, roundToInt(start * 1000.0f), roundToInt(end * 1000.0f), Cua::generation());
+    static std::map<std::tuple<float, float, int, int>, Image> cache;
+    const auto key = std::make_tuple(kg.size, scale, roundToInt(start * 1000.0f), roundToInt(end * 1000.0f));
     if (auto it = cache.find(key); it != cache.end()) return it->second;
     if (cache.size() > 64) cache.clear();
 

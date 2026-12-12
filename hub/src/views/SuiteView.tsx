@@ -1,6 +1,6 @@
 import { Archive, FolderOpen, RefreshCw } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
-import type { FinderTarget, Finish, InstalledFormatInfo, SuiteState } from "../lib/types";
+import type { FinderTarget, InstalledFormatInfo, SuiteState } from "../lib/types";
 import { DetailRow, formatDate } from "../components/DetailRow";
 import { PluginLogo } from "../components/PluginLogo";
 import { exportPresetsZip } from "../lib/tauri";
@@ -8,26 +8,14 @@ import { exportPresetsZip } from "../lib/tauri";
 interface Props {
   suite: SuiteState;
   busy: boolean;
-  onFinishChange: (finish: Finish) => void;
   onReveal: (target: FinderTarget) => void;
   onRefreshAuCache: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
 
-const FINISH_META: {
-  id: Finish;
-  name: string;
-  color: string;
-}[] = [
-  { id: "chrome", name: "Chrome", color: "#a88cf2" },
-  { id: "frost", name: "Frost", color: "#84ccfc" },
-  { id: "lime", name: "Lime", color: "#aef230" },
-];
-
 export function SuiteView({
   suite,
   busy,
-  onFinishChange,
   onReveal,
   onRefreshAuCache,
   onNotify,
@@ -68,28 +56,6 @@ export function SuiteView({
       <header className="screen-header" style={{ marginBottom: 4 }}>
         <h1 className="screen-title">Settings</h1>
       </header>
-
-      <section className="card">
-        <div className="card-header">
-          <h2 className="card-title">Hardware Finish</h2>
-        </div>
-        <div className="finish-cards">
-          {FINISH_META.map((f) => {
-            const active = suite.activeFinish === f.id;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                className={`finish-card ${active ? "active" : ""}`}
-                onClick={() => onFinishChange(f.id)}
-              >
-                <span className="finish-mark" style={{ backgroundColor: f.color }} aria-hidden="true" />
-                <span className="finish-name">{f.name}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
 
       <section className="card">
         <div className="card-header">

@@ -26,6 +26,7 @@ struct ScopeFrame {
     float kickMin = 0, kickMax = 0; // kick (mono), delayed to line up with the output
     float cutDb = 0;               // deepest cut across the bands (<= 0)
     double ppq = 0;                // timeline position in beats at the end of the column
+    bool playing = false;
     float bpm = 120;
     float bassHz = 0;              // rough pitch of the bass (0 when silent), for colouring
     float curvePhase = 2;          // 0..1 position along the curve since the last trigger (>= 1: past it)
@@ -168,9 +169,12 @@ private:
 
     // waveform view
     std::vector<float> scRing_;
+    std::vector<float> scopePhases_;
+    int phaseWrite_ = 0;
     ScopeFrame acc_;
     int accN_ = 0;
     double ppq_ = 0.0, bpm_ = 120.0;
+    bool playing_ = false;
     std::vector<ScopeFrame> scope_ = std::vector<ScopeFrame>(kScopeCapacity);
     std::atomic<int> scopeWrite_ { 0 }, scopeRead_ { 0 };
     std::atomic<bool> scopeOverflow_ { false }; // filled up with nobody reading: what's in it is stale

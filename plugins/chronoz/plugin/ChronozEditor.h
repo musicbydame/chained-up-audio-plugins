@@ -83,8 +83,7 @@ class ChronozPanel : public juce::Component,
                      public juce::DragAndDropContainer,
                      public juce::FileDragAndDropTarget,
                      private juce::ChangeListener,
-                     private juce::Timer,
-                     private Cua::FinishListener {
+                     private juce::Timer {
 public:
     static constexpr int kWidth = cua::v6::kW, kHeight = cua::v6::kH;
     explicit ChronozPanel(ChronozAudioProcessor&);
@@ -102,7 +101,6 @@ public:
 private:
     void changeListenerCallback(juce::ChangeBroadcaster*) override { syncControls(); view.repaint(); }
     void timerCallback() override;
-    void finishChanged() override { Cua::refreshTree(*this); }
     void syncControls();
     void openFileChooser();
     void saveWavDialog();

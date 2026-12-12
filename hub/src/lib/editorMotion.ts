@@ -107,6 +107,33 @@ function playback(ctx: Pen, image: HTMLImageElement, t: number, seconds: number,
   ctx.fillRect(x + played, y, 2, height);
 }
 
+// The Hub snapshot uses Recoil's Tight preset at 124 BPM. The editor plot is
+// inset by (1, 57), with the gain curve eight pixels inside the plot.
+function recoilHead(ctx: Pen, t: number) {
+  const phase = (t * 124 / 60) % 1;
+  const bend = (u: number, tension: number) => Math.expm1(tension * u) / Math.expm1(tension);
+  const cut = phase < .2 ? 1
+    : phase < .42 ? 1 - .5 * bend((phase - .2) / .22, 2.8)
+    : phase < .62 ? .5 - .5 * bend((phase - .42) / .2, -2.8)
+    : 0;
+  const x = 49 + phase * 1068;
+  const y = 109 + cut * 344;
+  const trail = ctx.createLinearGradient(x - 90, 0, x, 0);
+  trail.addColorStop(0, "#42baff00");
+  trail.addColorStop(1, "#42baff23");
+  ctx.fillStyle = trail;
+  ctx.fillRect(Math.max(49, x - 90), 101, Math.min(x - 49, 90), 360);
+  ctx.fillStyle = "#75cdffb0";
+  ctx.fillRect(x - .8, 101, 1.6, 360);
+  ctx.beginPath();
+  ctx.arc(x, y, 4, 0, 2 * PI);
+  ctx.shadowBlur = 10;
+  ctx.shadowColor = blue;
+  ctx.fillStyle = "#fff";
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
 function draw(ctx: Pen, image: HTMLImageElement, id: string, t: number) {
   ctx.clearRect(0, 0, 1160, 740);
   switch (id) {
@@ -123,11 +150,11 @@ function draw(ctx: Pen, image: HTMLImageElement, id: string, t: number) {
       break;
     }
     case "tranzit":
-      playback(ctx, image, t, .484, 48, 108, 1068, 342);
+      recoilHead(ctx, t);
       break;
     case "starburzt": {
       // Scroll the attack history towards the left, keeping NOW at the right.
-      const shift = Math.floor((t / 4 % 1) * 910);
+      const shift = (t / 4 % 1) * 910;
       ctx.drawImage(image, (206 + shift) * 2, 804, (910 - shift) * 2, 96, 206, 402, 910 - shift, 48);
       if (shift) ctx.drawImage(image, 412, 804, shift * 2, 96, 1116 - shift, 402, shift, 48);
       break;
@@ -153,34 +180,64 @@ export function animateEditor(canvas: HTMLCanvasElement, image: HTMLImageElement
   canvas.width = 1160;
   canvas.height = 740;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  let visible = false, frame = 0, last = 0, elapsed = .32;
+  let visible = false;
+  let frame = 0;
+  let last = 0;
+  let elapsed = 0;
+  let sleepAt = 0;
+  const stage = canvas.parentElement!;
+  const interval = 1000 / 60;
+
   function tick(now: number) {
-    if (now - last >= 1000 / 30 - 1) {
-      elapsed += Math.min(.08, (now - last) / 1000);
+    frame = 0;
+    if (now >= sleepAt) return;
+    if (!last || now - last >= interval - 1) {
+      if (last) elapsed += Math.min(.08, (now - last) / 1000);
       draw(ctx!, image, id, elapsed);
       last = now;
     }
     frame = requestAnimationFrame(tick);
   }
-  function sync() {
+
+  function stop() {
     cancelAnimationFrame(frame);
-    if (reduced.matches) ctx!.clearRect(0, 0, 1160, 740);
-    else if (visible && !document.hidden && image.naturalWidth) frame = requestAnimationFrame(tick);
+    frame = last = 0;
   }
+
+  function wake() {
+    if (!visible || document.hidden || !document.hasFocus() || reduced.matches || !image.naturalWidth) return;
+    sleepAt = performance.now() + 6000;
+    if (!frame) {
+      last = 0;
+      frame = requestAnimationFrame(tick);
+    }
+  }
+
+  function sync() {
+    stop();
+    if (reduced.matches) ctx!.clearRect(0, 0, 1160, 740);
+    else wake();
+  }
+
   const observer = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     sync();
   });
   observer.observe(canvas);
-  image.addEventListener("load", sync);
-  reduced.addEventListener("change", sync);
-  document.addEventListener("visibilitychange", sync);
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  image.addEventListener("load", sync, options);
+  reduced.addEventListener("change", sync, options);
+  document.addEventListener("visibilitychange", sync, options);
+  window.addEventListener("blur", stop, options);
+  window.addEventListener("focus", wake, options);
+  window.addEventListener("keydown", wake, options);
+  stage.addEventListener("pointermove", wake, options);
+  stage.addEventListener("pointerdown", wake, options);
   return () => {
     observer.disconnect();
-    image.removeEventListener("load", sync);
-    reduced.removeEventListener("change", sync);
-    document.removeEventListener("visibilitychange", sync);
-    cancelAnimationFrame(frame);
+    listeners.abort();
+    stop();
     ctx.clearRect(0, 0, 1160, 740);
   };
 }

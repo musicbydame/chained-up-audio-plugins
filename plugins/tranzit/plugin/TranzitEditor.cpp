@@ -52,7 +52,11 @@ void TranzitScope::store(std::vector<Bin>& into, int& last, int bin, const tranz
     if (last >= 0) {
         const int gap = (bin - last + kBins) % kBins;
         if (gap > 1 && gap < kBins / 8)
-            for (int k = 1; k < gap; ++k) into[(size_t) ((last + k) % kBins)] = fresh;
+            for (int k = 1; k < gap; ++k) {
+                // Never smear the next downbeat into the tail of the previous cycle.
+                const int next = (last + k) % kBins;
+                into[(size_t) next] = next > bin ? into[(size_t) last] : fresh;
+            }
     }
     into[(size_t) bin] = fresh;
     last = bin;
@@ -73,6 +77,15 @@ void TranzitScope::addToFold(const tranzit::ScopeFrame& in) {
         if (f.curvePhase >= 0.0f && f.curvePhase < 1.0f)
             store(fold, lastFold, jlimit(0, kBins - 1, (int) (f.curvePhase * kBins)), f);
     };
+    // A host-synced downbeat is already the origin. Do not pull it
+    // backwards into the previous kick's tail.
+    if (!audioMode()) {
+        foldWait.clear();
+        foldShift = 0.0f;
+        lastPhase = 2.0f;
+        file(in);
+        return;
+    }
     const int stride = tranzit::Ducker::kScopeStride;
     const double fs = jmax(1.0, proc.currentSampleRate());
     const int maxLag = jmax(1, (int) (0.01 * fs / stride)); // look back at most 10 ms for the kick's start
@@ -142,6 +155,11 @@ void TranzitScope::tick() {
     for (int n; (n = proc.popScope(scratch.data(), (int) scratch.size())) > 0;) {
         for (int i = 0; i < n; ++i) {
             const auto& f = scratch[(size_t) i];
+            // Stopped hosts can still deliver silent buffers and a free-running
+            // clock. Keep the last waveform still while the meters decay.
+            if (!f.playing && f.inMin == 0 && f.inMax == 0 && f.outMin == 0 && f.outMax == 0
+                && f.kickMin == 0 && f.kickMax == 0 && f.bpm == bpm && view != View::Meter)
+                continue;
             if (!same(f, lastFrame)) { framesMoved = true; lastFrame = f; }
             add(f);
             inPk = jmax(inPk, levelDb(f.inMin, f.inMax));
@@ -211,7 +229,7 @@ void TranzitScope::tick() {
             gate.track(a, TzSpectrum::kPoints, 0.05f, -97.0f);
     const bool scrolling = (view == View::Meter && still < 3.2) || (view == View::Spectrum && still < 2.0);
     // UMBRA's frame rate: 60 fps while something moves fast or the mouse is in, else 30 (easing is time-based)
-    vblank.setFps(rate.fps(nowZ, gate.motion() > 10.0f || hoverPos.x >= 0.0f || grab != Grab::None));
+    vblank.setFps(rate.fps(nowZ, framesMoved || gate.motion() > 10.0f || hoverPos.x >= 0.0f || grab != Grab::None));
     if (gate.end() || framesMoved || scrolling) repaint();
 }
 
@@ -538,7 +556,11 @@ void TranzitScope::paintCurve(Graphics& g) {
     }
 
     // ---- where the curve is right now
-    if (lastFold >= 0) {
+    bool showHead = lastFold >= 0;
+#if JUCE_MODAL_LOOPS_PERMITTED
+    if (getTopLevelComponent()->getProperties().getWithDefault("hubPreview", false)) showHead = false;
+#endif
+    if (showHead) {
         const float t = ((float) lastFold + 0.5f) / (float) kBins;
         paintHead(g, xOfT(t));
         const Point<float> c { xOfT(t) + 0.5f, yOfV(vAtT(t)) };

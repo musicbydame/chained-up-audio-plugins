@@ -195,7 +195,6 @@ void SpectrumDisplay::tick() {
     gate.value(std::round(marker.a * 100.0f));
     gate.value(std::round(marker.x * 4.0f));
     gate.value(marker.idx);
-    gate.value(Cua::generation());
     vblank.setFps(rate.fps(now, gate.motion() > 10.0f || hover.on || dragHandle >= 0));
     if (gate.end()) repaint();
 }

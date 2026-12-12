@@ -1,4 +1,3 @@
-export type Finish = "chrome" | "frost" | "lime";
 export type PluginFormat = "vst3" | "au";
 export type EntitlementTier = "owned" | "trial" | "expired" | "locked";
 export type NavScreen = "plugins" | "licenses" | "suite" | "diagnostics";
@@ -72,7 +71,6 @@ export interface SuitePathsInfo {
   auDir: string;
   presetsDir: string;
   appSupportDir: string;
-  finishFile: string;
   licenseFile: string;
   repoRoot: string | null;
 }
@@ -80,7 +78,6 @@ export interface SuitePathsInfo {
 export interface SuiteState {
   suiteName: string;
   plugins: PluginState[];
-  activeFinish: Finish;
   machineId: string;
   machineIdShort: string;
   licenseSummary: LicenseSummary;

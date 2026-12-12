@@ -3,7 +3,6 @@
 //   Usage: umbra-snapshot out.png [--neutral] [--width N]
 //   --neutral   leave every setting at its default (nothing engaged)
 //   --preset N  load factory preset N instead of the demo settings
-//   --switch F  after opening, switch the finish live to chrome/frost/lime (tests re-skinning)
 //   --width N   open the editor at N px wide (keeps the default height unless --height)
 //   --height N  open the editor at N px tall
 //   --bench     time 240 repaints of the spectrum display at 2x (retina) and report ms/frame
@@ -52,7 +51,6 @@ int main(int argc, char** argv) {
     bool neutral = false, bench = false, silent = false;
     int width = 0, height = 0, live = 0, preset = -1;
     double fps = 0.0;
-    juce::String switchTo;
     juce::File wavFile;
     double wavT = 0, loHz = 0, hiHz = 0, outDb = 0;
     bool hold = false, bypassOn = false, haveOut = false;
@@ -63,7 +61,6 @@ int main(int argc, char** argv) {
         else if (a == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
         else if (a == "--height" && i + 1 < argc) height = juce::String(argv[++i]).getIntValue();
         else if (a == "--bench") bench = true;
-        else if (a == "--switch" && i + 1 < argc) switchTo = juce::String(argv[++i]).toLowerCase();
         else if (a == "--preset" && i + 1 < argc) { preset = juce::String(argv[++i]).getIntValue(); neutral = true; }
         else if (a == "--live" && i + 1 < argc) live = juce::String(argv[++i]).getIntValue();
         else if (a == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
@@ -180,7 +177,7 @@ int main(int argc, char** argv) {
                 juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
             }
             if (s == live / 2) ed->setSize(ed->getWidth() * 3 / 2, ed->getHeight() * 3 / 2); // exercise a resize
-            std::printf("live: t=%2ds %dx%d footprint %.1f MB, finish %s\n", s, ed->getWidth(), ed->getHeight(), footprintMb(), Cua::finishName(Cua::finish()).toRawUTF8());
+            std::printf("live: t=%2ds %dx%d footprint %.1f MB, finish %s\n", s, ed->getWidth(), ed->getHeight(), footprintMb(), "Frost");
         }
         ed->removeFromDesktop();
     }
@@ -208,8 +205,6 @@ int main(int argc, char** argv) {
     }
     std::printf("editor %dx%d, preset \"%s\", level change %+.1f dB\n", ed->getWidth(), ed->getHeight(),
                 proc.presetManager().name().toRawUTF8(), 10.0 * std::log10((sumOut + 1e-20) / (sumIn + 1e-20)));
-    if (switchTo.isNotEmpty()) // live finish switch on the open editor
-        Cua::setFinish(switchTo == "frost" ? Cua::Finish::Frost : switchTo == "lime" ? Cua::Finish::Lime : Cua::Finish::Chrome);
     if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "UMBRA");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();

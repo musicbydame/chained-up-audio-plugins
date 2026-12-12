@@ -16,7 +16,6 @@ Change the package version in [Cargo.toml](src-tauri/Cargo.toml) and refresh Car
   - Supports serial key redemption (`CUA-ALL-...`, `CUA-MIX-...`, `CUA-WRITE-...`, `CUA-<PLUGIN>-...`), 14-day trials, and `chainedup://activate?plugin=<id>` deep links.
   - Includes a **Local Dev License Simulator** (feature-flagged via Cargo `local-dev`) to test partial-suite ownership, trials, expired states, and tamper detection offline. The dev signing key is stored outside the repo at `~/.config/chained-up-hub-dev/dev.key`.
 - **Suite & Presets View (`⌘3`)**:
-  - Live **Hardware Finish** switcher (**Chrome**, **Frost** (default), **Lime**), the only place the finish is set, synced via `~/Library/Application Support/Chained Up Audio/finish.txt` — every open Chained Up plugin in Ableton/Logic updates within 1 second.
   - Per-plugin user preset counts, Finder shortcuts, and one-click `.zip` preset backups.
 - **Diagnostics View (`⌘4`)**:
   - Runs `/usr/bin/auval -v <auType> <auSubType> Chup` with live pass/fail reports and full log output.
@@ -29,7 +28,6 @@ Change the package version in [Cargo.toml](src-tauri/Cargo.toml) and refresh Car
 - **VST3 Plug-Ins:** `~/Library/Audio/Plug-Ins/VST3/`
 - **Audio Units (AU):** `~/Library/Audio/Plug-Ins/Components/`
 - **User Presets:** `~/Library/Audio/Presets/Chained Up Audio/<PLUGIN>/`
-- **Hardware Finish Sync:** `~/Library/Application Support/Chained Up Audio/finish.txt`
 - **Signed License File:** `~/Library/Application Support/Chained Up Audio/license.cualic`
 
 ## Development & Building

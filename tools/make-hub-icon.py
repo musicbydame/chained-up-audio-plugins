@@ -1,4 +1,4 @@
-"""Build the macOS bundle and Dock icons from the Hub logo. Requires rsvg-convert and iconutil."""
+"""Build the macOS bundle icon from the Hub logo. Requires rsvg-convert and iconutil."""
 
 from pathlib import Path
 from subprocess import run
@@ -10,11 +10,6 @@ ICONS = HUB / "src-tauri/icons"
 LOGO = ET.parse(HUB / "public/assets/brand/hub.svg")
 SYMBOL = LOGO.find("{*}g/{*}path").attrib["d"]
 FROST = [stop.attrib["stop-color"] for stop in LOGO.findall(".//{*}stop")]
-FINISHES = {
-    "frost": FROST,
-    "chrome": ["#e2d7ff", "#af93ff", "#7950de"],
-    "lime": ["#e4ffa8", "#aef230", "#6bb00e"],
-}
 
 
 def render(target, size, colors):
@@ -49,5 +44,3 @@ if __name__ == "__main__":
             for scale, suffix in ((1, ""), (2, "@2x")):
                 render(folder / f"icon_{points}x{points}{suffix}.png", points * scale, FROST)
         run(["iconutil", "-c", "icns", folder, "-o", ICONS / "icon.icns"], check=True)
-    for finish, colors in FINISHES.items():
-        render(ICONS / f"finish-{finish}.png", 512, colors)

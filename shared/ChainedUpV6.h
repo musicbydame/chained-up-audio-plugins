@@ -2,8 +2,7 @@
 // Studio V6: the look of design-system/prototype/umbra.html (bubb4rd), shared by every plug-in.
 //
 // Units are the HTML's CSS px at the 1160 x 740 design size; the editor scales the whole panel.
-// Every colour, alpha, size and timing below is copied from the prototype's CSS / JS. Frost is the
-// only finish designed for V6: other finishes switch without error but keep these colours.
+// Frost colours, sizes and timing follow the prototype.
 //
 // What lives here: tokens, fonts (IBM Plex, embedded), the painting atoms (.seg, .btn, .grp, knob,
 // footer bar, LEDs) and the components built from them (Seg, Button, Knob, FooterBar, Leds,

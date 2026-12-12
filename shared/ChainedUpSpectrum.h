@@ -183,7 +183,6 @@ struct ChangeCache {
         juce::Rectangle<float> area;
         float scale = 0.0f, y0 = 0.0f, y1 = 0.0f;
         juce::uint32 key[3] {};
-        int gen = -1;
     } silver, curtain;
 };
 
@@ -195,7 +194,7 @@ inline void fillCachedGradient(juce::Graphics& g, ChangeCache::Gradient& c, cons
     juce::uint32 key[3] {};
     int k = 0;
     for (auto col : colours) if (k < 3) key[k++] = col.getARGB();
-    if (c.img.isNull() || c.area != area || c.scale != sc || c.y0 != y0 || c.y1 != y1 || c.gen != Cua::generation()
+    if (c.img.isNull() || c.area != area || c.scale != sc || c.y0 != y0 || c.y1 != y1
         || !std::equal(key, key + 3, c.key)) {
         c.img = juce::Image(juce::Image::ARGB, juce::jmax(1, juce::roundToInt(area.getWidth() * sc)),
                             juce::jmax(1, juce::roundToInt(area.getHeight() * sc)), true);
@@ -203,7 +202,7 @@ inline void fillCachedGradient(juce::Graphics& g, ChangeCache::Gradient& c, cons
         ig.addTransform(juce::AffineTransform::translation(-area.getX(), -area.getY()).scaled(sc));
         ig.setGradientFill(make());
         ig.fillRect(area);
-        c.area = area; c.scale = sc; c.y0 = y0; c.y1 = y1; c.gen = Cua::generation();
+        c.area = area; c.scale = sc; c.y0 = y0; c.y1 = y1;
         std::copy(key, key + 3, c.key);
     }
     juce::Graphics::ScopedSaveState ss(g);

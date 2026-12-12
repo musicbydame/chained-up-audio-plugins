@@ -447,3 +447,27 @@ TEST(ducker_ducks_without_clicks) {
         CHECK_MSG(hf < c.limit, "%s clicks (%.1f dB above 2 kHz)", c.name, hf);
     }
 }
+
+TEST(scope_keeps_trigger_and_kick_together_with_lookahead) {
+    const auto kick = kickTrain(4800, 0.5);
+    auto offset = [&](float lookahead) {
+        DuckerParams p;
+        p.lookaheadMs = lookahead;
+        Ducker d;
+        run(p, std::vector<float>(kick.size()), &kick, 127, &d);
+        ScopeFrame frames[160];
+        const int n = d.popScope(frames, 160);
+        int onset = -1, trigger = -1;
+        for (int i = 0; i < n; ++i) {
+            if (onset < 0 && frames[i].kickMax > 0.01f) onset = i;
+            if (trigger < 0 && frames[i].curvePhase < 0.5f) trigger = i;
+        }
+        CHECK(onset >= 0 && trigger >= 0);
+        return trigger - onset;
+    };
+    const int baseline = offset(0);
+    for (float ms : { 2.f, 5.f, 10.f, 20.f }) {
+        const int drift = offset(ms) - baseline;
+        CHECK_MSG(std::abs(drift) <= 1, "lookahead %.0f ms shifted the kick by %d columns", ms, drift);
+    }
+}

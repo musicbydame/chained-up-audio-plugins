@@ -134,7 +134,7 @@ int main(int argc, char** argv) {
     juce::PNGImageFormat().writeImageToStream(img, os);
     std::printf("VAULTZ editor %dx%d, finish=%s\nwrote %s\n",
                 ed->getWidth(), ed->getHeight(),
-                Cua::finishName(Cua::finish()).toRawUTF8(),
+                "Frost",
                 out.getFullPathName().toRawUTF8());
     if (fps > 0.0) {
         if (play) proc.togglePlay();

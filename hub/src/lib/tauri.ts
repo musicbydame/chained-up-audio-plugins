@@ -4,7 +4,6 @@ import type {
   BuildReport,
   DevEntitlement,
   FinderTarget,
-  Finish,
   InstallResult,
   InstallSource,
   LicenseSummary,
@@ -71,10 +70,6 @@ export async function devSetEntitlements(
 
 export async function devGenerateSerial(scope: string): Promise<string> {
   return invoke<string>("dev_generate_serial", { scope });
-}
-
-export async function setFinish(finish: Finish): Promise<void> {
-  return invoke<void>("set_finish", { finish });
 }
 
 export async function revealInFinder(target: FinderTarget): Promise<void> {

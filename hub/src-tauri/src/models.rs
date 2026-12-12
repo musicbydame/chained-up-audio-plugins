@@ -4,37 +4,6 @@ fn suite_version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Finish {
-    Chrome,
-    Frost,
-    Lime,
-}
-
-impl Finish {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Finish::Chrome => "chrome",
-            Finish::Frost => "frost",
-            Finish::Lime => "lime",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        let trimmed = s.trim().to_ascii_lowercase();
-        if trimmed.starts_with("chrome") {
-            Some(Finish::Chrome)
-        } else if trimmed.starts_with("frost") {
-            Some(Finish::Frost)
-        } else if trimmed.starts_with("lime") {
-            Some(Finish::Lime)
-        } else {
-            None
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PluginFormat {
@@ -160,7 +129,6 @@ pub struct SuitePathsInfo {
     pub au_dir: String,
     pub presets_dir: String,
     pub app_support_dir: String,
-    pub finish_file: String,
     pub license_file: String,
     pub repo_root: Option<String>,
 }
@@ -170,7 +138,6 @@ pub struct SuitePathsInfo {
 pub struct SuiteState {
     pub suite_name: String,
     pub plugins: Vec<PluginState>,
-    pub active_finish: Finish,
     pub machine_id: String,
     pub machine_id_short: String,
     pub license_summary: LicenseSummary,

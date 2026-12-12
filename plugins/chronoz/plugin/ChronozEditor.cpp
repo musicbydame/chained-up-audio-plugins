@@ -597,7 +597,6 @@ ChronozPanel::ChronozPanel(ChronozAudioProcessor& p)
              &footer })
         addAndMakeVisible(c);
 
-    Cua::addListener(this);
     proc.stateChanged.addChangeListener(this);
     meterClock.setFps(30.0);
     setSize(kWidth, kHeight);
@@ -608,7 +607,6 @@ ChronozPanel::ChronozPanel(ChronozAudioProcessor& p)
 ChronozPanel::~ChronozPanel() {
     stopTimer();
     proc.stateChanged.removeChangeListener(this);
-    Cua::removeListener(this);
 }
 
 void ChronozPanel::openFileChooser() {

@@ -34,10 +34,6 @@ pub fn app_support_dir() -> PathBuf {
     home_dir().join("Library/Application Support/Chained Up Audio")
 }
 
-pub fn finish_file_path() -> PathBuf {
-    app_support_dir().join("finish.txt")
-}
-
 pub fn license_file_path() -> PathBuf {
     app_support_dir().join("license.cualic")
 }
@@ -129,7 +125,6 @@ pub fn paths_info() -> SuitePathsInfo {
         au_dir: user_au_dir().display().to_string(),
         presets_dir: presets_root_dir().display().to_string(),
         app_support_dir: app_support_dir().display().to_string(),
-        finish_file: finish_file_path().display().to_string(),
         license_file: license_file_path().display().to_string(),
         repo_root: detect_repo_root().map(|p| p.display().to_string()),
     }

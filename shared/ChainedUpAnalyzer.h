@@ -123,8 +123,10 @@ public:
     void clear() { std::fill(cells.begin(), cells.end(), (juce::uint8) 0); blankRows = numRows; dirty = true; }
 
     const juce::Image& image() {
-        if (img.isNull()) img = juce::Image(juce::Image::ARGB, cols, numRows, true);
-        if (gen != Cua::generation()) { gen = Cua::generation(); spec::buildHeatLut(lut); dirty = true; }
+        if (img.isNull()) {
+            img = juce::Image(juce::Image::ARGB, cols, numRows, true);
+            spec::buildHeatLut(lut);
+        }
         if (dirty) {
             dirty = false;
             juce::Image::BitmapData bd(img, juce::Image::BitmapData::writeOnly);
@@ -138,7 +140,7 @@ public:
     }
 
 private:
-    int cols, numRows, head = 0, gen = -1, blankRows = 0; // blankRows: newest rows in a row that are blank
+    int cols, numRows, head = 0, blankRows = 0; // blankRows: newest rows in a row that are blank
     bool dirty = true;
     std::vector<juce::uint8> cells;
     juce::Image img;

@@ -10,7 +10,8 @@ function sample(id: string, x: number, layer: number) {
       return 1.45 * peak(.29,.055) + 1.15 * peak(.43,.033) + .93 * peak(.52,.026)
         + .81 * peak(.59,.023) + .72 * peak(.73,.09) + .14 * peak(.67,.16) * wave(18) - .53;
     case "tranzit":
-      return peak(.25,.095) * wave(8) + .66 * peak(.57,.22) * wave(2.4) + .3 * peak(.82,.1) * wave(5);
+      // Start at the downbeat and drop from the click into the sub tail.
+      return Math.exp(-4.35 * x) * sin(2 * PI * (23.23 * x + 2.8 * (1 - exp(-19.35 * x))) + layer);
     case "fuzion":
       return (wave(2.1 + layer * .55) * .68 + cos(x * 19 - layer * 2) * .43) * peak(.5,.4);
     case "implozion":
@@ -26,7 +27,7 @@ function sample(id: string, x: number, layer: number) {
 
 export const CardWaveform = memo(function CardWaveform({ id }: { id: string }) {
   return (
-    <svg className="card-wave" aria-hidden="true" viewBox="0 0 280 60" preserveAspectRatio="none" fill="none" stroke="currentColor">
+    <svg className="card-wave" data-plugin={id} aria-hidden="true" viewBox="0 0 280 60" preserveAspectRatio="none" fill="none" stroke="currentColor">
       <path opacity=".24" d="M0 30H280" />
       {Array.from({ length: 10 }, (_, i) => {
         const points = Array.from({ length: 281 }, (_, x) => {

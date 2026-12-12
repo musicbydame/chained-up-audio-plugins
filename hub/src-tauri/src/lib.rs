@@ -6,7 +6,6 @@ mod models;
 mod paths;
 mod presets;
 mod scanner;
-mod theme;
 
 use chrono::Utc;
 use tauri::{Emitter, Manager};
@@ -14,14 +13,13 @@ use tauri_plugin_deep_link::DeepLinkExt;
 
 use crate::models::{
     AuvalReport, BuildReport, DevEntitlement, EntitlementInfo, EntitlementTier, FinderTarget,
-    Finish, InstallResult, InstallSource, LicenseSummary, PluginFormat, PluginState,
+    InstallResult, InstallSource, LicenseSummary, PluginFormat, PluginState,
     PresetPluginSummary, SuiteState,
 };
 
 #[tauri::command]
 fn get_suite_state() -> Result<SuiteState, String> {
     let cat = catalog::load_catalog()?;
-    let active_finish = theme::read_finish();
     let machine_id = license::compute_machine_id();
     let machine_id_short = license::short_machine_id(&machine_id);
     let (license_summary, entitlements) = license::evaluate_license(&cat, &machine_id);
@@ -71,7 +69,6 @@ fn get_suite_state() -> Result<SuiteState, String> {
     Ok(SuiteState {
         suite_name: cat.suite_name,
         plugins,
-        active_finish,
         machine_id,
         machine_id_short,
         license_summary,
@@ -173,13 +170,6 @@ fn dev_generate_serial(scope: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn set_finish(app: tauri::AppHandle, finish: Finish) -> Result<(), String> {
-    theme::write_finish(finish)?;
-    theme::apply_app_icon(&app, finish);
-    Ok(())
-}
-
-#[tauri::command]
 fn reveal_in_finder(target: FinderTarget) -> Result<(), String> {
     presets::reveal_in_finder(target)
 }
@@ -242,11 +232,6 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // never-chosen finish: save the Frost default so the plug-ins match
-            if !paths::finish_file_path().exists() {
-                let _ = theme::write_finish(Finish::Frost);
-            }
-            theme::apply_app_icon(app.handle(), theme::read_finish());
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
                 for url in event.urls() {
@@ -274,7 +259,6 @@ pub fn run() {
             deactivate_machine,
             dev_set_entitlements,
             dev_generate_serial,
-            set_finish,
             reveal_in_finder,
             list_presets,
             export_presets_zip,

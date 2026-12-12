@@ -141,6 +141,7 @@ void Ducker::prepare(double sampleRate, int numChannels) {
     comp_ = overlapComp(fs_);
     const int maxDelay = lookaheadSamples(kMaxLookaheadMs, fs_);
     for (auto& r : ring_) r.assign((size_t) maxDelay + 1, 0.0f);
+    scopePhases_.resize((size_t) (maxDelay / kScopeStride + 2));
     scRing_.assign((size_t) maxDelay + 1, 0.0f);
     aSmooth_ = std::exp(-(double) kControlInterval / (fs_ * 0.02));
     aDeclick_ = std::exp(-(double) kControlInterval / (fs_ * 0.00035));
@@ -167,6 +168,9 @@ void Ducker::reset() {
     }
     for (auto& r : ring_) std::fill(r.begin(), r.end(), 0.0f);
     std::fill(scRing_.begin(), scRing_.end(), 0.0f);
+    std::fill(scopePhases_.begin(), scopePhases_.end(), 2.0f);
+    phaseWrite_ = 0;
+    playing_ = false;
     ringPos_ = 0;
     acc_ = {};
     accN_ = 0;
@@ -186,6 +190,7 @@ void Ducker::reset() {
 
 void Ducker::setTransport(double ppqAtBlockStart, double bpm, bool playing) {
     if (bpm > 1.0) bpm_ = bpm;
+    playing_ = playing;
     if (playing) ppq_ = ppqAtBlockStart;
 }
 
@@ -497,9 +502,16 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
         ppq_ += (double) n * bpm_ / (60.0 * fs_);
         if ((accN_ += n) >= kScopeStride) {
             acc_.ppq = ppq_;
+            acc_.playing = playing_;
             acc_.bpm = (float) bpm_;
             acc_.bassHz = (float) pitchHz_;
-            acc_.curvePhase = (float) std::min(curvePhase_, 2.0);
+            // The scope shows delayed audio. Delay its trigger marker by the same
+            // number of columns, leaving the detector and gain curve untouched.
+            scopePhases_[(size_t) phaseWrite_] = (float) std::min(curvePhase_, 2.0);
+            int read = phaseWrite_ - (delay_ + kScopeStride / 2) / kScopeStride;
+            if (read < 0) read += (int) scopePhases_.size();
+            acc_.curvePhase = scopePhases_[(size_t) read];
+            if (++phaseWrite_ == (int) scopePhases_.size()) phaseWrite_ = 0;
             acc_.kickDetDb = (float) loudestDb_;
             pushScope();
             acc_ = {};

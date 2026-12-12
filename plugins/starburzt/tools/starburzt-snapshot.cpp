@@ -1,7 +1,6 @@
 // starburzt-snapshot: renders the STARBURZT editor to a PNG after running a drum loop through the
 // real processor, so the UI can be checked without a host.
-//   Usage: starburzt-snapshot out.png [--neutral] [--preset N] [--boost] [--full] [--width N]
-//          [--switch chrome|frost|lime] [--fps S] [--list]
+//   Usage: starburzt-snapshot out.png [--neutral] [--preset N] [--boost] [--full] [--width N] [--fps S] [--list]
 //   --neutral   leave every setting at its default (depth 0: nothing happens)
 //   --preset N  load factory preset N (otherwise a demo: cut 10 dB inside a 70 Hz - 12 kHz multiband range)
 //   --boost     demo in boost mode
@@ -61,7 +60,6 @@ int main(int argc, char** argv) {
     bool neutral = false, boost = false, list = false, full = false, silent = false;
     int width = 0, preset = -1;
     double fps = 0.0;
-    juce::String switchTo;
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
         if (a == "--neutral") neutral = true;
@@ -70,7 +68,6 @@ int main(int argc, char** argv) {
         else if (a == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
         else if (a == "--preset" && i + 1 < argc) { preset = juce::String(argv[++i]).getIntValue(); neutral = true; }
         else if (a == "--full") full = true;
-        else if (a == "--switch" && i + 1 < argc) switchTo = juce::String(argv[++i]).toLowerCase();
         else if (a == "--fps" && i + 1 < argc) fps = juce::String(argv[++i]).getDoubleValue();
         else if (a == "--silent") silent = true;
     }
@@ -141,8 +138,6 @@ int main(int argc, char** argv) {
         pump(4);
         juce::MessageManager::getInstance()->runDispatchLoopUntil(16);
     }
-    if (switchTo.isNotEmpty())
-        Cua::setFinish(switchTo == "frost" ? Cua::Finish::Frost : switchTo == "lime" ? Cua::Finish::Lime : Cua::Finish::Chrome);
     std::printf("editor %dx%d, preset \"%s\", latency %d\n", ed->getWidth(), ed->getHeight(), proc.presetManager().name().toRawUTF8(),
                 proc.getLatencySamples());
     if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "STARBURZT");
