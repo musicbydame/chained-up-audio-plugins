@@ -142,6 +142,6 @@ public:
 private:
     ImplozionAudioProcessor& proc;
     ImplozionPanel panel;
-    cua::LicenseOverlay licenseOverlay { "implozion", "IMPLOZION" };
+    cua::LicenseOverlay licenseOverlay { "implozion", "Inhale" };
     bool constructed = false;
 };

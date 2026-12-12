@@ -972,7 +972,7 @@ String signedDb(float v) { return (std::abs(v) < 0.05f ? String("0.0") : (v > 0 
 
 TranzitPanel::TranzitPanel(TranzitAudioProcessor& p)
     : proc(p),
-      header("TRANZIT", v6::loadImage(CuaV6Data::tranzit96_png, CuaV6Data::tranzit96_pngSize), p.presetManager(), p.apvts, p.undo),
+      header(CuaV6Data::recoil_svg, CuaV6Data::recoil_svgSize, p.presetManager(), p.apvts, p.undo),
       scope(p), leds(p.outLevel) {
     auto& s = proc.apvts;
     auto* u = &proc.undo;

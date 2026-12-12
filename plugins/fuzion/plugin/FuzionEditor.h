@@ -116,6 +116,6 @@ public:
 private:
     FuzionAudioProcessor& proc;
     FuzionPanel panel;
-    cua::LicenseOverlay licenseOverlay { "fuzion", "FUZION" };
+    cua::LicenseOverlay licenseOverlay { "fuzion", "Weld" };
     bool constructed = false;
 };

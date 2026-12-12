@@ -384,7 +384,7 @@ void FzScope::paintCohesion(Graphics& g, Rectangle<float> box) {
 
 FuzionPanel::FuzionPanel(FuzionAudioProcessor& p)
     : proc(p),
-      header("FUZION", v6::loadImage(CuaV6Data::fuzion96_png, CuaV6Data::fuzion96_pngSize),
+      header(CuaV6Data::weld_svg, CuaV6Data::weld_svgSize,
              p.presetManager(), p.apvts, p.undo),
       scope(p), leds(p.outLevel) {
     auto& s = proc.apvts;
@@ -397,8 +397,8 @@ FuzionPanel::FuzionPanel(FuzionAudioProcessor& p)
     attach(xover, FzIds::xover);
     attach(mode, FzIds::mode);
     xover.setTooltip("Crossover frequency: where the sub ends and the top begins");
-    const String modeTip = "Bus: put FUZION on your bass group; it splits sub and top at the crossover.\n"
-                           "Layers: put FUZION on the sub and send the top bass to its sidechain for phase alignment.";
+    const String modeTip = "Bus: put Weld on your bass group; it splits sub and top at the crossover.\n"
+                           "Layers: put Weld on the sub and send the top bass to its sidechain for phase alignment.";
     mode.setTooltip(modeTip);
 
     // Compress

@@ -23,8 +23,8 @@ import {
   startTrial,
   uninstallPlugin,
 } from "./lib/tauri";
+import { displayName } from "./components/PluginLogo";
 import { LicenseModal } from "./components/LicenseModal";
-import { finishIcon } from "./components/PluginCard";
 import { PluginsView } from "./views/PluginsView";
 import { LicensesView } from "./views/LicensesView";
 import { SuiteView } from "./views/SuiteView";
@@ -141,11 +141,11 @@ export function App() {
 
   const handleInstall = async (pluginId: string, formats: PluginFormat[]) => {
     setBusy(true);
-    notify(`Installing ${pluginId.toUpperCase()}…`);
+    notify(`Installing ${displayName(pluginId)}…`);
     try {
       const res = await installPlugin(pluginId, formats, { kind: "localBuild" });
       await loadState();
-      notify(res.message);
+      notify(`Installed ${displayName(pluginId)} (${res.installedFormats.join(" + ").toUpperCase()}) to user Plug-Ins.`);
     } catch (e) {
       notify(String(e));
     } finally {
@@ -158,7 +158,7 @@ export function App() {
     try {
       await uninstallPlugin(pluginId, formats);
       await loadState();
-      notify(`Uninstalled ${pluginId.toUpperCase()}`);
+      notify(`Uninstalled ${displayName(pluginId)}`);
     } catch (e) {
       notify(String(e));
     } finally {
@@ -246,12 +246,7 @@ export function App() {
       <div className="chassis-top-edge" />
       <header className="hub-header" data-tauri-drag-region>
         <div className="header-left" data-tauri-drag-region>
-          <div className="brand-mark">
-            <img src={finishIcon("/assets/icons/hub.png", finish)} alt="" />
-          </div>
-          <span className="brand-wordmark" data-tauri-drag-region>
-            Chained Up Audio Hub
-          </span>
+          <img className="brand-wordmark" src="/assets/brand/hub.svg" alt="Chained Up Audio Hub" />
         </div>
 
         <nav className="seg-rocker" aria-label="Primary navigation">

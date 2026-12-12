@@ -16,7 +16,7 @@
 namespace {
 
 juce::File makeDemoAcapella(double fs) {
-    const auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("chronoz-demo-vocal-118bpm.wav");
+    const auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("cadence-demo-vocal-118bpm.wav");
     const double srcBpm = 118.0;
     const double T = 60.0 / srcBpm;
     const double dur = 0.25 + 16.5 * T;

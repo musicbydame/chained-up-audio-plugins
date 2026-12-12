@@ -111,35 +111,11 @@ select {
   gap: var(--sp-2);
 }
 
-.brand-mark {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--r-ctrl);
-  overflow: hidden;
-  flex-shrink: 0;
-  background: var(--bg-well);
-  border: 1px solid var(--line-hi);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
-}
-
-.brand-mark img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
 .brand-wordmark {
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  line-height: 1;
-  transform: translateY(2px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
+  height: 36px;
+  max-width: 100%;
+  object-fit: contain;
+  pointer-events: none;
 }
 
 /* ---- Segmented rockers (primary nav + filter tabs) ---- */
@@ -388,8 +364,7 @@ select {
   pointer-events: none;
 }
 
-.hub-card.locked .hub-card-icon,
-.hub-card.locked .hub-card-name {
+.hub-card.locked .plugin-logo {
   opacity: 0.6;
 }
 
@@ -429,42 +404,19 @@ select {
   min-width: 0;
 }
 
-.hub-card-icon {
-  width: 58px;
-  height: 58px;
-  border-radius: var(--r-well);
-  background: var(--bg-well);
-  border: 1px solid var(--line-hi);
-  box-shadow: var(--sh-well), 0 6px 18px rgba(0, 0, 0, 0.55);
-  overflow: hidden;
-  flex-shrink: 0;
-  margin-bottom: 10px;
-}
-
-.hub-card-icon img,
-.plugin-icon {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.plugin-logo {
   display: block;
+  height: 38px;
+  max-width: 100%;
+  object-fit: contain;
 }
 
-.plugin-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--r-well);
-  border: 1px solid var(--line-hi);
+.hub-card-body .plugin-logo {
+  height: 48px;
 }
 
-.hub-card-name {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  line-height: 1;
-  color: var(--ink-1);
-  white-space: nowrap;
+.row-item .plugin-logo {
+  height: 28px;
 }
 
 .hub-card-cat {
@@ -731,13 +683,6 @@ select {
 
 .row-item:first-child {
   border-top: none;
-}
-
-.row-icon {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--r-ctrl);
-  border: 1px solid var(--line-hi);
 }
 
 /* LED-slit tags */

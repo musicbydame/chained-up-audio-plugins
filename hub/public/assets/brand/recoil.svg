@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="194" height="64" viewBox="0 0 194 64" fill="#eef2f7">
+<title>recoil</title>
+<defs>
+<linearGradient id="ice" x1="0" x2=".45" y1="0" y2="1">
+<stop stop-color="#48beff" />
+<stop offset=".46" stop-color="#2786ff" />
+<stop offset="1" stop-color="#295fff" />
+</linearGradient>
+</defs>
+<g transform="translate(0.3200000000000003 0.3200000000000003) scale(0.99)">
+<path fill-rule="evenodd" fill="url(#ice)" d="M7 57V30A24 24 0 0 1 31 6H54L47 20H32Q21 20 21 32V57ZM27 28C29 39 35 42 49 42H59L52 57H48Q27 57 27 28Z" />
+</g>
+<g transform="translate(12.8 3.456) scale(0.8421052631578947)">
+<g transform="translate(-74 -326) scale(1)">
+<path transform="translate(163.00 376) scale(0.052 -0.052)" d="M57 0H162V287C162 390 252 421 330 383L340 502C261 529 181 496 157 427L142 500H57Z" />
+<path transform="translate(180.11 376) scale(0.052 -0.052)" d="M280 -12C388 -12 477 46 503 131L396 169C384 122 338 90 281 90C209 90 155 141 142 217H510C524 376 432 512 273 512C131 512 30 403 30 250C30 97 133 -12 280 -12ZM143 295C157 365 207 412 273 412C338 412 390 365 400 295Z" />
+<path transform="translate(207.15 376) scale(0.052 -0.052)" d="M276 -12C393 -12 488 61 506 172L398 206C391 136 341 91 276 91C197 91 141 157 141 251C141 344 195 412 273 412C335 412 384 367 394 302L498 334C483 438 390 512 274 512C131 512 30 403 30 249C30 97 132 -12 276 -12Z" />
+<path transform="translate(233.72 376) scale(0.052 -0.052)" d="M281 -12C428 -12 533 97 533 250C533 403 428 512 281 512C134 512 30 403 30 250C30 97 134 -12 281 -12ZM281 91C198 91 139 157 139 250C139 345 198 412 281 412C364 412 424 345 424 250C424 157 364 91 281 91Z" />
+<path transform="translate(261.85 376) scale(0.052 -0.052)" d="M57 500V0H162V500ZM110 557C151 557 180 588 180 630C180 672 151 702 110 702C69 702 40 672 40 630C40 588 69 557 110 557Z" />
+<path transform="translate(272.20 376) scale(0.052 -0.052)" d="M58 0H163V680H58Z" />
+</g>
+</g>
+</svg>

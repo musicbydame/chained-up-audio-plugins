@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="173" height="64" viewBox="0 0 173 64" fill="#eef2f7">
+<title>weld</title>
+<defs>
+<linearGradient id="ice" x1="0" x2=".45" y1="0" y2="1">
+<stop stop-color="#48beff" />
+<stop offset=".46" stop-color="#2786ff" />
+<stop offset="1" stop-color="#295fff" />
+</linearGradient>
+</defs>
+<g transform="translate(0.6400000000000006 0.6400000000000006) scale(0.98)">
+<path fill-rule="evenodd" fill="url(#ice)" d="M2 26Q2 9 19 9H45Q62 9 62 26L62 29H54L48 16L39 36L32 22L25 36L16 16L10 29H2ZM2 35H14L16 31L25 51L32 37L39 51L48 31L50 35H62V38Q62 55 45 55H19Q2 55 2 38Z" />
+</g>
+<g transform="translate(12.8 3.456) scale(0.8421052631578947)">
+<g transform="translate(-479 -326) scale(1)">
+<path transform="translate(568.00 376) scale(0.052 -0.052)" d="M101 0H229L322 382L413 0H535L621 500H515L458 116L372 499H274L185 116L133 500H22Z" />
+<path transform="translate(600.34 376) scale(0.052 -0.052)" d="M280 -12C388 -12 477 46 503 131L396 169C384 122 338 90 281 90C209 90 155 141 142 217H510C524 376 432 512 273 512C131 512 30 403 30 250C30 97 133 -12 280 -12ZM143 295C157 365 207 412 273 412C338 412 390 365 400 295Z" />
+<path transform="translate(627.38 376) scale(0.052 -0.052)" d="M58 0H163V680H58Z" />
+<path transform="translate(637.78 376) scale(0.052 -0.052)" d="M258 -12C329 -12 389 21 429 75L445 0H531L529 100V680H424V431C384 482 325 512 257 512C124 512 30 404 30 250C30 97 125 -12 258 -12ZM282 91C199 91 139 158 139 250C139 344 199 411 282 411C365 411 425 344 425 250C425 158 365 91 282 91Z" />
+</g>
+</g>
+</svg>

@@ -2,7 +2,7 @@ import { Archive, FolderOpen, RefreshCw } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import type { FinderTarget, Finish, InstalledFormatInfo, SuiteState } from "../lib/types";
 import { DetailRow, formatDate } from "../components/DetailRow";
-import { finishIcon } from "../components/PluginCard";
+import { PluginLogo } from "../components/PluginLogo";
 import { exportPresetsZip } from "../lib/tauri";
 
 interface Props {
@@ -17,11 +17,11 @@ interface Props {
 const FINISH_META: {
   id: Finish;
   name: string;
-  mark: string;
+  color: string;
 }[] = [
-  { id: "chrome", name: "Chrome", mark: "/assets/icons/hub.png" },
-  { id: "frost", name: "Frost", mark: "/assets/icons/frost/hub.png" },
-  { id: "lime", name: "Lime", mark: "/assets/icons/lime/hub.png" },
+  { id: "chrome", name: "Chrome", color: "#a88cf2" },
+  { id: "frost", name: "Frost", color: "#84ccfc" },
+  { id: "lime", name: "Lime", color: "#aef230" },
 ];
 
 export function SuiteView({
@@ -83,7 +83,7 @@ export function SuiteView({
                 className={`finish-card ${active ? "active" : ""}`}
                 onClick={() => onFinishChange(f.id)}
               >
-                <img src={f.mark} alt={f.name} className="finish-mark" />
+                <span className="finish-mark" style={{ backgroundColor: f.color }} aria-hidden="true" />
                 <span className="finish-name">{f.name}</span>
               </button>
             );
@@ -123,12 +123,7 @@ export function SuiteView({
           {suite.plugins.map((p) => (
             <div className="row-item" key={p.catalog.id}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <img
-                  src={finishIcon(p.catalog.iconPath, suite.activeFinish)}
-                  alt=""
-                  className="row-icon"
-                />
-                <span style={{ fontWeight: 500 }}>{p.catalog.productName}</span>
+                <PluginLogo catalog={p.catalog} />
                 <span className="mono" style={{ fontSize: 12, color: "var(--faint)" }}>
                   v{p.catalog.version}
                 </span>

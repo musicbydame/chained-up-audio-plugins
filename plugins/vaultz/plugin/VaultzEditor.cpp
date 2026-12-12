@@ -873,7 +873,7 @@ constexpr float kDeckTextPx = 12.0f, kFooterTextPx = 11.5f; // value sizes of v6
 
 VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
     : proc_(p),
-      header_("VAULTZ", v6::loadImage(CuaV6Data::vaultz96_png, CuaV6Data::vaultz96_pngSize), p.presetManager(), p.apvts, p.undo),
+      header_(CuaV6Data::stash_svg, CuaV6Data::stash_svgSize, p.presetManager(), p.apvts, p.undo),
       authorList_("Author", false),
       packList_("Pack / Pack Type", false),
       formList_("Folder", true),
@@ -1069,7 +1069,7 @@ VaultzPanel::VaultzPanel(VaultzAudioProcessor& p)
 
     // ---- Footer ----
     bypassBtn_.attach(s, VzIds::bypass, u);
-    bypassBtn_.setTooltip("Bypass VAULTZ sample audition output.");
+    bypassBtn_.setTooltip("Bypass Stash sample audition output.");
     bypassBtn_.setSize(roundToInt(bypassBtn_.naturalWidth()), 24);
     statusLabel_.setFont(numberFont());
     statusLabel_.setColour(Label::textColourId, v6::col::ink3);
@@ -1426,7 +1426,7 @@ constexpr int kMinW = 960;
 } // namespace
 
 VaultzEditor::VaultzEditor(VaultzAudioProcessor& p)
-    : AudioProcessorEditor(p), proc_(p), panel_(p), licenseOverlay_("vaultz", "VAULTZ") {
+    : AudioProcessorEditor(p), proc_(p), panel_(p), licenseOverlay_("vaultz", "Stash") {
     addAndMakeVisible(panel_);
 #if !defined(VAULTZ_SNAPSHOT_BUILD)
     addChildComponent(licenseOverlay_);

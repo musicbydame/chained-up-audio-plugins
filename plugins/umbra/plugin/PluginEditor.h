@@ -64,6 +64,6 @@ public:
 private:
     UmbraAudioProcessor& proc;
     UmbraPanel panel;
-    cua::LicenseOverlay licenseOverlay { "umbra", "UMBRA" };
+    cua::LicenseOverlay licenseOverlay { "umbra", "Velvet" };
     bool constructed = false;
 };

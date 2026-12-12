@@ -43,8 +43,6 @@ void text(Graphics& g, const String& s, Rectangle<float> r, const Font& f, Colou
     g.drawText(s, r, j, false);
 }
 
-Image loadImage(const void* data, int size) { return ImageCache::getFromMemory(data, size); }
-
 // ------------------------------------------------------------------------------------ paint atoms
 
 void roundedFill(Graphics& g, Rectangle<float> r, float radius, Colour top, Colour bottom) {
@@ -636,9 +634,11 @@ void PresetBox::save() {
 
 // ----------------------------------------------------------------------------------------- Header
 
-Header::Header(String n, Image l, cua::PresetSource& p, APVTS& s, UndoManager& u)
-    : name(std::move(n)), logo(std::move(l)), preset(p), ab(s, p), abSeg({ "A", "B" }, {}),
+Header::Header(const char* svg, int bytes, cua::PresetSource& p, APVTS& s, UndoManager& u)
+    : logo(Drawable::createFromImageData(svg, static_cast<size_t>(bytes))),
+      preset(p), ab(s, p), abSeg({ "A", "B" }, {}),
       saveBtn(icon(kIconSave)), undoBtn(icon(kIconUndo), 30, 28, true), redoBtn(icon(kIconRedo), 30, 28, true), undo(u) {
+    jassert(logo != nullptr);
     abSeg.current = [this] { return ab.current(); };
     abSeg.pick = [this](int i) { ab.select(i); };
     saveBtn.setTooltip("Save preset");
@@ -652,13 +652,8 @@ Header::Header(String n, Image l, cua::PresetSource& p, APVTS& s, UndoManager& u
 
 void Header::paint(Graphics& g) {
     headerBg(g, getLocalBounds().toFloat());
-    const Rectangle<float> lr(16, 11.5f, 32, 32);
-    if (logo.isValid()) {
-        g.setOpacity(1.0f); // drawImage uses the current colour's alpha
-        g.setImageResamplingQuality(Graphics::highResamplingQuality);
-        g.drawImage(logo, lr);
-    }
-    text(g, name, { 57, 15.5f, 200, 24 }, sans(19, 600, 0.04f), Colour(0xfff4f7fb), Justification::centredLeft);
+    if (logo)
+        logo->drawWithin(g, { 17, 10.5f, 220, 34 }, RectanglePlacement::xLeft | RectanglePlacement::yMid, 1.0f);
 }
 
 void Header::resized() {

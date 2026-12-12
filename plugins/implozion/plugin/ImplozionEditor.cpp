@@ -373,7 +373,7 @@ void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const s
 
 ImplozionPanel::ImplozionPanel(ImplozionAudioProcessor& p)
     : proc(p),
-      header("IMPLOZION", v6::loadImage(CuaV6Data::implozion96_png, CuaV6Data::implozion96_pngSize),
+      header(CuaV6Data::inhale_svg, CuaV6Data::inhale_svgSize,
              p.presetManager(), p.apvts, p.undo),
       view(p), drag(p), leds(p.outLevel) {
     auto& s = proc.apvts;
@@ -382,10 +382,10 @@ ImplozionPanel::ImplozionPanel(ImplozionAudioProcessor& p)
     };
 
     attach(triggerSeg, IzIds::trigger);
-    triggerSeg.setTooltip("What marks a hit: the audio crossing the threshold, or MIDI notes (route a MIDI clip to IMPLOZION)");
+    triggerSeg.setTooltip("What marks a hit: the audio crossing the threshold, or MIDI notes (route a MIDI clip to Inhale)");
     attach(liveListen, IzIds::liveListen);
     liveListen.setTooltip("Off (default): drop a sample to build its riser; a MIDI note plays it (the hit lands at the riser's end), or drag it into Live as audio. No latency.\n"
-                          "On: IMPLOZION listens to the track ahead (it adds latency, which Live compensates) and puts a riser before every hit");
+                          "On: Inhale listens to the track ahead (it adds latency, which Live compensates) and puts a riser before every hit");
 
     triggerSeg.setSize(roundToInt(triggerSeg.naturalWidth()), 28);
     liveListen.setSize(roundToInt(liveListen.naturalWidth()), 28);
@@ -444,7 +444,7 @@ ImplozionPanel::ImplozionPanel(ImplozionAudioProcessor& p)
     withHit.setTooltip("Exports include the sample after the riser (otherwise just the riser, ending where the hit starts)");
     withHit.isOn = [this] { return (bool) proc.apvts.state.getProperty("exportHit", false); };
     withHit.onClick = [this] { proc.apvts.state.setProperty("exportHit", !withHit.isOn(), nullptr); };
-    load.setTooltip("Load a sample (or drop one anywhere on IMPLOZION)");
+    load.setTooltip("Load a sample (or drop one anywhere on Inhale)");
     load.onClick = [this] { browse(); };
     save.setTooltip("Save the riser as a WAV in Music / Chained Up Audio / IMPLOZION");
     save.onClick = [this] {

@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import type { PluginFormat, PluginState, SuiteState } from "../lib/types";
-import { PluginCard, finishIcon } from "../components/PluginCard";
+import { PluginCard } from "../components/PluginCard";
+import { displayName, PluginLogo } from "../components/PluginLogo";
 
 interface Props {
   suite: SuiteState;
@@ -39,6 +40,7 @@ export function PluginsView({
       if (role !== "all" && p.catalog.role !== role) return false;
       if (!q) return true;
       return (
+        displayName(p.catalog.id).toLowerCase().includes(q) ||
         p.catalog.productName.toLowerCase().includes(q) ||
         p.catalog.category.toLowerCase().includes(q) ||
         p.catalog.tagline.toLowerCase().includes(q)
@@ -86,7 +88,6 @@ export function PluginsView({
             <PluginCard
               key={plugin.catalog.id}
               plugin={plugin}
-              finish={suite.activeFinish}
               busy={busy}
               onInstall={onInstall}
               onUninstall={onUninstall}
@@ -107,24 +108,14 @@ export function PluginsView({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="card-header" style={{ marginBottom: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <img
-                  src={finishIcon(previewPlugin.catalog.iconPath, suite.activeFinish)}
-                  alt={previewPlugin.catalog.productName}
-                  className="plugin-icon"
-                />
-                <div>
-                  <h2 className="hub-card-name" style={{ fontSize: 22 }}>
-                    {previewPlugin.catalog.productName}
-                  </h2>
-                  <div style={{ fontSize: 12, color: "var(--faint)" }}>
-                    {previewPlugin.catalog.category}
-                  </div>
-                </div>
+              <div>
+                <h2 style={{ margin: 0 }}><PluginLogo catalog={previewPlugin.catalog} /></h2>
+                <div className="hub-card-cat">{previewPlugin.catalog.category}</div>
               </div>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
+                aria-label="Close preview"
                 onClick={() => setPreviewPlugin(null)}
               >
                 <X size={16} />
@@ -132,7 +123,7 @@ export function PluginsView({
             </div>
             <img
               src={previewPlugin.catalog.previewPath}
-              alt={previewPlugin.catalog.productName}
+              alt={displayName(previewPlugin.catalog.id)}
               className="preview-img"
             />
           </div>

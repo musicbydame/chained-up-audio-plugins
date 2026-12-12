@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="164" height="64" viewBox="0 0 164 64" fill="#eef2f7">
+<title>bite</title>
+<defs>
+<linearGradient id="ice" x1="0" x2=".45" y1="0" y2="1">
+<stop stop-color="#48beff" />
+<stop offset=".46" stop-color="#2786ff" />
+<stop offset="1" stop-color="#295fff" />
+</linearGradient>
+</defs>
+<g transform="translate(0.0 0.0) scale(1.0)">
+<path fill-rule="evenodd" fill="url(#ice)" d="M8 8Q8 3 13 3H23V22Q32 15 43 19C38 24 43 31 50 29C46 35 52 42 59 39C59 52 49 60 35 60H13Q8 60 8 55ZM23 47H34C46 47 46 31 34 31Q23 31 23 41Z" />
+</g>
+<g transform="translate(10.8 3.456) scale(0.8421052631578947)">
+<g transform="translate(-479 -48) scale(1)">
+<path transform="translate(568.00 98) scale(0.052 -0.052)" d="M332 -12C462 -12 556 98 556 252C556 404 462 512 332 512C262 512 203 481 163 429V680H58V0H143L160 77C199 21 260 -12 332 -12ZM305 91C221 91 162 158 162 250C162 344 221 411 305 411C388 411 447 344 447 250C447 158 388 91 305 91Z" />
+<path transform="translate(597.33 98) scale(0.052 -0.052)" d="M57 500V0H162V500ZM110 557C151 557 180 588 180 630C180 672 151 702 110 702C69 702 40 672 40 630C40 588 69 557 110 557Z" />
+<path transform="translate(607.68 98) scale(0.052 -0.052)" d="M311 -1 299 96C245 76 190 92 190 150V403H305V500H190V633H90V558C90 523 70 500 39 500H10V403H85V126C85 -1 207 -33 311 -1Z" />
+<path transform="translate(623.80 98) scale(0.052 -0.052)" d="M280 -12C388 -12 477 46 503 131L396 169C384 122 338 90 281 90C209 90 155 141 142 217H510C524 376 432 512 273 512C131 512 30 403 30 250C30 97 133 -12 280 -12ZM143 295C157 365 207 412 273 412C338 412 390 365 400 295Z" />
+</g>
+</g>
+</svg>

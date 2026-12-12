@@ -481,7 +481,7 @@ String WarpView::getTooltip() {
 
 ChronozPanel::ChronozPanel(ChronozAudioProcessor& p)
     : proc(p),
-      header("CHRONOZ", v6::loadImage(CuaV6Data::chronoz96_png, CuaV6Data::chronoz96_pngSize),
+      header(CuaV6Data::cadence_svg, CuaV6Data::cadence_svgSize,
              p.presetManager(), p.apvts, p.undo),
       view(p),
       bpmMultTabs(p.apvts.getParameter(CzIds::bpmMult)->getAllValueStrings(), deckSeg),
@@ -575,7 +575,7 @@ ChronozPanel::ChronozPanel(ChronozAudioProcessor& p)
 
     // Footer
     attach(bypassBtn, CzIds::bypass);
-    bypassBtn.setTooltip("Bypass CHRONOZ playback");
+    bypassBtn.setTooltip("Bypass Cadence playback");
     attach(clickLevelField, CzIds::clickLevel);
     clickLevelField.setTooltip("Metronome click level");
     attach(outputField, CzIds::output);
@@ -756,7 +756,7 @@ constexpr int kMinW = 960;
 } // namespace
 
 ChronozEditor::ChronozEditor(ChronozAudioProcessor& p)
-    : AudioProcessorEditor(p), proc(p), panel(p), licenseOverlay("chronoz", "CHRONOZ") {
+    : AudioProcessorEditor(p), proc(p), panel(p), licenseOverlay("chronoz", "Cadence") {
     addAndMakeVisible(panel);
 #if !defined(CHRONOZ_SNAPSHOT_BUILD)
     addChildComponent(licenseOverlay);

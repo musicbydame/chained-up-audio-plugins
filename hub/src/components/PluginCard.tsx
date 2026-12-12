@@ -1,14 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, RefreshCw, Trash2 } from "lucide-react";
-import type { Finish, PluginFormat, PluginState } from "../lib/types";
-
-// catalog icons are the Chrome set; Frost/Lime variants live in a same-named subfolder
-export const finishIcon = (path: string, finish: Finish) =>
-  finish === "chrome" ? path : path.replace("/assets/icons/", `/assets/icons/${finish}/`);
+import type { PluginFormat, PluginState } from "../lib/types";
+import { PluginLogo } from "./PluginLogo";
 
 interface Props {
   plugin: PluginState;
-  finish: Finish;
   busy: boolean;
   onInstall: (pluginId: string, formats: PluginFormat[]) => void;
   onUninstall: (pluginId: string, formats: PluginFormat[]) => void;
@@ -20,7 +16,6 @@ interface Props {
 
 export function PluginCard({
   plugin,
-  finish,
   busy,
   onInstall,
   onUninstall,
@@ -126,10 +121,7 @@ export function PluginCard({
         V{updateAvailable && installedVersion ? `${installedVersion} → ${catalog.version}` : installedVersion ?? catalog.version}
       </span>
       <button type="button" className="hub-card-body" onClick={() => onPreview(plugin)}>
-        <span className="hub-card-icon">
-          <img src={finishIcon(catalog.iconPath, finish)} alt="" />
-        </span>
-        <span className="hub-card-name">{catalog.productName}</span>
+        <PluginLogo catalog={catalog} />
         <span className="hub-card-cat">{catalog.category}</span>
       </button>
 

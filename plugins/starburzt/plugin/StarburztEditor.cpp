@@ -16,7 +16,7 @@ String signedDb(float v) { return (std::abs(v) < 0.05f ? String("0.0") : (v > 0 
 
 StarburztPanel::StarburztPanel(StarburztProcessor& p)
     : proc(p),
-      header("STARBURZT", v6::loadImage(CuaV6Data::starburzt96_png, CuaV6Data::starburzt96_pngSize), p.presetManager(), p.apvts, p.undo),
+      header(CuaV6Data::bite_svg, CuaV6Data::bite_svgSize, p.presetManager(), p.apvts, p.undo),
       display(p), passband(p.apvts, kRange, &p.undo), loRead(p.apvts, kRange, false, &p.undo), hiRead(p.apvts, kRange, true, &p.undo),
       leds(p.outLevel) {
     auto& s = proc.apvts;
@@ -73,7 +73,7 @@ StarburztPanel::StarburztPanel(StarburztProcessor& p)
     bypass.attach(s, SbIDs::bypass, u);
     bypass.setTooltip("Bypass, keeping the latency so timing doesn't jump");
     delta.attach(s, SbIDs::delta, u);
-    delta.setTooltip("Listen to only what STARBURZT changes.");
+    delta.setTooltip("Listen to only what Bite changes.");
     mix.attach(s, SbIDs::mix, u);
     mix.setTooltip("Parallel blend with the latency-aligned dry signal.");
     trim.attach(s, SbIDs::trim, u);

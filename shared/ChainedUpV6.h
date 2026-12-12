@@ -314,7 +314,7 @@ private:
 // right-aligned (10 px apart) in `right`. Sizes: give each right component its height first.
 class Header : public juce::Component {
 public:
-    Header(juce::String name, juce::Image logo, cua::PresetSource&, APVTS&, juce::UndoManager&);
+    Header(const char* svg, int bytes, cua::PresetSource&, APVTS&, juce::UndoManager&);
     std::vector<juce::Component*> right; // left to right, ending 16 px from the edge, 10 px apart
     std::vector<float> rightWidths;      // same order; 0 = the component's current width
     void paint(juce::Graphics&) override;
@@ -323,8 +323,7 @@ public:
 
 private:
     juce::Rectangle<float> grp;
-    juce::String name;
-    juce::Image logo;
+    std::unique_ptr<juce::Drawable> logo;
     PresetBox preset;
     ABSlots ab;
     Seg abSeg;
@@ -394,8 +393,5 @@ private:
     int clicks = 0; // a click opens the entry only if no second one follows
     ValueEntry entry;
 };
-
-// The Borealis / plug-in mark for the header, from an embedded PNG.
-juce::Image loadImage(const void* data, int size);
 
 } // namespace cua::v6

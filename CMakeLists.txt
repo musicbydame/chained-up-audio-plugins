@@ -268,10 +268,13 @@ if(CHAINEDUP_BUILD_PLUGINS)
     assets/fonts/plex/IBMPlexSans-Regular.ttf assets/fonts/plex/IBMPlexSans-Medium.ttf
     assets/fonts/plex/IBMPlexSans-SemiBold.ttf assets/fonts/plex/IBMPlexMono-Regular.ttf
     assets/fonts/plex/IBMPlexMono-Medium.ttf
-    assets/icons/v6/umbra-96.png
-    assets/icons/v6/chronoz-96.png assets/icons/v6/fuzion-96.png assets/icons/v6/implozion-96.png
-    assets/icons/v6/starburzt-96.png assets/icons/v6/tranzit-96.png
-    assets/icons/v6/vaultz-96.png)
+    hub/public/assets/brand/velvet.svg
+    hub/public/assets/brand/bite.svg
+    hub/public/assets/brand/recoil.svg
+    hub/public/assets/brand/inhale.svg
+    hub/public/assets/brand/cadence.svg
+    hub/public/assets/brand/stash.svg
+    hub/public/assets/brand/weld.svg)
   set_target_properties(cua_v6_data PROPERTIES POSITION_INDEPENDENT_CODE ON)
   set(editor_sources shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
                      shared/ChainedUpPresets.cpp shared/ChainedUpV6.cpp)

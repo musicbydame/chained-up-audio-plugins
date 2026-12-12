@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { CheckCircle2, Copy, FolderOpen, Mail, ShieldAlert } from "lucide-react";
 import type { FinderTarget, SuiteState } from "../lib/types";
 import { DetailRow, formatDate } from "../components/DetailRow";
-import { finishIcon } from "../components/PluginCard";
+import { PluginLogo } from "../components/PluginLogo";
 
 interface Props {
   suite: SuiteState;
@@ -224,12 +224,7 @@ export function LicensesView({
           {uniqueProducts.map((p) => (
             <div className="row-item" key={p.catalog.licenseProductId}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <img
-                  src={finishIcon(p.catalog.iconPath, suite.activeFinish)}
-                  alt={p.catalog.productName}
-                  className="row-icon"
-                />
-                <span style={{ fontWeight: 500 }}>{p.catalog.productName}</span>
+                <PluginLogo catalog={p.catalog} />
                 <span className="mono" style={{ fontSize: 12, color: "var(--faint)" }}>
                   v{p.catalog.version}
                 </span>

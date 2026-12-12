@@ -247,6 +247,6 @@ public:
 private:
     TranzitAudioProcessor& proc;
     TranzitPanel panel;
-    cua::LicenseOverlay licenseOverlay { "tranzit", "TRANZIT" };
+    cua::LicenseOverlay licenseOverlay { "tranzit", "Recoil" };
     bool constructed = false;
 };

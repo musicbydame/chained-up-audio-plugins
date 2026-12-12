@@ -67,6 +67,6 @@ public:
 private:
     StarburztProcessor& proc;
     StarburztPanel panel;
-    cua::LicenseOverlay licenseOverlay { "starburzt", "STARBURZT" };
+    cua::LicenseOverlay licenseOverlay { "starburzt", "Bite" };
     bool constructed = false;
 };

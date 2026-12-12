@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="201" height="64" viewBox="0 0 201 64" fill="#eef2f7">
+<title>velvet</title>
+<defs>
+<linearGradient id="ice" x1="0" x2=".45" y1="0" y2="1">
+<stop stop-color="#48beff" />
+<stop offset=".46" stop-color="#2786ff" />
+<stop offset="1" stop-color="#295fff" />
+</linearGradient>
+</defs>
+<g transform="translate(0.0 0.0) scale(1.0)">
+<path fill="url(#ice)" d="M1 8H10C24 8 25 14 27 29C28 37 29 42 32 42S36 37 37 29C39 14 40 8 54 8H63L43 52Q41 57 35 57H29Q23 57 21 52Z" />
+</g>
+<g transform="translate(12.8 3.456) scale(0.8421052631578947)">
+<g transform="translate(-479 -187) scale(1)">
+<path transform="translate(568.00 237) scale(0.052 -0.052)" d="M188 0H314L496 500H380L252 105L121 500H1Z" />
+<path transform="translate(592.75 237) scale(0.052 -0.052)" d="M280 -12C388 -12 477 46 503 131L396 169C384 122 338 90 281 90C209 90 155 141 142 217H510C524 376 432 512 273 512C131 512 30 403 30 250C30 97 133 -12 280 -12ZM143 295C157 365 207 412 273 412C338 412 390 365 400 295Z" />
+<path transform="translate(619.79 237) scale(0.052 -0.052)" d="M58 0H163V680H58Z" />
+<path transform="translate(630.19 237) scale(0.052 -0.052)" d="M188 0H314L496 500H380L252 105L121 500H1Z" />
+<path transform="translate(654.94 237) scale(0.052 -0.052)" d="M280 -12C388 -12 477 46 503 131L396 169C384 122 338 90 281 90C209 90 155 141 142 217H510C524 376 432 512 273 512C131 512 30 403 30 250C30 97 133 -12 280 -12ZM143 295C157 365 207 412 273 412C338 412 390 365 400 295Z" />
+<path transform="translate(681.98 237) scale(0.052 -0.052)" d="M311 -1 299 96C245 76 190 92 190 150V403H305V500H190V633H90V558C90 523 70 500 39 500H10V403H85V126C85 -1 207 -33 311 -1Z" />
+</g>
+</g>
+</svg>
