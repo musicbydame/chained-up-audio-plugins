@@ -1,5 +1,6 @@
 #include "ImplozionEditor.h"
 #include "ChainedUpSpectrum.h"
+#include "ChainedUpWaveform.h"
 #include "ChainedUpWindow.h"
 #include "CuaV6Data.h"
 
@@ -93,7 +94,7 @@ void DragHandle::mouseDrag(const MouseEvent& e) {
 
 // ------------------------------------------------------------------------------------ riser view
 
-RiserView::RiserView(ImplozionAudioProcessor& p) : proc(p) {}
+RiserView::RiserView(ImplozionAudioProcessor& p) : proc(p) { setOpaque(true); }
 
 Rectangle<float> RiserView::content() const { return getLocalBounds().toFloat().reduced(16.0f, 10.0f).withTrimmedTop(24.0f); }
 Rectangle<float> RiserView::plot() const { const auto c = content(); return c.withHeight(c.getHeight() * 0.46f - 10.0f); }
@@ -135,6 +136,7 @@ void RiserView::tick() {
     if (h != lastParamHash) { lastParamHash = h; changed = true; }
 
     const float pr = ui.progress.load(), hp = ui.hitProgress.load();
+    vblank.setFps(pr >= 0 || hp >= 0 ? 60.0 : 30.0);
     if (changed) {
         backdropDirty = true;
         repaint();
@@ -176,12 +178,8 @@ void RiserView::paint(Graphics& g) {
 
     if (!empty) {
         const auto head = playheadArea(lastProgress, lastHitProgress);
-        if (!head.isEmpty()) {
-            g.setColour(v6::col::cryoA(0.2f));
-            g.fillRect(head.reduced(1, 0));
-            g.setColour(v6::col::ink1);
-            g.fillRect(head.withSizeKeepingCentre(1, head.getHeight()));
-        }
+        if (!head.isEmpty())
+            v6::playhead(g, head.toFloat().getCentreX(), (float) head.getY(), (float) head.getBottom());
     }
 
     if (hover || (empty && proc.sampleMode())) {
@@ -240,13 +238,11 @@ void RiserView::paintBackdrop(Graphics& g) {
         const double beat = 60.0 / jmax(20.0, proc.bpmNow());
         for (int k = 1; xHit - (float) (k * beat / 4.0) * pxPerSec >= a.getX() - 0.5f && k < 400; ++k) {
             const float x = xHit - (float) (k * beat / 4.0) * pxPerSec;
-            g.setColour(v6::col::white(k % 4 == 0 ? 0.058f : 0.026f));
-            g.drawVerticalLine(roundToInt(x), a.getY(), a.getBottom());
+            v6::timeGridLine(g, x, a.getY(), a.getBottom(), k % 4 == 0);
         }
     }
     const float mid = a.getCentreY(), half = a.getHeight() * 0.46f;
-    g.setColour(v6::col::ink1.withAlpha(0.16f));
-    g.drawHorizontalLine(roundToInt(mid), a.getX(), a.getRight());
+    v6::stageLine(g, a, mid, true);
 
     float peak = 1e-6f;
     for (size_t i = 0; i < rLo->size(); ++i) peak = jmax(peak, -(*rLo)[i], (*rHi)[i]);
@@ -254,18 +250,18 @@ void RiserView::paintBackdrop(Graphics& g) {
     for (size_t i = 0; i < hitCols; ++i) peak = jmax(peak, -(*hLo)[i], (*hHi)[i]);
     const float scale = half / peak;
 
-    auto columns = [&](const std::vector<float>& lo, const std::vector<float>& hi, size_t count, float x0, float w) {
-        const float cw = w / (float) jmax<size_t>(1, count);
-        cua::spec::Envelope env(cw * 0.5f);
-        for (size_t i = 0; i < count; ++i) env.add(x0 + cw * ((float) i + 0.5f), mid - hi[i] * scale, mid - lo[i] * scale);
-        return env.done();
+    v6::WaveTrace trace;
+    auto columns = [&](const std::vector<float>& lo, const std::vector<float>& hi, size_t count,
+                       float x0, float w, v6::WaveRole role) {
+        if (count == 0) return;
+        trace.clear();
+        const float cw = w / (float) count;
+        for (size_t k = 0; k < count; ++k)
+            trace.add(x0 + cw * ((float) k + 0.5f), mid - hi[k] * scale, mid - lo[k] * scale);
+        trace.paint(g, a, role);
     };
-    // the riser: lighter where it starts, full accent where it lands
-    g.setGradientFill(ColourGradient(v6::col::cryoA(0.25f), a.getX(), 0.0f, v6::col::cryo, xHit, 0.0f, false));
-    g.fillPath(columns(*rLo, *rHi, rLo->size(), a.getX(), xHit - a.getX()));
-    // the hit: full where the riser lands, fading as it decays
-    g.setGradientFill(ColourGradient(kHit, xHit, 0.0f, kHit.withAlpha(0.45f), xHit + (float) hitShow * pxPerSec, 0.0f, false));
-    g.fillPath(columns(*hLo, *hHi, hitCols, xHit, (float) hitShow * pxPerSec));
+    columns(*rLo, *rHi, rLo->size(), a.getX(), xHit - a.getX(), v6::WaveRole::active);
+    columns(*hLo, *hHi, hitCols, xHit, hitWidth, v6::WaveRole::output);
 
     // the implosion point
     g.setColour(v6::col::ink1.withAlpha(0.9f));

@@ -3,6 +3,7 @@
 // scrollbars) and its audition waveform. Values come from ChainedUpV6.h / umbra.html.
 
 #include "ChainedUpV6.h"
+#include "ChainedUpWaveform.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <algorithm>
@@ -132,41 +133,18 @@ inline void paintWaveform(juce::Graphics& g, juce::Rectangle<float> area, const 
     const float cy = area.getCentreY(), half = area.getHeight() * 0.46f;
     const auto xOf = [&](int i) { return area.getX() + area.getWidth() * (float) i / (float) (n - 1); };
     const auto level = [](float v) { return juce::jlimit(0.0f, 1.0f, std::abs(v)); };
-    const auto line = [&](juce::Path& p, const std::vector<float>& v, float sign, bool startNew, bool reversed) {
-        for (int k = 0; k < n; ++k) {
-            const int i = reversed ? n - 1 - k : k;
-            const juce::Point<float> pt(xOf(i), cy + sign * level(v[(size_t) i]) * half);
-            if (k == 0 && startNew) p.startNewSubPath(pt); else p.lineTo(pt);
-        }
-    };
-    const auto body = [&](const std::vector<float>& up, const std::vector<float>& down) {
-        juce::Path p;
-        line(p, up, -1.0f, true, false);
-        line(p, down, 1.0f, false, true);
-        p.closeSubPath();
-        return p;
-    };
-    const auto grey = [](float a) { return v6::col::rgba(150, 165, 190, a); };
-    g.setColour(lit ? v6::col::cryoA(0.24f) : grey(0.14f));
-    g.fillPath(body(hi, lo));
+    v6::WaveTrace trace;
+    for (int i = 0; i < n; ++i)
+        trace.add(xOf(i), cy - level(hi[(size_t) i]) * half, cy + level(lo[(size_t) i]) * half);
+    trace.paint(g, area, lit ? v6::WaveRole::active : v6::WaveRole::output);
     if (rms.size() == hi.size()) {
-        g.setColour(lit ? v6::col::cryoA(0.60f) : grey(0.20f));
-        g.fillPath(body(rms, rms));
-    }
-    juce::Path top, bottom;
-    line(top, hi, -1.0f, true, false);
-    line(bottom, lo, 1.0f, true, false);
-    if (lit) {
-        for (auto* p : { &top, &bottom }) {
-            g.setColour(v6::col::cryoA(0.14f));
-            g.strokePath(*p, juce::PathStrokeType(5.5f, juce::PathStrokeType::curved));
-            g.setColour(v6::col::cryoHi);
-            g.strokePath(*p, juce::PathStrokeType(1.25f, juce::PathStrokeType::curved));
-        }
-    } else {
-        g.setColour(juce::Colour(0xff9aa6ba).withAlpha(0.45f));
-        g.strokePath(top, juce::PathStrokeType(1.05f, juce::PathStrokeType::curved));
-        g.strokePath(bottom, juce::PathStrokeType(1.05f, juce::PathStrokeType::curved));
+        juce::Path core;
+        core.startNewSubPath(xOf(0), cy - level(rms[0]) * half);
+        for (int i = 1; i < n; ++i) core.lineTo(xOf(i), cy - level(rms[(size_t) i]) * half);
+        for (int i = n; i-- > 0;) core.lineTo(xOf(i), cy + level(rms[(size_t) i]) * half);
+        core.closeSubPath();
+        g.setColour(lit ? v6::col::cryoA(0.60f) : v6::col::rgba(150, 165, 190, 0.25f));
+        g.fillPath(core);
     }
 }
 

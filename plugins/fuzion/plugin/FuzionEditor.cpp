@@ -27,7 +27,7 @@ float gainY(Rectangle<float> plot, float db) {
 } // namespace
 
 FzScope::FzScope(FuzionAudioProcessor& p) : proc(p) {
-    setOpaque(false);
+    setOpaque(true);
     setInterceptsMouseClicks(false, false);
 }
 
@@ -149,14 +149,13 @@ void FzScope::paintStatic(Graphics& g) const {
     g.fillAll(v6::col::well);
     g.setColour(v6::col::line);
     g.fillRect(0, getHeight() - 1, getWidth(), 1);
-    v6::legend(g, 20, 12, { { v6::col::cryo, "SUB (PHASE LOCKED)" }, { v6::col::ink2, "TOP BASS" } });
+    v6::legend(g, 18, 13, { { v6::col::cryo, "SUB (PHASE LOCKED)" }, { v6::col::ink2, "TOP BASS" } });
 
     const auto wave = wavesArea();
     v6::stageLine(g, wave, wave.getCentreY(), true);
-    g.setColour(v6::col::white(0.026f));
     for (int tick = 1; tick < 8; ++tick) {
         const auto x = roundToInt(wave.getX() + wave.getWidth() * (float) tick / 8);
-        g.drawVerticalLine(x, wave.getY(), wave.getBottom());
+        v6::timeGridLine(g, (float) x, wave.getY(), wave.getBottom(), tick % 2 == 0);
     }
 
     const auto spectrum = spectrumArea();
@@ -206,10 +205,8 @@ void FzScope::paintWaves(Graphics& g, Rectangle<float> lane) {
     if (w <= 0) return;
     const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
 
-    auto band = [&](auto getMin, auto getMax, Colour fillTop, Colour fillBot, Colour edge, float strokeW) {
-        cua::spec::Envelope env(0.5f, 0.8f);
-        Path top;
-        bool started = false;
+    auto band = [&](auto getMin, auto getMax, v6::WaveRole role) {
+        waveTrace.clear();
         for (int x = 0; x < w; ++x) {
             const int f0 = (int) ((double) x / w * total), f1 = jmax(f0 + 1, (int) ((double) (x + 1) / w * total));
             float lo = 0, hi = 0;
@@ -222,34 +219,20 @@ void FzScope::paintWaves(Graphics& g, Rectangle<float> lane) {
                 hi = any ? jmax(hi, getMax(f)) : getMax(f);
                 any = true;
             }
-            if (!any) { env.gap(); continue; }
+            if (!any) continue;
             const float yTop = mid - jlimit(-1.0f, 1.0f, hi * scale) * half;
             const float yBot = mid - jlimit(-1.0f, 1.0f, lo * scale) * half;
             const float cx = lane.getX() + (float) x + 0.5f;
-            env.add(cx, yTop, yBot);
-            if (!started) { top.startNewSubPath(cx, yTop); started = true; }
-            else top.lineTo(cx, yTop);
+            waveTrace.add(cx, yTop, yBot);
         }
-        const Path envPath = env.done();
-        if (!fillTop.isTransparent()) {
-            g.setGradientFill(ColourGradient(fillTop, 0.0f, lane.getY(), fillBot, 0.0f, lane.getBottom(), false));
-            g.fillPath(envPath);
-        }
-        if (!edge.isTransparent() && started) {
-            g.setColour(edge);
-            g.strokePath(top, PathStrokeType(strokeW, PathStrokeType::curved, PathStrokeType::rounded));
-        }
+        waveTrace.paint(g, lane, role);
     };
 
     using F = const fuzion::ScopeFrame&;
-    band([](F f) { return f.subInMin; }, [](F f) { return f.subInMax; },
-         v6::col::cryo.withAlpha(0.12f), v6::col::cryo.withAlpha(0.06f), Colours::transparentBlack, 0.0f);
-    band([](F f) { return f.topInMin; }, [](F f) { return f.topInMax; },
-         v6::col::ink1.withAlpha(0.08f), v6::col::ink1.withAlpha(0.03f), Colours::transparentBlack, 0.0f);
-    band([](F f) { return f.subMin; }, [](F f) { return f.subMax; },
-         v6::col::cryo.withAlpha(0.36f), v6::col::cryo.withAlpha(0.16f), v6::col::cryoHi.withAlpha(0.92f), 1.4f);
-    band([](F f) { return f.topMin; }, [](F f) { return f.topMax; },
-         v6::col::ink1.withAlpha(0.10f), v6::col::ink1.withAlpha(0.04f), v6::col::ink1.withAlpha(0.55f), 1.0f);
+    band([](F f) { return f.subInMin; }, [](F f) { return f.subInMax; }, v6::WaveRole::ghost);
+    band([](F f) { return f.topInMin; }, [](F f) { return f.topInMax; }, v6::WaveRole::ghost);
+    band([](F f) { return f.subMin; }, [](F f) { return f.subMax; }, v6::WaveRole::active);
+    band([](F f) { return f.topMin; }, [](F f) { return f.topMax; }, v6::WaveRole::output);
 }
 
 void FzScope::paintSpectrum(Graphics& g, Rectangle<float> p) {

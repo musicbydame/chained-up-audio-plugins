@@ -396,12 +396,11 @@ void WaveformWellComponent::paint(Graphics& g) {
     g.fillRoundedRectangle(box, 5.0f);
 
     const auto wr = waveRect();
-    g.setColour(v6::col::white(0.032f));
-    for (int i = 1; i < 4; ++i) g.fillRect(std::round(wr.getX() + wr.getWidth() * (float) i / 4.0f), 1.0f, 1.0f, box.getHeight() - 2.0f);
+    for (int i = 1; i < 4; ++i)
+        v6::timeGridLine(g, wr.getX() + wr.getWidth() * (float) i / 4.0f, wr.getY(), wr.getBottom(), i == 2);
 
     if (!wave_.waveHi.empty()) {
-        g.setColour(v6::col::white(0.055f));
-        g.fillRect(1.0f, std::round(wr.getCentreY()), box.getWidth() - 2.0f, 1.0f);
+        v6::stageLine(g, wr, wr.getCentreY(), true);
         const float scale = jmax(1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
         if (std::abs(scale - layerScale_) > 1e-3f) renderLayers(scale);
         const auto toBox = AffineTransform::scale(1.0f / layerScale_);
@@ -414,12 +413,7 @@ void WaveformWellComponent::paint(Graphics& g) {
             if (g.reduceClipRegion(played ? Rectangle<int>(0, 0, split, getHeight()) : Rectangle<int>(split, 0, getWidth() - split, getHeight())))
                 g.drawImageTransformed(played ? lit_ : idle_, toBox);
         }
-        if (showHead) {
-            g.setColour(v6::col::cryoA(0.22f));
-            g.fillRect(x - 2.5f, 2.0f, 5.0f, box.getHeight() - 4.0f);
-            g.setColour(v6::col::ink1);
-            g.fillRect(x - 0.75f, 2.0f, 1.5f, box.getHeight() - 4.0f);
-        }
+        if (showHead) v6::playhead(g, x, 2.0f, box.getBottom() - 2.0f);
     } else {
         vaultz::SampleRecord rec;
         const String statusMsg = proc_.auditionStatus();
@@ -1162,6 +1156,7 @@ void VaultzPanel::tick() {
     const float dt = lastTickMs_ > 0.0 ? (float) jlimit(0.0, 0.1, (now - lastTickMs_) / 1000.0) : 1.0f;
     lastTickMs_ = now;
     leds_.step(dt);
+    vblank_.setFps(proc_.uiState().playing.load(std::memory_order_relaxed) ? 60.0 : 30.0);
     waveformView_.tick();
 }
 

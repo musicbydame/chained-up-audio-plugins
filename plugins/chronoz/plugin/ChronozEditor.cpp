@@ -1,4 +1,5 @@
 #include "ChronozEditor.h"
+#include "ChainedUpWaveform.h"
 #include "ChainedUpWindow.h"
 #include "CuaV6Data.h"
 
@@ -70,6 +71,7 @@ void CzDragHandle::mouseDrag(const MouseEvent& e) {
 // ------------------------------------------------------------------------------------ WarpView
 
 WarpView::WarpView(ChronozAudioProcessor& p) : proc(p) {
+    setOpaque(true);
     setComponentID("display");
 }
 
@@ -143,7 +145,9 @@ void WarpView::tick() {
     const bool busy = proc.isBusy();
     const double beat = proc.uiState().playing.load(std::memory_order_relaxed)
         ? proc.uiState().playheadBeat.load(std::memory_order_relaxed) : -1.0;
-    const bool moved = std::abs(beat - lastPlayBeat) > 0.005;
+    vblank.setFps(beat >= 0.0 ? 60.0 : 30.0);
+    const bool moved = (beat < 0.0) != (lastPlayBeat < 0.0)
+                    || std::abs(beat - lastPlayBeat) * waveArea().getWidth() >= 0.5 * viewBeats();
     if (serial == lastSerial && busy == lastBusy && !moved) return;
 
     const auto oldStrip = playheadStrip(lastPlayBeat);
@@ -180,8 +184,7 @@ void WarpView::paintBackdrop(Graphics& g) {
         const float x = xForBeat((double) b);
         if (x < wave.getX() - 1.0f || x > wave.getRight() + 1.0f) continue;
         const bool isBar = (b % 4) == 0;
-        g.setColour(isBar ? v6::col::white(0.058f) : v6::col::white(0.026f));
-        g.drawVerticalLine(roundToInt(x), ruler.getBottom(), wave.getBottom());
+        v6::timeGridLine(g, x, ruler.getBottom(), wave.getBottom(), isBar);
 
         if (isBar && x + 16.0f <= ruler.getRight()) {
             g.setColour(v6::col::ink2);
@@ -193,52 +196,30 @@ void WarpView::paintBackdrop(Graphics& g) {
 
     // Center zero line
     const float midY = wave.getCentreY();
-    g.setColour(v6::col::white(0.085f));
-    g.drawHorizontalLine(roundToInt(midY), wave.getX(), wave.getRight());
+    v6::stageLine(g, wave, midY, true);
 
     if (!proc.hasVocal()) return;
 
     // ---- Warped stereo waveform ----
     const int nBins = (int) d.waveLo.size();
     if (nBins > 0) {
-        const double tb = totalBeats();
-        const float halfH = wave.getHeight() * 0.42f;
-        const int x0 = roundToInt(wave.getX());
-        const int x1 = roundToInt(wave.getRight());
-        const int wPx = jmax(1, x1 - x0);
-
-        std::vector<float> topY((size_t) wPx, midY), botY((size_t) wPx, midY);
-        std::vector<float> innerTop((size_t) wPx, midY), innerBot((size_t) wPx, midY);
-        for (int px = 0; px < wPx; ++px) {
-            const double b = beatForX((float) (x0 + px));
-            const double norm = b / jmax(1.0, tb);
-            if (norm < 0.0 || norm >= 1.0) continue;
-            const int bi = jlimit(0, nBins - 1, (int) (norm * nBins));
-            const float hi = d.waveHi[(size_t) bi] * halfH;
-            const float lo = d.waveLo[(size_t) bi] * halfH;
-            topY[(size_t) px] = midY - hi;
-            botY[(size_t) px] = midY - lo;
-            innerTop[(size_t) px] = midY - hi * 0.76f;
-            innerBot[(size_t) px] = midY - lo * 0.76f;
+        const float halfH = wave.getHeight() * 0.46f;
+        const int width = jmax(1, roundToInt(wave.getWidth()));
+        const double binsPerBeat = nBins / totalBeats();
+        const double first = startB * binsPerBeat, step = visB * binsPerBeat / width;
+        v6::WaveTrace trace;
+        for (int px = 0; px < width; ++px) {
+            // Include every bin in the pixel so narrow transients survive zooming out.
+            const int begin = jlimit(0, nBins - 1, (int) (first + px * step));
+            const int end = jlimit(begin + 1, nBins, (int) (first + (px + 1) * step));
+            float hi = d.waveHi[(size_t) begin], lo = d.waveLo[(size_t) begin];
+            for (int b = begin + 1; b < end; ++b) {
+                hi = jmax(hi, d.waveHi[(size_t) b]);
+                lo = jmin(lo, d.waveLo[(size_t) b]);
+            }
+            trace.add(wave.getX() + (float) px + 0.5f, midY - hi * halfH, midY - lo * halfH);
         }
-
-        Path outerPath, innerPath;
-        outerPath.startNewSubPath((float) x0, topY[0]);
-        for (int px = 1; px < wPx; ++px) outerPath.lineTo((float) (x0 + px), topY[(size_t) px]);
-        for (int px = wPx - 1; px >= 0; --px) outerPath.lineTo((float) (x0 + px), botY[(size_t) px]);
-        outerPath.closeSubPath();
-
-        innerPath.startNewSubPath((float) x0, innerTop[0]);
-        for (int px = 1; px < wPx; ++px) innerPath.lineTo((float) (x0 + px), innerTop[(size_t) px]);
-        for (int px = wPx - 1; px >= 0; --px) innerPath.lineTo((float) (x0 + px), innerBot[(size_t) px]);
-        innerPath.closeSubPath();
-
-        g.setColour(v6::col::cryoA(0.35f));
-        g.fillPath(outerPath);
-        g.setColour(v6::col::cryoHi.withAlpha(0.7f));
-        g.fillPath(innerPath);
-        g.setColour(v6::col::cryoHi.withAlpha(0.5f));
-        g.strokePath(outerPath, PathStrokeType(0.8f));
+        trace.paint(g, wave, v6::WaveRole::active);
     }
 
     // ---- Detected P-center onset stems + dots along bottom of wave ----
@@ -385,11 +366,7 @@ void WarpView::paint(Graphics& g) {
 
         // ---- Playhead ----
         if (lastPlayBeat >= startB && lastPlayBeat <= endB) {
-            const float px = xForBeat(lastPlayBeat);
-            g.setColour(v6::col::ink1.withAlpha(0.18f));
-            g.fillRect(px - 2.5f, ruler.getBottom(), 5.0f, wave.getBottom() - ruler.getBottom());
-            g.setColour(v6::col::ink1);
-            g.drawVerticalLine(roundToInt(px), ruler.getBottom(), wave.getBottom());
+            v6::playhead(g, xForBeat(lastPlayBeat), ruler.getBottom(), wave.getBottom());
         }
 
     }

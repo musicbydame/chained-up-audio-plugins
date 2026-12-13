@@ -10,7 +10,6 @@ namespace col = cua::v6::col;
 // ------------------------------------------------------------------------------------ waveform view
 
 namespace {
-constexpr float kGlowWeight = 0.55f; // the lit line at about half UMBRA's thickness (owner's call)
 const Identifier kViewProp { "scopeView2" }; // 0 curve editor, 1 one bar, 2 two bars, 3 meter, 4 spectrum
 const Rectangle<float> kPlot { 48, 44, 1068, 360 };       // UMBRA's plot rect
 const Rectangle<float> kMeterPlot = kPlot.withTrimmedRight(170);
@@ -259,8 +258,7 @@ void TranzitScope::paintStatic(Graphics& g) const {
     const auto p = kPlot;
     const bool audio = audioMode();
     auto vline = [&](float x, bool major, Rectangle<float> r) {
-        g.setColour(col::white(major ? 0.058f : 0.026f));
-        g.fillRect(std::round(x), r.getY(), 1.0f, r.getHeight());
+        v6::timeGridLine(g, x, r.getY(), r.getBottom(), major);
     };
     if (view == View::Curve) {
         for (int k = 0; k <= 16; ++k) vline(xOfT((float) k / 16.0f), k % 4 == 0, p);
@@ -308,13 +306,7 @@ void TranzitScope::paintStatic(Graphics& g) const {
 
 // where the host (or the curve) is right now: a hairline with a short trail
 void TranzitScope::paintHead(Graphics& g, float x) const {
-    const float w = jmin(30.0f, x - kPlot.getX());
-    if (w > 0.5f) {
-        g.setGradientFill(ColourGradient(col::cryoA(0.0f), x - w, 0, col::cryoA(0.10f), x, 0, false));
-        g.fillRect(Rectangle<float>(x - w, kPlot.getY(), w, kPlot.getHeight()));
-    }
-    g.setColour(col::cryoA(0.75f));
-    g.fillRect(Rectangle<float>(x, kPlot.getY(), 1.0f, kPlot.getHeight()));
+    v6::playhead(g, x, kPlot.getY(), kPlot.getBottom());
 }
 
 void TranzitScope::paintHint(Graphics& g, const String& t, Point<float> centre) const {
@@ -450,9 +442,11 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
     constexpr int kStep = 3; // 1.5 px, on a fixed grid: it must not shift as the write head moves the run's start
     auto xOf = [](int i) { return kPlot.getX() + kPlot.getWidth() * ((float) i + 0.5f) / (float) kBins; };
     const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
-    std::vector<float> xs, top, bot, act;
-    auto layer = [&](int a, int b, float scale, float Bin::* lo, float Bin::* hi, Colour c, float body, float line, bool lit) {
-        xs.clear(); top.clear(); bot.clear(); act.clear();
+    auto& act = waveActivity;
+    auto layer = [&](int a, int b, float scale, float Bin::* lo, float Bin::* hi, v6::WaveRole role) {
+        const bool lit = role == v6::WaveRole::active;
+        waveTrace.clear();
+        act.clear();
         for (int i = a, next; i < b; i = next) {
             next = (i / kStep + 1) * kStep;
             float mn = from[(size_t) i].*lo, mx = from[(size_t) i].*hi;
@@ -461,14 +455,12 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
                 mx = jmax(mx, from[(size_t) k].*hi);
             }
             const float vTop = jlimit(-1.0f, 1.0f, mx * scale), vBot = jlimit(-1.0f, 1.0f, mn * scale);
-            xs.push_back(xOf(i));
-            top.push_back(mid - half * vTop);
-            bot.push_back(mid - half * vBot + 0.6f);
-            act.push_back(alpha * alpha * 0.55f * jlimit(0.0f, 1.0f, (vTop - vBot) * 1.2f)); // a soft light, only where the kick is loud
+            waveTrace.add(xOf(i), mid - half * vTop, mid - half * vBot);
+            if (lit)
+                act.push_back(alpha * alpha * 0.55f * jlimit(0.0f, 1.0f, (vTop - vBot) * 1.2f)); // a soft light, only where the kick is loud
         }
-        const int n = (int) xs.size();
-        if (n < 2) return;
-        for (int pass = 0; pass < 2; ++pass) { // 1-2-1 blur: the light swells along the kick instead of flickering per bin
+        const int n = (int) act.size();
+        for (int pass = 0; n > 1 && pass < 2; ++pass) { // 1-2-1 blur: the light swells along the kick instead of flickering per bin
             float prev = act[0];
             for (int k = 0; k < n; ++k) {
                 const float here = act[(size_t) k];
@@ -476,32 +468,16 @@ void TranzitScope::paintWaves(Graphics& g, const std::vector<Bin>& from, int las
                 prev = here;
             }
         }
-        Path upper, lower, fill;
-        v6::smoothLines(upper, xs.data(), top.data(), n);
-        v6::smoothLines(lower, xs.data(), bot.data(), n);
-        fill = upper;
-        for (int k = n; k-- > 0;) fill.lineTo(xs[(size_t) k], bot[(size_t) k]);
-        fill.closeSubPath();
-        ColourGradient fg(c.withAlpha(body * alpha), 0, mid - half, c.withAlpha(body * alpha), 0, mid + half, false);
-        fg.addColour(0.5, c.withAlpha(body * 0.25f * alpha));
-        g.setGradientFill(fg);
-        g.fillPath(fill);
-        g.setColour(c.withAlpha(line * alpha));
-        g.strokePath(upper, PathStrokeType(1.0f));
-        g.strokePath(lower, PathStrokeType(1.0f));
-        if (lit) {
-            v6::strokeGlowCurve(g, lane, xs.data(), top.data(), act.data(), n, 1.15f * kGlowWeight, alpha >= 1.0f, kGlowWeight); // no halo behind the curve editor
-            v6::strokeGlowCurve(g, lane, xs.data(), bot.data(), act.data(), n, 1.15f * kGlowWeight, alpha >= 1.0f, kGlowWeight);
-        }
+        waveTrace.paint(g, lane, role, alpha, lit ? act.data() : nullptr);
     };
     for (int i = 0; i < kBins;) { // runs of filled bins, split at the write head
         while (i < kBins && !from[(size_t) i].set) ++i;
         const int a = i;
         while (i < kBins && from[(size_t) i].set && !(i > a && i - 1 == last)) ++i;
         if (i <= a) continue;
-        layer(a, i, bassScale, &Bin::inMin, &Bin::inMax, kWaveIn, 0.10f, 0.30f, false);
-        layer(a, i, kickScale, &Bin::kickMin, &Bin::kickMax, col::cryo, 0.16f, 0.45f, true);
-        layer(a, i, bassScale, &Bin::outMin, &Bin::outMax, kWaveOut, 0.22f, 0.62f, false);
+        layer(a, i, bassScale, &Bin::inMin, &Bin::inMax, v6::WaveRole::input);
+        layer(a, i, kickScale, &Bin::kickMin, &Bin::kickMax, v6::WaveRole::active);
+        layer(a, i, bassScale, &Bin::outMin, &Bin::outMax, v6::WaveRole::output);
     }
 }
 

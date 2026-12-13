@@ -6,6 +6,7 @@
 #include "ChainedUpSpectrum.h"
 #include "ChainedUpTheme.h"
 #include "ChainedUpV6.h"
+#include "ChainedUpWaveform.h"
 #include "TranzitProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -178,6 +179,8 @@ private:
     juce::Image staticLayer;
     float staticScale = 0.0f;
     int staticKey = -1;
+    cua::v6::WaveTrace waveTrace;
+    std::vector<float> waveActivity;
     cua::v6::PocketGlow pocket;
     // redraw only when something drawn changed: a stopped host still sends identical frames
     tranzit::ScopeFrame lastFrame;

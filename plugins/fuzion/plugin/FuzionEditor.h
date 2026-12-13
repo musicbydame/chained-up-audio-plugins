@@ -6,6 +6,7 @@
 #include "ChainedUpPresets.h"
 #include "ChainedUpTheme.h"
 #include "ChainedUpV6.h"
+#include "ChainedUpWaveform.h"
 #include "FuzionProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -33,6 +34,7 @@ private:
 
     FuzionAudioProcessor& proc;
     std::vector<fuzion::ScopeFrame> ring = std::vector<fuzion::ScopeFrame>(kCap);
+    cua::v6::WaveTrace waveTrace;
     int head = 0, filled = 0;
     int stillRun = 0; // newest frames in a row identical to the one before (silence, settled gains)
     float scale = 0.0f; // eased vertical zoom
