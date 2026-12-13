@@ -174,12 +174,14 @@ int main(int argc, char** argv) {
         }
     };
 
-    const juce::TemporaryFile vocal(".wav");
+    // a readable name, since the editor shows it; deleted first because createOutputStream appends
+    const auto vocal = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("Vocal Hey.wav");
+    vocal.deleteFile();
     if (empty) {
         pump(0.2, false);
     } else if (sampleMode) {
-        if (samplePath.isEmpty() && !makeVocal(vocal.getFile(), fs)) return 1;
-        proc.loadSample(samplePath.isNotEmpty() ? juce::File(samplePath) : vocal.getFile());
+        if (samplePath.isEmpty() && !makeVocal(vocal, fs)) return 1;
+        proc.loadSample(samplePath.isNotEmpty() ? juce::File(samplePath) : vocal);
         for (int i = 0; i < 100 && (!proc.hasSample() || proc.sampleBusy()); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
         proc.previewSample();
         pump(0.2, false);
