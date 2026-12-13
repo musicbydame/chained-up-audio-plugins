@@ -1,15 +1,8 @@
+import names from "../../displayNames.json";
 import type { CatalogPlugin } from "../lib/types";
 
 // productName is also the on-disk bundle and preset directory. Keep it stable.
-const displayNames: Record<string, string> = {
-  starburzt: "Bite",
-  chronoz: "Cadence",
-  implozion: "Inhale",
-  tranzit: "Recoil",
-  vaultz: "Stash",
-  umbra: "Velvet",
-  fuzion: "Weld",
-};
+const displayNames: Record<string, string> = names;
 
 export function displayName(id: string) {
   return displayNames[id] ?? id.toUpperCase();

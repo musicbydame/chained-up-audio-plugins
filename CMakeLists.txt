@@ -279,6 +279,11 @@ if(CHAINEDUP_BUILD_PLUGINS)
   set(editor_sources shared/ChainedUpTheme.cpp ${CHAINEDUP_MAC_SOURCES}
                      shared/ChainedUpPresets.cpp shared/ChainedUpV6.cpp)
 
+  # Share the Hub's display names while keeping bundle and preset paths stable.
+  set(names_file "${CMAKE_CURRENT_SOURCE_DIR}/hub/displayNames.json")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${names_file}")
+  file(READ "${names_file}" display_names)
+
   # Build each effect, its snapshot tool and any session tests from the same sources.
   function(cua_effect target code category)
     cmake_parse_arguments(FX "MIDI;FOCUS;STATE_TESTS" "PREFIX" "EXTRA_SOURCES;DEFS;LIBS;INCLUDES" ${ARGN})
@@ -287,6 +292,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     endif()
     string(TOLOWER "${target}" id)
     string(TOUPPER "${target}" product)
+    string(JSON display_name GET "${display_names}" "${id}")
     if(NOT FX_PREFIX)
       set(FX_PREFIX ${target})
     endif()
@@ -296,6 +302,8 @@ if(CHAINEDUP_BUILD_PLUGINS)
     endif()
     juce_add_plugin(${target}
       PRODUCT_NAME "${product}"
+      PLUGIN_NAME "${display_name}"
+      DESCRIPTION "${display_name}"
       COMPANY_NAME "Chained Up Audio"
       ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/${id}.png"
       BUNDLE_ID "com.chainedupaudio.${id}"
@@ -323,7 +331,7 @@ if(CHAINEDUP_BUILD_PLUGINS)
     target_link_libraries(${target} PRIVATE ${libs}
       PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
-    set(tool_defs ${defs} JucePlugin_Name="${product}" JUCE_MODAL_LOOPS_PERMITTED=1)
+    set(tool_defs ${defs} JucePlugin_Name="${display_name}" JUCE_MODAL_LOOPS_PERMITTED=1)
     juce_add_console_app(${target}Snapshot PRODUCT_NAME "${id}-snapshot")
     target_sources(${target}Snapshot PRIVATE plugins/${id}/tools/${id}-snapshot.cpp ${sources})
     target_include_directories(${target}Snapshot PRIVATE ${includes})
