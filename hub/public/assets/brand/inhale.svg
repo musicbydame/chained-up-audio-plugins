@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="202" height="64" viewBox="0 0 202 64" fill="#eef2f7">
+<svg xmlns="http://www.w3.org/2000/svg" width="204" height="64" viewBox="0 0 204 64" fill="#eef2f7">
 <title>inhale</title>
 <defs>
 <linearGradient id="ice" x1="0" x2=".45" y1="0" y2="1">
@@ -7,10 +7,10 @@
 <stop offset="1" stop-color="#295fff" />
 </linearGradient>
 </defs>
-<g transform="translate(-1.2800000000000011 -1.2800000000000011) scale(1.04)">
-<path fill-rule="evenodd" fill="url(#ice)" d="M7 58C21 52 24 38 24 26H40V58ZM32 3A9 9 0 1 1 31.99 3ZM45 26Q46 47 57 58H45Z" />
+<g transform="translate(0.64 0.64) scale(0.98)">
+<path fill-rule="evenodd" fill="url(#ice)" d="M19 9H45C54.39 9 62 16.61 62 26V38C62 47.39 54.39 55 45 55H19C9.61 55 2 47.39 2 38V26C2 16.61 9.61 9 19 9ZM14.5 49H49.5V30Q49.5 28 47.5 28H41.5Q39.5 28 39.5 30C37.5 43 30.5 49 14.5 49ZM39.5 20C39.5 22.76 41.74 25 44.5 25C47.26 25 49.5 22.76 49.5 20C49.5 17.24 47.26 15 44.5 15C41.74 15 39.5 17.24 39.5 20Z" />
 </g>
-<g transform="translate(10.8 3.456) scale(0.8421052631578947)">
+<g transform="translate(12.8 3.456) scale(0.8421052631578947)">
 <g transform="translate(-74 -187) scale(1)">
 <path transform="translate(163.00 237) scale(0.052 -0.052)" d="M57 500V0H162V500ZM110 557C151 557 180 588 180 630C180 672 151 702 110 702C69 702 40 672 40 630C40 588 69 557 110 557Z" />
 <path transform="translate(173.35 237) scale(0.052 -0.052)" d="M57 0H162V272C162 352 216 409 289 409C356 409 402 359 402 289V0H507V306C507 425 429 512 319 512C247 512 184 474 157 418L141 500H57Z" />
