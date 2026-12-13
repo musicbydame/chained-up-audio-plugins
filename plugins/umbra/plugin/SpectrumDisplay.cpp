@@ -9,8 +9,7 @@ namespace col = cua::v6::col;
 
 namespace {
 constexpr double kMinHz = 20.0, kMaxHz = 20000.0;
-constexpr float kW = 1160.0f;
-const Rectangle<float> PL { 48.0f, 44.0f, kW - 48.0f - 44.0f, 434.0f - 44.0f - 30.0f };
+const auto PL = v6::stagePlot();
 constexpr float kSpecTop = -6.0f, kSpecBot = -78.0f, kGrRange = 24.0f;
 
 float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
@@ -74,7 +73,9 @@ void SpectrumDisplay::toggleHold() {
 }
 void SpectrumDisplay::toggleFreeze() { isFrozen = !isFrozen; util.repaint(); gate.invalidate(); }
 
-void SpectrumDisplay::timerCallback() { if (Time::getMillisecondCounterHiRes() / 1000.0 - lastTick > 0.1) tick(); }
+void SpectrumDisplay::timerCallback() {
+    if (Time::getMillisecondCounterHiRes() / 1000.0 - lastTick > 0.1 && (getPeer() == nullptr || isShowing())) tick();
+}
 
 bool SpectrumDisplay::res() const { return raw(proc, ParamIDs::resOn) > 0.5f && raw(proc, ParamIDs::bypass) < 0.5f; }
 

@@ -36,6 +36,7 @@ private:
     std::vector<fuzion::ScopeFrame> ring = std::vector<fuzion::ScopeFrame>(kCap);
     cua::v6::WaveTrace waveTrace;
     int head = 0, filled = 0;
+    bool wasConstant = false;
     int stillRun = 0; // newest frames in a row identical to the one before (silence, settled gains)
     float scale = 0.0f; // eased vertical zoom
     float cohIn = -1.0f, cohOut = -1.0f;

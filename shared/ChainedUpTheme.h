@@ -91,6 +91,21 @@ void paintIcon(juce::Graphics&, Icon, juce::Rectangle<float> box, juce::Colour);
 } // namespace Cua
 
 namespace cua {
+// Quantise once at 60 Hz, including the timestamp jitter allowance. Otherwise
+// a 30 Hz lane can wake the compositor between two 60 Hz spectrum paints.
+struct FrameClock {
+    bool due(double t, double fps) {
+        const auto frame = (juce::int64) std::floor(t * 60.0 + 0.25);
+        if (frame == lastFrame) return false;
+        if (lastFrame >= 0 && fps < 60.0 && std::floor((double) lastFrame * fps / 60.0) == std::floor((double) frame * fps / 60.0))
+            return false;
+        lastFrame = frame;
+        return true;
+    }
+private:
+    juce::int64 lastFrame = -1;
+};
+
 // Drop-in for juce::VBlankAttachment capped at 60 fps: on 120 Hz+ displays every animated view
 // otherwise redraws on every refresh, doubling UI CPU for no visible gain. setFps() lowers the
 // cap (adaptive displays drop to 30 when nothing moves fast), and while the host app is not in
@@ -98,14 +113,10 @@ namespace cua {
 class VBlank60 {
 public:
     VBlank60(juce::Component* c, std::function<void(double)> cb)
-        : fn(std::move(cb)), vblank(c, [this](double t) {
-              // Fire on a shared time grid (slots of 1 / fps on the display clock), not a private
-              // phase: every view at the same rate then updates on the same refresh and the window
-              // sends one update to the compositor, instead of one per view on different refreshes.
-              const double fps = juce::Process::isForegroundProcess() ? wanted : juce::jmin(wanted, 30.0);
-              const auto slot = (juce::int64) std::floor(t * fps + 0.25); // + 0.25: vblank timestamp jitter
-              if (slot == lastSlot) return;
-              lastSlot = slot;
+        : fn(std::move(cb)), vblank(c, [this, c](double t) {
+              if (!c->isShowing()) return;
+              const double fps = (wanted <= 30.0 || juce::Process::isForegroundProcess()) ? wanted : 30.0;
+              if (!clock.due(t, fps)) return;
               fn(t);
           }) {}
     VBlank60(juce::Component* c, std::function<void()> cb)
@@ -116,7 +127,7 @@ public:
 private:
     std::function<void(double)> fn;
     double wanted = 60.0;
-    juce::int64 lastSlot = -1;
+    FrameClock clock;
     juce::VBlankAttachment vblank;
 };
 

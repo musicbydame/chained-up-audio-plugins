@@ -896,7 +896,7 @@ void stageFreqGrid(Graphics& g, Rectangle<float> pl, const std::function<float(d
         g.fillRect(x, pl.getY(), 1.0f, pl.getHeight());
         const String t = f >= 1000 ? String((int) (f / 1000)) + "k" : String((int) f);
         g.setFont(mono(10.5f));
-        g.setColour(Colour(0xff6a7383));
+        g.setColour(col::axis);
         g.drawSingleLineText(t, roundToInt(x + 0.5f), roundToInt(pl.getBottom() + 19), Justification::horizontallyCentred);
     }
     for (int d : { 10, 100, 1000, 10000 })
@@ -910,13 +910,13 @@ void stageFreqGrid(Graphics& g, Rectangle<float> pl, const std::function<float(d
 }
 
 void stageLine(Graphics& g, Rectangle<float> pl, float y, bool major) {
-    g.setColour(col::white(major ? 0.055f : 0.032f));
+    g.setColour(col::white(major ? 0.058f : 0.026f));
     g.fillRect(pl.getX(), std::round(y), pl.getWidth(), 1.0f);
 }
 
 void stageScale(Graphics& g, const String& t, float x, float y, Justification j, bool dim) {
     g.setFont(mono(10.5f));
-    g.setColour(Colour(dim ? 0xff454c59 : 0xff6a7383));
+    g.setColour(dim ? col::axis : col::ink2);
     g.drawSingleLineText(t, roundToInt(x), roundToInt(y + 4), j);
 }
 

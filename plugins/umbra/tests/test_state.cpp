@@ -2,6 +2,7 @@
 #include "ChainedUpState.h"
 #include "ChainedUpSpectrum.h"
 #include "ChainedUpV6.h"
+#include "ChainedUpWaveform.h"
 #include "../plugin/PluginProcessor.h"
 #include "TestHarness.h"
 
@@ -33,6 +34,25 @@ juce::MemoryBlock v5Session(float resOn, int stereo, int quality = 2) {
 }
 } // namespace
 
+TEST(slow_lanes_share_refreshes_with_fast_spectra) {
+    for (int hz : { 60, 90, 120, 144, 180, 240 }) {
+        cua::FrameClock fast, slow;
+        int spectra = 0, lanes = 0, redraws = 0;
+        fast.due(10.0, 60);
+        slow.due(10.0, 30);
+        for (int i = 1; i <= hz; ++i) {
+            const double t = 10.0 + (double) i / hz;
+            const bool a = fast.due(t, 60), b = slow.due(t, 30);
+            spectra += a;
+            lanes += b;
+            redraws += a || b;
+        }
+        CHECK(spectra == 60);
+        CHECK(lanes == 30);
+        CHECK(redraws == 60);
+    }
+}
+
 TEST(spectrum_motion_tracks_elapsed_time) {
     const float target[] = { -12, -84 };
     float slow[] = { -70, -20 }, fast[] = { -70, -20 };
@@ -57,6 +77,26 @@ TEST(spectrogram_stops_redrawing_once_silence_fills_the_history) {
     CHECK(image.push(silent, 2));
     CHECK(!image.push(silent, 2));
     CHECK(image.image().getPixelAt(0, 1).getAlpha() == 0);
+}
+
+TEST(waveform_layers_keep_signal_roles_and_clear_old_geometry) {
+    Juce j;
+    using namespace cua::v6;
+    WaveTrace wave;
+    auto render = [&](WaveRole role) {
+        juce::Image frame(juce::Image::ARGB, 32, 24, true);
+        juce::Graphics g(frame);
+        wave.paint(g, frame.getBounds().toFloat(), role);
+        return frame.getPixelAt(16, 6);
+    };
+    wave.add(2, 3, 21);
+    wave.add(30, 3, 21);
+    const auto active = render(WaveRole::active);
+    CHECK(active.getBlue() > active.getRed());
+    CHECK(active.getAlpha() > render(WaveRole::output).getAlpha());
+    CHECK(render(WaveRole::output).getAlpha() > render(WaveRole::input).getAlpha());
+    wave.clear();
+    CHECK(render(WaveRole::active).isTransparent());
 }
 
 TEST(fresh_instance_processes_with_v6_defaults) {

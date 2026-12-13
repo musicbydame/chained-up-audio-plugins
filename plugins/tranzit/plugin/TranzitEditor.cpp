@@ -11,7 +11,7 @@ namespace col = cua::v6::col;
 
 namespace {
 const Identifier kViewProp { "scopeView2" }; // 0 curve editor, 1 one bar, 2 two bars, 3 meter, 4 spectrum
-const Rectangle<float> kPlot { 48, 44, 1068, 360 };       // UMBRA's plot rect
+const auto kPlot = v6::stagePlot();
 const Rectangle<float> kMeterPlot = kPlot.withTrimmedRight(170);
 const Rectangle<float> kCurvePlot = kPlot.reduced(0, 8);  // end points stay easy to grab
 const Rectangle<float> kWaveLane = kPlot.reduced(0, 10);
@@ -135,6 +135,7 @@ void TranzitScope::addToHistory(const tranzit::ScopeFrame& f) {
 }
 
 void TranzitScope::setView(View v) {
+    if (view != v) gate.invalidate();
     view = v;
     grab = hover = Grab::None;
     repaint();
@@ -183,23 +184,26 @@ void TranzitScope::tick() {
     const bool heatMoved = view == View::Spectrum && spectrum.update();
 
     // lane zoom: the loudest peak in view fills most of its lane; grows at once, shrinks slowly
-    float kickPeak = 0.0f, bassPeak = 0.0f;
-    for (const auto& b : view == View::Curve ? fold : bins)
-        if (b.set) {
-            kickPeak = jmax(kickPeak, -b.kickMin, b.kickMax);
-            bassPeak = jmax(jmax(bassPeak, -b.inMin, b.inMax), jmax(-b.outMin, b.outMax));
-        }
     // shrink-back eases by elapsed time (tau 0.8 s), so it's the same speed at 60, 120 or 180 Hz
     const double nowZ = Time::getMillisecondCounterHiRes() / 1000.0;
     const float dtZ = lastZoomTime > 0.0 ? (float) jlimit(0.0, 0.1, nowZ - lastZoomTime) : 0.0f;
     lastZoomTime = nowZ;
-    const float grow = 1.0f - std::exp(-dtZ / 0.8f);
-    auto zoom = [grow](float& scale, float peak, float fill) {
-        const float want = fill / jmax(peak, 0.01f);
-        scale = (scale <= 0.0f || want < scale) ? want : scale + (want - scale) * grow; // 0 = not set yet
-    };
-    zoom(kickScale, kickPeak, 0.95f);
-    zoom(bassScale, bassPeak, 0.8f); // a little smaller than the kick, so the kick reads around it
+    const bool waves = view == View::Curve || view == View::Timeline;
+    if (waves) {
+        float kickPeak = 0.0f, bassPeak = 0.0f;
+        for (const auto& b : view == View::Curve ? fold : bins)
+            if (b.set) {
+                kickPeak = jmax(kickPeak, -b.kickMin, b.kickMax);
+                bassPeak = jmax(jmax(bassPeak, -b.inMin, b.inMax), jmax(-b.outMin, b.outMax));
+            }
+        const float grow = 1.0f - std::exp(-dtZ / 0.8f);
+        auto zoom = [grow](float& scale, float peak, float fill) {
+            const float want = fill / jmax(peak, 0.01f);
+            scale = (scale <= 0.0f || want < scale) ? want : scale + (want - scale) * grow; // 0 = not set yet
+        };
+        zoom(kickScale, kickPeak, 0.95f);
+        zoom(bassScale, bassPeak, 0.8f); // a little smaller than the kick, so the kick reads around it
+    }
 
     // Identical frames land in the same bins (the playhead isn't moving), so the curve and
     // timeline views only change with new frames. The meter history (3 s) keeps scrolling a while after the last change.
@@ -211,11 +215,15 @@ void TranzitScope::tick() {
     const float meters[] = { mIn.level, mIn.peak, mOut.level, mOut.peak, mKick.level, mKick.peak, mCut.level, mCut.peak };
     static_assert(sizeof(tranzit::CurvePoint) == 3 * sizeof(float));
     gate.begin();
-    gate.track(meters, 8, 0.05f, -100.0f);
-    gate.track(&kickScale, 1, 1e-3f * kickScale);
-    gate.track(&bassScale, 1, 1e-3f * bassScale);
-    gate.track(&shape.pts[0].t, 3 * shape.count, 1e-5f);
-    gate.value(shape.count);
+    if (view == View::Meter) gate.track(meters, 8, 0.05f, -100.0f);
+    if (waves) {
+        gate.track(&kickScale, 1, 1e-3f * kickScale);
+        gate.track(&bassScale, 1, 1e-3f * bassScale);
+    }
+    if (view == View::Curve) {
+        gate.track(&shape.pts[0].t, 3 * shape.count, 1e-5f);
+        gate.value(shape.count);
+    }
     gate.value(params);
     gate.value((int) view);
     gate.value(proc.sidechainConnected()); // legend and hints
@@ -226,9 +234,10 @@ void TranzitScope::tick() {
         for (const float* a : { spectrum.in, spectrum.out, spectrum.kick, spectrum.peak, spectrum.cut })
             gate.track(a, TzSpectrum::kPoints, 0.05f, -97.0f);
     const bool scrolling = (view == View::Meter && still < 3.2) || heatMoved;
+    const bool scopeMoved = framesMoved && view != View::Spectrum;
     // UMBRA's frame rate: 60 fps while something moves fast or the mouse is in, else 30 (easing is time-based)
-    vblank.setFps(rate.fps(nowZ, framesMoved || gate.motion() > 10.0f || hoverPos.x >= 0.0f || grab != Grab::None));
-    if (gate.end() || framesMoved || scrolling) repaint();
+    vblank.setFps(rate.fps(nowZ, scopeMoved || gate.motion() > 10.0f || hoverPos.x >= 0.0f || grab != Grab::None));
+    if (gate.end() || scopeMoved || scrolling) repaint();
 }
 
 // ------------------------------------------------------------------------------------ paint

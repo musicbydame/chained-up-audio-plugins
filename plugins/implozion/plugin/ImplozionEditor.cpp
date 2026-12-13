@@ -289,7 +289,7 @@ void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const s
     using implozion::kSpecCols;
     using implozion::kSpecPoints;
     const auto lane = spectrumLane();
-    const auto p = lane.withTrimmedTop(16.0f).withTrimmedBottom(14.0f);
+    const auto p = v6::stagePlot(lane.getY() + 16.0f, lane.getHeight() - 36.0f);
     if (p.getHeight() < 30.0f || (int) db.size() != kSpecPoints) return;
     const float lmin = std::log(20.0f), lspan = std::log(20000.0f) - lmin;
     auto xOf = [&](float hz) { return p.getX() + (std::log(jmax(hz, 1.0f)) - lmin) / lspan * p.getWidth(); };
@@ -320,14 +320,16 @@ void RiserView::paintSpectrum(Graphics& g, const std::vector<float>& db, const s
     }
 
     v6::stageFreqGrid(g, p, xOf);
+    for (float v = top - 24.0f; v > bottom; v -= 24.0f) {
+        v6::stageLine(g, p, yOf(v), false);
+        v6::stageScale(g, String(roundToInt(v)), p.getRight() + 6, yOf(v), Justification::centredLeft, true);
+    }
     g.saveState();
     g.reduceClipRegion(p.toNearestInt());
     g.setImageResamplingQuality(Graphics::highResamplingQuality);
     g.setOpacity(cua::spec::heatOpacity);
     g.drawImage(spectrogram, p);
     g.setOpacity(1.0f);
-    for (float v = top - 24.0f; v > bottom; v -= 24.0f)
-        v6::stageLine(g, p, yOf(v), false);
 
     // low cut marker
     const float lc = proc.apvts.getRawParameterValue(IzIds::lowCut)->load();

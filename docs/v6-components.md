@@ -44,18 +44,23 @@ middle knob row y 546.5 (557.5 with a 26 px toggle row at y 520 above it); right
 
 ## Stage (each plug-in's own display, drawn the V6 way)
 
-- Background `col::well`, 1 px `col::line` at the bottom. Plot rect for a full-height log-frequency
-  display: `{ 48, 44, 1068, 360 }` (STARBURZT: `{ 48, 44, 1068, 258 }` plus a lane under it).
-- Static parts into a cached image at device scale (see `paintStatic` in UMBRA / STARBURZT):
-  `stageFreqGrid`, `stageLine`, `stageScale`, `legend(g, 18, 13, {...})`.
-- Curves: `smoothLines` (never cubic `Path`s), base contours in grey, then
-  `PocketGlow::paint(..., act)` for cut/boost light including the output line's halo, and
-  `strokeGlowCurve(g, plot, xs, ys, act, n, width, halo)` for lit curves (act 0..1 per point: where
-  the plug-in is working; halo false for the curve PocketGlow already lit). `strokeGlow` is for a
-  fixed, fully lit path. `pill` for readouts.
-- Non-spectral displays (waveforms, steps, browsers): same well, grid lines `white(.026/.058)`,
-  mono 10.5 labels `#6a7383`, cryo `#48beff` for what is active, white core for the main trace.
-- Keep `VBlank60`, `AdaptiveRate`, `RedrawGate` and the static cache. Nothing redraws when still.
+- Use `col::well` with a 1 px `col::line` bottom border. Cache static parts at device scale.
+  Draw the legend at (18, 13) and use `stageLine`, `stageScale` and `stageFreqGrid`.
+  Axis labels use 10.5 px mono in `col::axis` or `col::ink2`.
+- `stagePlot(y, height)` gives every 20 Hz–20 kHz spectrum the same x range (48–1116).
+  Keep the vertical scale, analysis resolution, gain and range controls specific to the effect.
+- For live spectra use `spec::SpectrumEase` with elapsed seconds (25 ms rise, 140 ms fall).
+  Apply `spec::smoothDisplay` only to the display data. Draw contours and activity with
+  `litSpectrum`, then add effect-specific overlays. Use `smoothLines` for curves,
+  `strokeGlowCurve` for activity and `pill` for readouts.
+- Use `spec::SpectroImage` for scrolling history or `spec::heatLut()` for precomputed rows.
+  Both use `spec::heatOpacity`. Colours in the table are already premultiplied.
+- Use `WaveTrace`, `timeGridLine` and `playhead` from `ChainedUpWaveform.h`.
+  Input is dim silver, output is bright silver, and active signals use cryo.
+  Keep sample positions, time divisions, RMS, and editing handles in each editor.
+- Use `VBlank60` for motion. Target 60 fps during playback or fast movement and 30 for
+  slow movement. Use `RedrawGate` or compare visible positions before repainting.
+  A settled display should stop drawing even if the host keeps sending silent buffers.
 
 ## Presets, A/B and undo in plug-ins that had none (TRANZIT, VAULTZ)
 

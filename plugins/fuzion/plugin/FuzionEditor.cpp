@@ -32,7 +32,7 @@ FzScope::FzScope(FuzionAudioProcessor& p) : proc(p) {
 }
 
 Rectangle<float> FzScope::wavesArea() const { return { 20, 39, (float) getWidth() - 40, 132 }; }
-Rectangle<float> FzScope::spectrumArea() const { return { 20, 205, (float) getWidth() - 66, 112 }; }
+Rectangle<float> FzScope::spectrumArea() const { return v6::stagePlot(205, 112); }
 Rectangle<float> FzScope::gainsArea() const { return { 20, 366, (float) getWidth() - 40, 52 }; }
 
 int FzScope::framesShown() const {
@@ -56,12 +56,13 @@ void FzScope::tick(double now) {
     filled = jmin(kCap, filled + got);
     // A host that is stopped still sends blocks, so frames keep arriving. Once every frame in view
     // is the same (silence, gains settled), scrolling draws the identical picture.
-    static_assert(sizeof(fuzion::ScopeFrame) == 11 * sizeof(float));
     for (int i = jmin(got, kCap); i > 0; --i) {
-        const auto* a = &ring[(size_t) ((head - i + kCap) % kCap)].subMin;
-        const auto* b = &ring[(size_t) ((head - i - 1 + kCap) % kCap)].subMin;
-        bool same = true;
-        for (int j = 0; j < 11 && same; ++j) same = std::abs(a[j] - b[j]) < 1e-5f;
+        const auto& a = ring[(size_t) ((head - i + kCap) % kCap)];
+        const auto& b = ring[(size_t) ((head - i - 1 + kCap) % kCap)];
+        const bool same = a.subMin == b.subMin && a.subMax == b.subMax && a.topMin == b.topMin && a.topMax == b.topMax
+                       && a.subInMin == b.subInMin && a.subInMax == b.subInMax && a.topInMin == b.topInMin && a.topInMax == b.topInMax
+                       && std::abs(a.subGainDb - b.subGainDb) < 1e-5f && std::abs(a.topGainDb - b.topGainDb) < 1e-5f
+                       && std::abs(a.glueDb - b.glueDb) < 1e-5f;
         stillRun = same ? jmin(stillRun + 1, kCap) : 0;
     }
     const auto& m = proc.meters();
@@ -72,18 +73,22 @@ void FzScope::tick(double now) {
 
     // vertical zoom: loudest peak in view fills ~90% of the lane; zooms out fast, in slowly
     const int frames = jmin(filled, framesShown());
-    float peak = 1e-4f;
-    for (int i = 0; i < frames; ++i) {
+    // A constant window needs only its newest column. Keep the final redraw
+    // when the last different column leaves the window.
+    const bool constant = stillRun >= frames;
+    const bool wavesMoved = got > 0 && (!constant || !wasConstant);
+    wasConstant = constant;
+    float peak = 0.0f;
+    for (int i = 0; i < (constant ? jmin(1, frames) : frames); ++i) {
         const auto& f = ring[(size_t) ((head - 1 - i + kCap) % kCap)];
         peak = jmax(peak, std::abs(f.subMin), std::abs(f.subMax),
-                    jmax(std::abs(f.topMin), std::abs(f.topMax), std::abs(f.subInMax), std::abs(f.topInMax)));
+                    jmax(std::abs(f.topMin), std::abs(f.topMax), jmax(-f.subInMin, f.subInMax), jmax(-f.topInMin, f.topInMax)));
     }
-    const float want = 0.9f / peak;
+    const float want = 0.9f / jmax(peak, 1e-4f);
     const float oldScale = scale;
     scale = scale <= 0.0f ? want : scale + (want - scale) * k(want < scale ? 0.06f : 0.55f);
     const bool specMoved = updateSpectrum(dt);
     // nothing visibly new and zoom settled: keep the last picture without burning CPU
-    const bool wavesMoved = got > 0 && stillRun < frames;
     const bool cohMoved = std::abs(cohIn - oldCohIn) > 1e-3f || std::abs(cohOut - oldCohOut) > 1e-3f;
     const float crossover = proc.apvts.getRawParameterValue(FzIds::xover)->load();
     const float bridge = proc.apvts.getRawParameterValue(FzIds::bridge)->load();
@@ -95,13 +100,14 @@ void FzScope::tick(double now) {
         repaint();
         return;
     }
-    if (wavesMoved || std::abs(scale - oldScale) > 1e-3f * scale)
+    if (wavesMoved || (peak > 0.0f && std::abs(scale - oldScale) > 1e-3f * scale))
         repaint(wavesArea().getSmallestIntegerContainer());
     if (wavesMoved)
         repaint(gainsArea().getSmallestIntegerContainer());
     // the spectrum at UMBRA's rate: 60 fps while it moves fast, else 30 (the waves keep scrolling at 60)
     specPending = specPending || specMoved || markersMoved;
-    const bool specFast = specRate.fps(now, specGate.motion() > 10.0f || markersMoved) > 30.0;
+    const bool specFast = specRate.fps(now, (specMoved && specGate.motion() > 10.0f) || markersMoved) > 30.0;
+    vblank.setFps(wavesMoved || specFast ? 60.0 : 30.0);
     if (specPending && (specFast || now - lastSpecPaint > 1.0 / 30.0 - 0.004)) {
         repaint(spectrumArea().getSmallestIntegerContainer());
         specPending = false;

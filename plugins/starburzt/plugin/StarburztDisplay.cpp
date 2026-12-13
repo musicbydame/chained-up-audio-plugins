@@ -10,7 +10,7 @@ constexpr double kMinHz = 20.0, kMaxHz = 20000.0;
 constexpr double kChangeRange = 20.0;  // full depth: half the plot height
 constexpr double kSpecTop = 0.0, kSpecBottom = -96.0;
 // the stage (1158 x 434): UMBRA's plot margins, the activity lane under the frequency labels
-const Rectangle<float> kPlot { 48, 44, 1068, 258 }, kLane { 48, 334, 1068, 70 };
+const auto kPlot = v6::stagePlot(44, 258), kLane = v6::stagePlot(334, 70);
 
 float activityOf(float changeDb) { return jlimit(0.0f, 1.0f, std::abs(changeDb) / 4.5f); }
 
@@ -31,7 +31,7 @@ StarburztDisplay::StarburztDisplay(StarburztProcessor& p)
 StarburztDisplay::~StarburztDisplay() { stopTimer(); }
 
 void StarburztDisplay::timerCallback() {
-    if (Time::getMillisecondCounterHiRes() / 1000.0 - lastTick > 0.1) tick();
+    if (Time::getMillisecondCounterHiRes() / 1000.0 - lastTick > 0.1 && (getPeer() == nullptr || isShowing())) tick();
 }
 
 bool StarburztDisplay::boostMode() const { return proc.apvts.getRawParameterValue(SbIDs::mode)->load() > 0.5f; }
@@ -275,8 +275,7 @@ void StarburztLane::paint(Graphics& g) {
     g.setColour(col::line);
     g.drawRect(box, 1.0f);
     const auto ln = box.reduced(2.0f);
-    g.setColour(col::white(0.032f));
-    g.fillRect(ln.getX(), std::round(ln.getCentreY()), ln.getWidth(), 1.0f);
+    v6::stageLine(g, ln, ln.getCentreY(), true);
 
     // input level (mirrored) and the change on top of it
     const bool boost = proc.apvts.getRawParameterValue(SbIDs::mode)->load() > 0.5f;

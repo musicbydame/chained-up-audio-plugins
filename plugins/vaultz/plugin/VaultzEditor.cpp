@@ -367,12 +367,15 @@ void WaveformWellComponent::reload() {
         layerScale_ = 0.0f; // redraw the cached layers
     }
     playhead_ = proc_.uiState().playheadNorm.load(std::memory_order_relaxed);
+    headVisible_ = playhead_ > 0.001f || proc_.uiState().playing.load(std::memory_order_relaxed);
     repaint();
 }
 
 void WaveformWellComponent::tick() {
     const float ph = proc_.uiState().playheadNorm.load(std::memory_order_relaxed);
-    if (std::abs(ph - playhead_) * waveRect().getWidth() < 0.5f) return;
+    const bool visible = ph > 0.001f || proc_.uiState().playing.load(std::memory_order_relaxed);
+    if (visible == headVisible_ && std::abs(ph - playhead_) * waveRect().getWidth() < 0.5f) return;
+    headVisible_ = visible;
     const float from = playheadX();
     playhead_ = ph;
     const float to = playheadX();
@@ -404,7 +407,7 @@ void WaveformWellComponent::paint(Graphics& g) {
         const float scale = jmax(1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
         if (std::abs(scale - layerScale_) > 1e-3f) renderLayers(scale);
         const auto toBox = AffineTransform::scale(1.0f / layerScale_);
-        const bool showHead = playhead_ > 0.001f || proc_.uiState().playing.load(std::memory_order_relaxed);
+        const bool showHead = headVisible_;
         const float x = showHead ? playheadX() : 0.0f;
         g.setOpacity(1.0f);
         for (const bool played : { false, true }) {

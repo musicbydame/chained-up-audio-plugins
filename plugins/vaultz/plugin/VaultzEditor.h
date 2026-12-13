@@ -107,6 +107,7 @@ private:
     juce::Image idle_, lit_; // the whole waveform unplayed / played, at device scale
     float layerScale_ = 0.0f;
     float playhead_ = 0.0f;
+    bool headVisible_ = false;
     bool dropHover_ = false;
 };
 

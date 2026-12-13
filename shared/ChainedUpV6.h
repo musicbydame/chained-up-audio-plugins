@@ -27,6 +27,7 @@ inline const juce::Colour page { 0xff0b0c10 }, chassis { 0xff0b0d11 }, well { 0x
 // literals, not Colours::white.withAlpha(): that is another TU's static, maybe unset at our static init
 inline const juce::Colour line { 0x16ffffff }, lineHi { 0x29ffffff }; // white .085 / .16
 inline const juce::Colour ink1 { 0xffeef2f7 }, ink2 { 0xff9aa3b2 }, ink3 { 0xff626b7b }, ink4 { 0xff3c4350 };
+inline const juce::Colour axis { 0xff828c9d };
 inline const juce::Colour cryo { 0xff48beff }, cryoHi { 0xffc4ecff };
 inline juce::Colour cryoA(float a) { return cryo.withAlpha(a); }
 inline juce::Colour white(float a) { return juce::Colours::white.withAlpha(a); }
@@ -68,6 +69,11 @@ juce::Path icon(const char* svgPathData);
 // box is 273 x 46 in UMBRA. hold / ceiling: 0..1 marks, < 0 for none.
 void meterBar(juce::Graphics&, juce::Rectangle<float> box, const juce::String& label, const juce::String& value, float fill,
               float hold, float ceiling, const juce::StringArray& scale);
+
+// Keep the same horizontal frequency registration across full and stacked plots.
+inline juce::Rectangle<float> stagePlot(float y = 44, float height = 360) {
+    return { 48, y, 1068, height };
+}
 
 // .stage on a 20 Hz..20 kHz log axis: minor / major frequency lines, labels under the plot,
 // decade ticks on its floor. Horizontal lines and side scales are each display's own (stageLine,

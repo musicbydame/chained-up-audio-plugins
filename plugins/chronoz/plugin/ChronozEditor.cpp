@@ -187,8 +187,8 @@ void WarpView::paintBackdrop(Graphics& g) {
         v6::timeGridLine(g, x, ruler.getBottom(), wave.getBottom(), isBar);
 
         if (isBar && x + 16.0f <= ruler.getRight()) {
-            g.setColour(v6::col::ink2);
-            g.setFont(v6::mono(10.5f, 500));
+            g.setColour(v6::col::axis);
+            g.setFont(v6::mono(10.5f));
             g.drawText(String(b / 4 + 1), Rectangle<float>(x + 7.0f, ruler.getY(), 24.0f, ruler.getHeight()),
                        Justification::centredLeft, false);
         }
