@@ -15,69 +15,69 @@ The Hub requires Apple Silicon. The plug-ins run on Apple Silicon and Intel. The
 2. Choose **Activate Key → Request Code**. Send the email, then activate with the same address and the code you receive.
 3. Install the plug-ins you want. Rescan VST3 in Live or FL Studio, or restart Logic for AU.
 
-The [Studio V6](docs/v6-components.md) screenshots below show development builds. For the public v2.0.6 release, see the [Studio V5 gallery](docs/mockups/studio-v5/screenshots/4k).
+Screenshots show v3.0.3. Hosts list the plug-ins in lowercase (velvet, recoil, ...). The bundle files keep their original names (UMBRA, TRANZIT, ...), so saved projects still load.
 
 | Plug-in | What it does |
 |---|---|
-| [**UMBRA**](#umbra) | Multiband resonance suppressor |
-| [**TRANZIT**](#tranzit) | Kick/bass ducker with a drawable curve |
-| [**FUZION**](#fuzion) | Glues sub and mid bass together |
-| [**IMPLOZION**](#implozion) | Builds a reverse-reverb swell into a hit |
-| [**STARBURZT**](#starburzt) | Softens or boosts attacks by frequency |
-| [**CHRONOZ**](#chronoz) | Fits a vocal to your project tempo |
-| [**VAULTZ**](#vaultz) | Sample library organizer for Splice & iCloud Drive |
+| [**Velvet**](#velvet) | Multiband resonance suppressor |
+| [**Recoil**](#recoil) | Kick/bass ducker with a drawable curve |
+| [**Weld**](#weld) | Glues sub and mid bass together |
+| [**Inhale**](#inhale) | Builds a reverse-reverb swell into a hit |
+| [**Bite**](#bite) | Softens or boosts attacks by frequency |
+| [**Cadence**](#cadence) | Fits a vocal to your project tempo |
+| [**Stash**](#stash) | Sample library organizer for Splice & iCloud Drive |
 
 ### Chained Up Audio Hub
 
 Install and update individual plug-ins here. Select a card to preview the plug-in in the shared Frost interface.
 
-![Hub design mockup](docs/images/hub.png)
+![Chained Up Audio Hub](docs/images/hub.png)
 
-### UMBRA
+### Velvet
 
 Turn down harsh resonances as they appear. Use the low and high cuts to keep the processing inside the range you want.
 
-![UMBRA](docs/images/umbra.png)
+![Velvet](docs/images/umbra.png)
 
-### TRANZIT
+### Recoil
 
-Put TRANZIT on the bass and route the kick to its sidechain. Draw the ducking curve and set how much of the low end moves. For zero lookahead, choose **Off** in Audio mode. Sync follows the song tempo without a sidechain.
+Put Recoil on the bass and route the kick to its sidechain. Draw the ducking curve and set how much of the low end moves. For zero lookahead, choose **Off** in Audio mode. Sync follows the song tempo without a sidechain.
 
-![TRANZIT](docs/images/tranzit.png)
+![Recoil](docs/images/tranzit.png)
 
-### FUZION
+### Weld
 
 Use it on a bass group for linked compression. For separate layers, feed the sub to the main input and the mid bass to the sidechain. Use phase alignment and the cohesion meter to check how the layers move together.
 
-![FUZION](docs/images/fuzion.png)
+![Weld](docs/images/fuzion.png)
 
-### IMPLOZION
+### Inhale
 
 **Drop a sample** to build a reverse-reverb swell without delaying the track. Preview it, trigger it with MIDI, or drag out a WAV. The MIDI note starts the swell, so place it before the hit. Keep the original sound file in place for session recall.
 
 **Live Listen** adds several seconds of delay to build swells from incoming hits. Leave it off when working with dropped samples.
 
-![IMPLOZION](docs/images/implozion.png)
+![Inhale](docs/images/implozion.png)
 
-### STARBURZT
+### Bite
 
 Boost attacks for punch or turn them down to tame clicks. Set the low and high cuts to leave the rest of the spectrum alone.
 
-![STARBURZT](docs/images/starburzt.png)
+![Bite](docs/images/starburzt.png)
 
-### CHRONOZ
+### Cadence
 
 Drop a vocal and choose the target tempo. Check the estimated downbeat against the click. Double-click to add warp markers, drag to adjust timing, or right-click to remove one. Drag the rendered WAV into Live with Warp off.
 
-![CHRONOZ](docs/images/chronoz.png)
+![Cadence](docs/images/chronoz.png)
 
-### VAULTZ
+### Stash
 
-Insert VAULTZ as an audio effect on a spare track. Add Splice, iCloud Drive or local folders. Browse by pack, loop or one-shot, then narrow the sound with tags like **Punchy** or **Wide**. Audition in time and drag the sample onto a track.
+Insert Stash as an audio effect on a spare track. Add Splice, iCloud Drive or local folders. Browse by pack, loop or one-shot, then narrow the sound with tags like **Punchy** or **Wide**. Audition in time and drag the sample onto a track.
 
-VAULTZ uses names first and can estimate tags from local WAV or AIFF audio. Use Re-Tag to correct a guess. Cloud-only files can be indexed by name. Download them before auditioning or analyzing the sound.
+Stash uses names first and can estimate tags from local WAV or AIFF audio. Use Re-Tag to correct a guess. Cloud-only files can be indexed by name. Download them before auditioning or analyzing the sound.
 
-![VAULTZ](docs/images/vaultz.png)
+![Stash](docs/images/vaultz.png)
 
 ---
 
