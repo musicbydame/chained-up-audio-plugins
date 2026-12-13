@@ -19,7 +19,6 @@ export interface CatalogPlugin {
   supportsPresets: boolean;
   cmakeTarget: string;
   auCmakeTarget?: string | null;
-  iconPath: string;
   previewPath: string;
 }
 

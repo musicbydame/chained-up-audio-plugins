@@ -20,7 +20,6 @@
       "formats": ["vst3", "au"],
       "supportsPresets": true,
       "cmakeTarget": "Umbra",
-      "iconPath": "/assets/icons/umbra.png",
       "previewPath": "/assets/previews/umbra.png"
     },
     {
@@ -38,7 +37,6 @@
       "formats": ["vst3", "au"],
       "supportsPresets": false,
       "cmakeTarget": "Tranzit",
-      "iconPath": "/assets/icons/tranzit.png",
       "previewPath": "/assets/previews/tranzit.png"
     },
     {
@@ -56,7 +54,6 @@
       "formats": ["vst3", "au"],
       "supportsPresets": true,
       "cmakeTarget": "Fuzion",
-      "iconPath": "/assets/icons/fuzion.png",
       "previewPath": "/assets/previews/fuzion.png"
     },
     {
@@ -74,7 +71,6 @@
       "formats": ["vst3", "au"],
       "supportsPresets": true,
       "cmakeTarget": "Implozion",
-      "iconPath": "/assets/icons/implozion.png",
       "previewPath": "/assets/previews/implozion.png"
     },
     {
@@ -92,7 +88,6 @@
       "formats": ["vst3", "au"],
       "supportsPresets": true,
       "cmakeTarget": "Starburzt",
-      "iconPath": "/assets/icons/starburzt.png",
       "previewPath": "/assets/previews/starburzt.png"
     },
     {
@@ -110,7 +105,6 @@
       "formats": ["vst3", "au"],
       "supportsPresets": true,
       "cmakeTarget": "Chronoz",
-      "iconPath": "/assets/icons/chronoz.png",
       "previewPath": "/assets/previews/chronoz.png"
     },
     {
@@ -128,7 +122,6 @@
       "formats": ["vst3", "au"],
       "supportsPresets": false,
       "cmakeTarget": "Vaultz",
-      "iconPath": "/assets/icons/vaultz.png",
       "previewPath": "/assets/previews/vaultz.png"
     }
   ]

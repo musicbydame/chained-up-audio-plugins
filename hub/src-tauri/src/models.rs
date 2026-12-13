@@ -67,7 +67,6 @@ pub struct CatalogPlugin {
     pub supports_presets: bool,
     pub cmake_target: String,
     pub au_cmake_target: Option<String>,
-    pub icon_path: String,
     pub preview_path: String,
 }
 

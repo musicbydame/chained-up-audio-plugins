@@ -53,16 +53,6 @@ bool isMonoFace(const juce::Font&);    // true for the caption face
 juce::Font css(float px, int weight = 400, float trackingEm = 0.0f);
 
 // ---- painting helpers, shared by every editor
-// Plate background, sidebar of width sideW, its edge, and corner rivets.
-void paintChassis(juce::Graphics&, juce::Rectangle<int> bounds, int sideW);
-// The plug-in's icon (looked up by name; the CU monogram if it has none), name and subtitle at the
-// top of the sidebar.
-void paintBrand(juce::Graphics&, const juce::String& name, const juce::String& subtitle, float y = 20.0f, int sideW = 250);
-// The plug-in's icon (UMBRA, TRANZIT, ...), or the CU monogram for an unknown name.
-juce::Image pluginIcon(const juce::String& name);
-// "CHAINED UP AUDIO" (Bolden Display) x the DAME star, centred in the free stretch of a bottom bar;
-// the words are dropped if the stretch is too narrow.
-void paintMakerMark(juce::Graphics&, juce::Rectangle<float> gap);
 // Section card: raised plate, hairline edge and the accent tick on its top-left corner.
 void paintCard(juce::Graphics&, juce::Rectangle<float>, bool tick = true);
 // Recessed well (displays, readouts) with its frame.
