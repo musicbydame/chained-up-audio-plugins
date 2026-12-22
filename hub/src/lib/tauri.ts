@@ -35,6 +35,10 @@ export async function uninstallPlugin(
   return invoke<void>("uninstall_plugin", { pluginId, formats });
 }
 
+export async function restartHub(): Promise<void> {
+  return invoke<void>("restart_hub");
+}
+
 export async function refreshAuCache(): Promise<void> {
   return invoke<void>("refresh_au_cache");
 }

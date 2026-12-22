@@ -10,6 +10,9 @@ interface Props {
   busy: boolean;
   onReveal: (target: FinderTarget) => void;
   onRefreshAuCache: () => Promise<void>;
+  version: string | null;
+  updateStatus: string | null;
+  onCheckForUpdates: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -18,6 +21,9 @@ export function SuiteView({
   busy,
   onReveal,
   onRefreshAuCache,
+  version,
+  updateStatus,
+  onCheckForUpdates,
   onNotify,
 }: Props) {
   const handleExportZip = async () => {
@@ -55,6 +61,18 @@ export function SuiteView({
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <header className="screen-header" style={{ marginBottom: 4 }}>
         <h1 className="screen-title">Settings</h1>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span className="card-meta">{version && `Hub v${version}`}</span>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy || updateStatus !== null}
+            onClick={onCheckForUpdates}
+          >
+            <RefreshCw size={14} />
+            {updateStatus ?? "Check for Updates"}
+          </button>
+        </div>
       </header>
 
       <section className="card">

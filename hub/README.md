@@ -8,6 +8,12 @@ Change the package version in [Cargo.toml](src-tauri/Cargo.toml) and refresh Car
 
 [The catalog](catalog.json) lists the products and build targets. Rebuild the Hub after editing it. Each target supplies both AU and VST3 unless the product specifies a separate `auCmakeTarget`.
 
+## Updates
+
+The Hub checks the latest GitHub release at launch, downloads a newer version in the background and swaps itself in. **Restart to Update** opens it, and each plug-in then shows **Update**. **Settings → Check for Updates** checks on demand.
+
+`tools/package-prerelease.sh` makes the three files every release needs: the ZIP, `ChainedUpAudioHub-aarch64.app.tar.gz` and `latest.json`. Updates are signed with `~/.config/chained-up-hub-dev/updater.key`. Back that key up: without it, installed Hubs reject every future update.
+
 ## Features
 
 - **Plugins View (`⌘1`)**: Automatically scans `~/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/Components`, reads `Contents/Info.plist` versions, displays entitlement & install status, lets you selectively install/update/uninstall `VST3` and `AU` bundles, and previews each plugin UI.

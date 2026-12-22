@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrent } from "@tauri-apps/plugin-deep-link";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import type {
   FinderTarget,
   NavScreen,
@@ -16,6 +17,7 @@ import {
   isTauriRuntime,
   refreshAuCache,
   requestFriendLicense,
+  restartHub,
   revealInFinder,
   startTrial,
   uninstallPlugin,
@@ -43,6 +45,11 @@ export function App() {
 
   const [licenseModalOpen, setLicenseModalOpen] = useState(false);
   const [licenseModalPlugin, setLicenseModalPlugin] = useState<string | null>(null);
+
+  const checking = useRef(false);
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+  const [downloaded, setDownloaded] = useState<Update | null>(null);
+  const [restartVersion, setRestartVersion] = useState<string | null>(null);
 
   const lic = suite?.licenseSummary;
   const licensed = !!lic && lic.licensePresent && lic.signatureValid && lic.machineMatch;
@@ -96,6 +103,48 @@ export function App() {
       unlisten?.();
     };
   }, []);
+
+  const checkForUpdates = useCallback(async (manual: boolean) => {
+    if (checking.current) return;
+    checking.current = true;
+    setUpdateStatus("Checking…");
+    try {
+      const update = await check();
+      if (update) {
+        setUpdateStatus(`Downloading v${update.version}…`);
+        await update.download();
+        setDownloaded(update);
+        return; // stays "checking" so nothing downloads twice
+      }
+      if (manual) notify("The Hub is up to date");
+    } catch (e) {
+      if (manual) notify(`Couldn't update: ${e}`);
+    }
+    checking.current = false;
+    setUpdateStatus(null);
+  }, [notify]);
+
+  useEffect(() => {
+    if (isTauriRuntime() && !import.meta.env.DEV) checkForUpdates(false);
+  }, [checkForUpdates]);
+
+  // Swapping the app also swaps the plug-ins inside it, so wait until none is being installed.
+  useEffect(() => {
+    if (!downloaded || busy) return;
+    setDownloaded(null);
+    setBusy(true);
+    downloaded
+      .install()
+      .then(() => setRestartVersion(downloaded.version))
+      .catch((e) => {
+        checking.current = false;
+        notify(`Couldn't update: ${e}`);
+      })
+      .finally(() => {
+        setUpdateStatus(null);
+        setBusy(false);
+      });
+  }, [downloaded, busy, notify]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -244,6 +293,17 @@ export function App() {
         </nav>
 
         <div className="header-right">
+          {restartVersion && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              title={`Hub v${restartVersion} is installed`}
+              onClick={() => restartHub()}
+            >
+              Restart to Update
+            </button>
+          )}
           <button
             type="button"
             className="btn"
@@ -305,6 +365,9 @@ export function App() {
             busy={busy}
             onReveal={handleReveal}
             onRefreshAuCache={handleRefreshAuCache}
+            version={version}
+            updateStatus={restartVersion ? `Restart to use v${restartVersion}` : updateStatus}
+            onCheckForUpdates={() => checkForUpdates(true)}
             onNotify={notify}
           />
         )}

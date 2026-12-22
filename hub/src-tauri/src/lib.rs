@@ -211,6 +211,12 @@ async fn build_plugin_local(plugin_id: Option<String>) -> Result<BuildReport, St
     .map_err(|e| format!("cmake task error: {e}"))?
 }
 
+/// Opens the version the updater just swapped in.
+#[tauri::command]
+fn restart_hub(app: tauri::AppHandle) {
+    app.restart();
+}
+
 fn parse_activate_plugin_from_url(url_str: &str) -> Option<String> {
     // Handles chainedup://activate?plugin=velvet
     let lower = url_str.to_ascii_lowercase();
@@ -232,6 +238,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
@@ -265,6 +272,7 @@ pub fn run() {
             export_presets_zip,
             run_auval,
             build_plugin_local,
+            restart_hub,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Chained Up Audio Hub");

@@ -176,6 +176,21 @@ INSTALL THE PLUG-INS
    (Options > Manage plugins > Find installed plugins), or restart Logic.
 EOF
 
+# The Hub updates itself from latest.json and this archive, both attached to the GitHub release.
+UPDATE_NAME="ChainedUpAudioHub-aarch64.app.tar.gz"
+UPDATE_PATH="$ROOT_DIR/dist/$UPDATE_NAME"
+UPDATER_KEY="$HOME/.config/chained-up-hub-dev/updater.key"
+echo "==> Creating signed update $UPDATE_PATH..."
+COPYFILE_DISABLE=1 tar -czf "$UPDATE_PATH" -C "$STAGE_DIR" "Chained Up Audio Hub.app"
+(cd "$ROOT_DIR/hub" && npx tauri signer sign -f "$UPDATER_KEY" -p "" "$UPDATE_PATH" >/dev/null)
+node -e '
+  const [version, name, sig, out] = process.argv.slice(1);
+  const fs = require("fs");
+  const url = `https://github.com/musicbydame/chained-up-audio-plugins/releases/download/v${version}/${name}`;
+  const signature = fs.readFileSync(sig, "utf8").trim();
+  fs.writeFileSync(out, JSON.stringify({ version, platforms: { "darwin-aarch64": { signature, url } } }, null, 2) + "\n");
+' "$VERSION" "$UPDATE_NAME" "$UPDATE_PATH.sig" "$ROOT_DIR/dist/latest.json"
+
 echo "==> Creating archive $ZIP_PATH..."
 ditto -c -k --sequesterRsrc --keepParent "$STAGE_DIR" "$ZIP_PATH"
 
@@ -183,4 +198,6 @@ echo ""
 echo "Packaged unsigned pre-release (Hub app only, all plug-ins embedded):"
 echo "  App: $STAGED_APP"
 echo "  Zip: $ZIP_PATH"
+echo "Publish (all three files, or Hubs can't update):"
+echo "  gh release create v$VERSION '$ZIP_PATH' '$UPDATE_PATH' '$ROOT_DIR/dist/latest.json' --latest"
 ls -lh "$ZIP_PATH"
