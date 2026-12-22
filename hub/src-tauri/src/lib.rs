@@ -7,6 +7,7 @@ mod paths;
 mod presets;
 mod renames;
 mod scanner;
+mod updates;
 
 use chrono::Utc;
 use tauri::{Emitter, Manager};
@@ -211,6 +212,15 @@ async fn build_plugin_local(plugin_id: Option<String>) -> Result<BuildReport, St
     .map_err(|e| format!("cmake task error: {e}"))?
 }
 
+/// Downloads plug-ins published since this Hub was released. Returns how many are new.
+#[tauri::command]
+async fn fetch_plugin_updates() -> Result<usize, String> {
+    let cat = catalog::load_catalog()?;
+    tauri::async_runtime::spawn_blocking(move || updates::fetch(&cat.plugins))
+        .await
+        .map_err(|e| format!("update task error: {e}"))?
+}
+
 /// Opens the version the updater just swapped in.
 #[tauri::command]
 fn restart_hub(app: tauri::AppHandle) {
@@ -272,6 +282,7 @@ pub fn run() {
             export_presets_zip,
             run_auval,
             build_plugin_local,
+            fetch_plugin_updates,
             restart_hub,
         ])
         .run(tauri::generate_context!())

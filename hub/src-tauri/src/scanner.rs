@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use crate::models::{Catalog, CatalogPlugin, InstalledFormatInfo, PluginFormat};
-use crate::{paths, renames};
+use crate::{paths, renames, updates};
 
-fn read_bundle_versions(bundle_path: &Path) -> (Option<String>, Option<String>) {
+pub fn read_bundle_versions(bundle_path: &Path) -> (Option<String>, Option<String>) {
     let plist_path = bundle_path.join("Contents/Info.plist");
     if !plist_path.exists() {
         return (None, None);
@@ -32,7 +32,15 @@ pub fn find_local_build_bundle(
 ) -> Option<PathBuf> {
     let bundle_name = format!("{}.{}", plugin.product_name, format.extension());
 
-    // 1. Prefer plug-in bundles embedded inside Chained Up Audio Hub.app/Contents/Resources/bundles/
+    // 1. An update downloaded since this Hub was released.
+    if let Some((_, dir)) = updates::downloaded(&paths::plugin_updates_dir(), &plugin.id) {
+        let bundle = dir.join(&bundle_name);
+        if bundle.exists() {
+            return Some(bundle);
+        }
+    }
+
+    // 2. Prefer plug-in bundles embedded inside Chained Up Audio Hub.app/Contents/Resources/bundles/
     if let Some(bundled_dir) = paths::bundled_plugins_dir() {
         let bundled = bundled_dir.join(&bundle_name);
         if bundled.exists() {
@@ -40,7 +48,7 @@ pub fn find_local_build_bundle(
         }
     }
 
-    // 2. Fall back to local CMake build output during development.
+    // 3. Fall back to local CMake build output during development.
     let repo = paths::detect_repo_root()?;
     let target = match format {
         PluginFormat::Au => plugin.au_cmake_target.as_ref().unwrap_or(&plugin.cmake_target),

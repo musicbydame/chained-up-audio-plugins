@@ -10,9 +10,21 @@ Change the package version in [Cargo.toml](src-tauri/Cargo.toml) and refresh Car
 
 ## Updates
 
+### A plug-in changed
+
+```sh
+tools/publish-plugin.sh recoil
+```
+
+This builds, signs and publishes only that plug-in, one patch version up. Hubs download it at launch and show **Update**. No Hub build or ZIP is needed. Add `--build-only` to stop before publishing.
+
+It goes to the `plugins` pre-release on GitHub. Keep that release, and keep it a pre-release: the Hub updates itself from whichever release is marked latest.
+
+### The Hub changed
+
 The Hub checks the latest GitHub release at launch, downloads a newer version in the background and swaps itself in. **Restart to Update** opens it, and each plug-in then shows **Update**. **Settings → Check for Updates** checks on demand.
 
-`tools/package-prerelease.sh` makes the three files every release needs: the ZIP, `ChainedUpAudioHub-aarch64.app.tar.gz` and `latest.json`. Updates are signed with `~/.config/chained-up-hub-dev/updater.key`. Back that key up: without it, installed Hubs reject every future update.
+Set a version above every published plug-in update (the packager checks). `tools/package-prerelease.sh` makes the three files every release needs: the ZIP, `ChainedUpAudioHub-aarch64.app.tar.gz` and `latest.json`. Updates are signed with `~/.config/chained-up-hub-dev/updater.key`. Back that key up: without it, installed Hubs reject every future update.
 
 ## Features
 

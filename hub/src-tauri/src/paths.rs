@@ -34,6 +34,10 @@ pub fn app_support_dir() -> PathBuf {
     home_dir().join("Library/Application Support/Chained Up Audio")
 }
 
+pub fn plugin_updates_dir() -> PathBuf {
+    app_support_dir().join("plugin-updates")
+}
+
 pub fn license_file_path() -> PathBuf {
     app_support_dir().join("license.cualic")
 }

@@ -12,6 +12,7 @@ import type {
 import {
   activateLicenseKey,
   deactivateMachine,
+  fetchPluginUpdates,
   getSuiteState,
   installPlugin,
   isTauriRuntime,
@@ -108,6 +109,15 @@ export function App() {
     if (checking.current) return;
     checking.current = true;
     setUpdateStatus("Checking…");
+    let result = "Everything is up to date";
+    try {
+      if (await fetchPluginUpdates()) {
+        await loadState();
+        notify((result = "Plug-in updates are ready"));
+      }
+    } catch (e) {
+      result = `Couldn't update the plug-ins: ${e}`;
+    }
     try {
       const update = await check();
       if (update) {
@@ -116,13 +126,13 @@ export function App() {
         setDownloaded(update);
         return; // stays "checking" so nothing downloads twice
       }
-      if (manual) notify("The Hub is up to date");
+      if (manual) notify(result);
     } catch (e) {
       if (manual) notify(`Couldn't update: ${e}`);
     }
     checking.current = false;
     setUpdateStatus(null);
-  }, [notify]);
+  }, [loadState, notify]);
 
   useEffect(() => {
     if (isTauriRuntime() && !import.meta.env.DEV) checkForUpdates(false);

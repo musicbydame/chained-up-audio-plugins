@@ -35,6 +35,11 @@ export async function uninstallPlugin(
   return invoke<void>("uninstall_plugin", { pluginId, formats });
 }
 
+/** Downloads plug-ins newer than the Hub's own; resolves to how many are new. */
+export async function fetchPluginUpdates(): Promise<number> {
+  return invoke<number>("fetch_plugin_updates");
+}
+
 export async function restartHub(): Promise<void> {
   return invoke<void>("restart_hub");
 }

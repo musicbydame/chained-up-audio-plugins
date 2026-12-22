@@ -360,6 +360,7 @@ dependencies = [
  "dirs 5.0.1",
  "ed25519-dalek",
  "hex",
+ "minisign-verify",
  "plist",
  "rand",
  "serde",

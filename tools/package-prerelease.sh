@@ -3,8 +3,7 @@ set -euo pipefail
 
 # Package an unsigned macOS pre-release of Chained Up Audio Hub.app with all
 # the catalog's universal (arm64 + x86_64) plug-in products embedded inside the app bundle.
-# Plug-ins are never distributed separately — testers activate what they own
-# and install directly from Chained Up Audio Hub.
+# Only needed when the Hub itself changes: tools/publish-plugin.sh updates a single plug-in.
 #
 # Usage:
 #   ./tools/package-prerelease.sh [--skip-build] [--no-licensing] [--arch "arm64;x86_64"] [--version X.Y.Z]
@@ -23,7 +22,7 @@ while [[ $# -gt 0 ]]; do
     --arch)         OSX_ARCH="$2"; shift 2 ;;
     --version)      VERSION="$2"; shift 2 ;;
     -h|--help)
-      sed -n '3,11p' "$0"
+      sed -n '3,10p' "$0"
       exit 0
       ;;
     *)
@@ -37,6 +36,21 @@ if [[ -z "$VERSION" ]]; then
   pkg="$(cargo pkgid --locked --manifest-path "$ROOT_DIR/hub/src-tauri/Cargo.toml")"
   VERSION="${pkg##*@}"
 fi
+
+# Hubs only offer newer versions, so this one must be above every plug-in update already out.
+PLUGIN_FEED="https://github.com/musicbydame/chained-up-audio-plugins/releases/download/plugins/plugins.json"
+feed="$(curl -sSL -w '\n%{http_code}' "$PLUGIN_FEED")"
+case "${feed##*$'\n'}" in
+  404) ;;
+  200) node -e '
+    const key = v => v.split(".").reduce((n, p) => n * 1000 + +p, 0);
+    const [version, feed] = process.argv.slice(1);
+    for (const [id, p] of Object.entries(JSON.parse(feed)))
+      if (key(p.version) >= key(version)) throw Error(`${id} ${p.version} is already out: raise the Hub version above it`);
+    ' "$VERSION" "${feed%$'\n'*}" ;;
+  *) echo "Error: Couldn't read the published plug-in versions." >&2; exit 1 ;;
+esac
+
 BUILD_DIR="$ROOT_DIR/build/release"
 HUB_APP="$ROOT_DIR/hub/src-tauri/target/release/bundle/macos/Chained Up Audio Hub.app"
 PKG_NAME="ChainedUpAudioHub-v${VERSION}-macOS-unsigned"

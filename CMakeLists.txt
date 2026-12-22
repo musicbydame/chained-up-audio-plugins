@@ -8,7 +8,12 @@ file(STRINGS "${hub_manifest}" version_line REGEX "^version *= *" LIMIT_COUNT 1)
 if(NOT version_line MATCHES [[^version *= *"([0-9]+[.][0-9]+[.][0-9]+)"$]])
   message(FATAL_ERROR "Expected a numeric suite version in ${hub_manifest}")
 endif()
-project(ChainedUpAudioPlugins VERSION ${CMAKE_MATCH_1} LANGUAGES C CXX)
+# tools/publish-plugin.sh sets this to update a plug-in between Hub releases
+set(CHAINEDUP_VERSION "${CMAKE_MATCH_1}")
+if(CHAINEDUP_PLUGIN_VERSION)
+  set(CHAINEDUP_VERSION "${CHAINEDUP_PLUGIN_VERSION}")
+endif()
+project(ChainedUpAudioPlugins VERSION ${CHAINEDUP_VERSION} LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
