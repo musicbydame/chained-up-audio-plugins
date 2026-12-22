@@ -15,7 +15,7 @@ The Hub requires Apple Silicon. The plug-ins run on Apple Silicon and Intel. The
 2. Choose **Activate Key → Request Code**. Send the email, then activate with the same address and the code you receive.
 3. Install the plug-ins you want. Rescan VST3 in Live or FL Studio, or restart Logic for AU.
 
-Screenshots show v3.0.3. Hosts list the plug-ins in lowercase (velvet, recoil, ...). Projects saved with earlier versions still load.
+The Hub screenshot shows v3.0.3. Hosts list the plug-ins in lowercase (velvet, recoil, ...). Projects saved with earlier versions still load.
 
 | Plug-in | What it does |
 |---|---|
