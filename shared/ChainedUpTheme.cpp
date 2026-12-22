@@ -1,0 +1,743 @@
+#include "ChainedUpTheme.h"
+#include "ChainedUpFonts.h"
+#include "ChainedUpEqIcons.h"
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <map>
+#include <tuple>
+#include <string>
+
+using namespace juce;
+
+// ==================================================================================== palettes
+
+namespace {
+
+struct StudioSpec {
+    uint32 chassis, deckTop, deckBot, bayTop, bayBot, keyTop, keyBot, keyHover, keyOnTop, keyOnBot;
+    uint32 silverTop, silverMid, silverBot, silverEdge, silverInk, seam, edge;
+    uint32 ink1, ink2, ink3, acc, accHi, accLo, rimCatch, rimWarm, horizonDeep, alt, ref, well;
+};
+constexpr StudioSpec kFrost {
+      0xff05080d, 0xff0e1520, 0xff070b12, 0xff090f18, 0xff05080e, 0xff15202e, 0xff0e1621, 0xff1c2a3c, 0xff182536, 0xff101926,
+      0xffe5eff8, 0xffc4d7ea, 0xffabc4dc, 0x99e2f2ff, 0xff05080d, 0x15c4e2ff, 0x28c4e2ff,
+      0xffedf4fb, 0xffb6cbe0, 0xff92abc3, 0xff84ccfc, 0xffdef2ff, 0xff1a5ba8, 0xa6a4deff, 0x57a89ef8, 0x660c2c5c, 0xfff086bc, 0xffebd090, 0xff020408 };
+Colour plateBottom, voidCol;
+
+// Initialise the single palette before constructing any editors.
+struct Palette {
+    Palette() {
+        const auto& v = kFrost;
+        voidCol = Colour(0xff04080e);
+        plateBottom = Colour(0xff09121d);
+        Cua::bg = Colour(0xff0c1826);
+        Cua::side = plateBottom.interpolatedWith(voidCol, 0.55f);
+        Cua::raised = Colour(0xff122234);
+        Cua::track = Colour(0xff1b3044);
+        Cua::knobHi = Colours::white;
+        Cua::knobMid = Colour(0xff8ec1e6);
+        Cua::knobLo = Colour(0xff16283b);
+        Cua::knobCap = Colour(0xff0b1623);
+        Cua::chassis = Colour(v.chassis);
+        Cua::deckTop = Colour(v.deckTop); Cua::deckBot = Colour(v.deckBot);
+        Cua::bayTop = Colour(v.bayTop); Cua::bayBot = Colour(v.bayBot);
+        Cua::keyTop = Colour(v.keyTop); Cua::keyBot = Colour(v.keyBot); Cua::keyHover = Colour(v.keyHover);
+        Cua::keyOnTop = Colour(v.keyOnTop); Cua::keyOnBot = Colour(v.keyOnBot);
+        Cua::silverTop = Colour(v.silverTop); Cua::silverMid = Colour(v.silverMid); Cua::silverBot = Colour(v.silverBot);
+        Cua::silverEdge = Colour(v.silverEdge); Cua::silverInk = Colour(v.silverInk);
+        Cua::seam = Colour(v.seam); Cua::edge = Colour(v.edge);
+        Cua::rimCatch = Colour(v.rimCatch); Cua::rimWarm = Colour(v.rimWarm); Cua::horizonDeep = Colour(v.horizonDeep);
+        const Colour w(v.well), a(v.acc);
+        Cua::well = w;
+        Cua::ink = Colour(v.ink1);
+        Cua::dim = Colour(v.ink2);
+        Cua::faint = Colour(v.ink3);
+        Cua::purple = a;
+        Cua::purpleHi = Colour(v.accHi);
+        Cua::purpleLo = Colour(v.accLo);
+        Cua::onAccent = Colour(v.silverInk);
+        Cua::alt = Colour(v.alt);
+        Cua::altPale = w.interpolatedWith(Cua::alt, 0.38f);
+        Cua::refTone = Colour(v.ref);
+        Cua::refPale = w.interpolatedWith(Cua::refTone, 0.38f);
+        Cua::grid = w.interpolatedWith(Cua::ink, 0.05f);
+        Cua::gridMaj = w.interpolatedWith(Cua::ink, 0.11f);
+        Cua::shade = a.interpolatedWith(Cua::ink, 0.3f);
+        Cua::bass = w.interpolatedWith(Cua::purpleLo, 0.45f);
+        Cua::knobRim = a.withAlpha(0.4f);
+        Cua::line = Cua::chassis.overlaidWith(Cua::seam);
+        Cua::lineHi = Cua::chassis.overlaidWith(Cua::edge);
+        Cua::ok = Colour(0xff34d399);
+        Cua::warn = Colour(0xfff59e0b);
+    }
+} frostPalette;
+
+const String kSans { "Helvetica Neue" }, kDisplay { "DIN Condensed" };
+
+} // namespace
+
+namespace Cua {
+
+// ==================================================================================== fonts
+
+// Bolden Display (musicbydame.com) for wordmarks, Helvetica Neue for everything else. Helvetica
+// Neue's figures are tabular by default, so changing values don't jitter. Every font is built once
+// per (face, size, tracking) and reused, so paint() never constructs or looks one up by name.
+static const Typeface::Ptr& bolden() {
+    static const Typeface::Ptr t = Typeface::createSystemTypefaceFor(cua::fonts::bolden, cua::fonts::boldenSize);
+    return t;
+}
+
+enum Face { kBolden, kRegular, kMedium, kBold };
+
+static Font makeFont(Face face, float h) {
+    if (face == kBolden) {
+        if (auto& t = bolden()) return Font(FontOptions(t).withHeight(h));
+        return Font(FontOptions(kDisplay, h, Font::bold));
+    }
+    return Font(FontOptions(kSans, h, Font::plain).withStyle(face == kMedium ? "Medium" : face == kBold ? "Bold" : "Regular"));
+}
+
+Font cachedFont(Face face, float h, float kern) {
+    JUCE_ASSERT_MESSAGE_THREAD
+    // leaked on purpose: destroying Fonts at exit, after JUCE's typeface cache is gone, aborts on a dead mutex
+    static auto& cache = *new std::map<std::tuple<int, int, int>, Font>();
+    const auto key = std::make_tuple((int) face, roundToInt(h * 64.0f), roundToInt(kern * 1000.0f));
+    if (auto it = cache.find(key); it != cache.end()) return it->second;
+    return cache.emplace(key, makeFont(face, h).withExtraKerningFactor(kern)).first->second;
+}
+
+Font display(float h) { return cachedFont(kBolden, h, 0.01f); }
+Font mono(float h) { return cachedFont(kRegular, h, 0.0f); }
+Font captionFace(float h) { return cachedFont(kMedium, h, 0.0f); }
+Font label(float h, float tracking) { return cachedFont(kMedium, h, tracking); }
+bool isMonoFace(const Font& f) { return f.getTypefaceStyle() == "Medium"; }
+
+// CSS px is the em size, so these use point height; 600 resolves to Helvetica Neue Bold as in Chrome.
+Font css(float px, int weight, float trackingEm) {
+    JUCE_ASSERT_MESSAGE_THREAD
+    // leaked on purpose: destroying Fonts at exit, after JUCE's typeface cache is gone, aborts on a dead mutex
+    static auto& cache = *new std::map<std::tuple<int, int, int>, Font>();
+    const auto key = std::make_tuple(roundToInt(px * 64.0f), weight, roundToInt(trackingEm * 1000.0f));
+    if (auto it = cache.find(key); it != cache.end()) return it->second;
+    const char* style = weight >= 600 ? "Bold" : weight >= 500 ? "Medium" : "Regular";
+    return cache.emplace(key, Font(FontOptions(kSans, 10.0f, Font::plain).withStyle(style).withPointHeight(px))
+                                  .withExtraKerningFactor(trackingEm)).first->second;
+}
+
+// ==================================================================================== painting
+
+void paintCard(Graphics& g, Rectangle<float> r, bool tick) {
+    constexpr float rad = 9.0f;
+    g.setColour(raised);
+    g.fillRoundedRectangle(r, rad);
+    g.setColour(Colours::white.withAlpha(0.08f));
+    g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
+    if (tick) {
+        g.setColour(purple);
+        g.fillRoundedRectangle(Rectangle<float>(r.getX() + 12.0f, r.getY(), 26.0f, 2.0f), 1.0f);
+    }
+}
+
+void paintWell(Graphics& g, Rectangle<float> r) {
+    constexpr float rad = 7.0f;
+    g.setColour(well);
+    g.fillRoundedRectangle(r, rad);
+    g.setColour(Colours::white.withAlpha(0.13f));
+    g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
+}
+
+void paintChip(Graphics& g, Rectangle<float> r, Colour dot, const String& text) {
+    constexpr float rad = 6.0f;
+    g.setColour(well);
+    g.fillRoundedRectangle(r, rad);
+    g.setColour(Colours::white.withAlpha(0.12f));
+    g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
+    const auto d = Rectangle<float>(0, 0, 6.5f, 6.5f).withCentre({ r.getX() + 14.0f, r.getCentreY() });
+    g.setColour(dot.withAlpha(0.32f));
+    g.fillEllipse(d.expanded(3.0f));
+    g.setColour(dot);
+    g.fillEllipse(d);
+    g.setColour(ink);
+    g.setFont(mono(11.5f));
+    g.drawText(text, r.withTrimmedLeft(26).withTrimmedRight(6), Justification::centredLeft);
+}
+
+// One elliptical glow, as CSS radial-gradient(rx% ry% at cx% cy%, c0 0, c1 mid, transparent end).
+static void ellipseGlow(Graphics& g, Rectangle<float> r, float cx, float cy, float rx, float ry, Colour c0, Colour c1, float mid, float end) {
+    Graphics::ScopedSaveState ss(g);
+    const Point<float> c(r.getX() + r.getWidth() * cx, r.getY() + r.getHeight() * cy);
+    const float ex = r.getWidth() * rx, sy = (r.getHeight() * ry) / ex; // squash a circle of radius ex into the ellipse
+    g.addTransform(AffineTransform::scale(1.0f, sy, c.x, c.y));
+    ColourGradient grad(c0, c.x, c.y, Colours::transparentBlack, c.x + ex * end, c.y, true);
+    if (mid > 0.0f) grad.addColour(mid / end, c1);
+    g.setGradientFill(grad);
+    g.fillRect(Rectangle<float>(r.getX(), c.y - (c.y - r.getY()) / sy - 1.0f, r.getWidth(), (r.getHeight() + 2.0f) / sy + ex));
+}
+
+void paintDisplayWell(Graphics& g, Rectangle<float> r) {
+    constexpr uint32 h[] = { 0x472e86e4, 0x21a298f8, 0x660c2c5c, 0xa6a4deff, 0x57a89ef8 };
+    constexpr float rad = 8.0f;
+    g.setColour(well);
+    g.fillRoundedRectangle(r, rad);
+    {
+        Graphics::ScopedSaveState ss(g);
+        Path clip;
+        clip.addRoundedRectangle(r, rad);
+        g.reduceClipRegion(clip);
+        // a wide horizon glow across the bottom centre, a second warmer one, and a deep one top-left
+        ellipseGlow(g, r, 0.46f, 1.08f, 0.76f, 0.40f, Colour(h[0]), Colour(h[2]), 0.48f, 0.80f);
+        ellipseGlow(g, r, 0.60f, 1.06f, 0.62f, 0.32f, Colour(h[1]), {}, 0.0f, 0.76f);
+        ellipseGlow(g, r, 0.24f, -0.02f, 0.50f, 0.24f, Colour(h[2]), {}, 0.0f, 0.68f);
+    }
+    g.setColour(Colours::white.withAlpha(0.145f));
+    g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
+    // light catching the bottom rim
+    const float x0 = r.getX() + r.getWidth() * 0.14f, x1 = r.getRight() - r.getWidth() * 0.14f;
+    ColourGradient rim(Colours::transparentBlack, x0, 0, Colours::transparentBlack, x1, 0, false);
+    rim.addColour(0.42, Colour(h[3]).withMultipliedAlpha(0.55f));
+    rim.addColour(0.62, Colour(h[4]).withMultipliedAlpha(0.55f));
+    g.setGradientFill(rim);
+    g.fillRect(Rectangle<float>(x0, r.getBottom() - 1.0f, x1 - x0, 1.0f));
+}
+
+// .hud-legend: 24 px pill, 8 px padding, items 12 px apart, a 10 x 2 swatch 6 px before each label.
+Rectangle<float> paintLegend(Graphics& g, float x, float y, std::initializer_list<std::pair<Colour, String>> items) {
+    const auto f = css(9.5f, 600, 0.07f);
+    float w = 16.0f - 12.0f;
+    for (auto& it : items) w += 10.0f + 6.0f + GlyphArrangement::getStringWidth(f, it.second.toUpperCase()) + 12.0f;
+    const auto pill = Rectangle<float>(x, y, w, 24.0f);
+    g.setColour(Colour(0xd6040407));
+    g.fillRoundedRectangle(pill, 4.0f);
+    g.setColour(seam);
+    g.drawRoundedRectangle(pill.reduced(0.5f), 4.0f, 1.0f);
+    g.setFont(f);
+    float cx = pill.getX() + 9.0f;
+    for (auto& it : items) {
+        g.setColour(it.first);
+        g.fillRoundedRectangle(Rectangle<float>(cx, pill.getCentreY() - 1.0f, 10.0f, 2.0f), 1.0f);
+        cx += 16.0f;
+        const auto text = it.second.toUpperCase();
+        const float tw = GlyphArrangement::getStringWidth(f, text);
+        g.setColour(dim);
+        g.drawText(text, Rectangle<float>(cx, pill.getY(), tw + 4.0f, pill.getHeight()), Justification::centredLeft, false);
+        cx += tw + 12.0f;
+    }
+    return pill;
+}
+
+void paintHeading(Graphics& g, const String& text, Rectangle<float> r, Justification j, float size) {
+    g.setColour(ink);
+    g.setFont(label(jmax(11.0f, size * 0.55f), 0.14f));
+    g.drawText(text.toUpperCase(), r, j);
+}
+
+
+// ==================================================================================== Studio V5 chassis
+
+namespace studio {
+
+void paintInset(Graphics& g, Rectangle<float> r, float radius) {
+    // --sh-well: inset 0 1px 4px rgba(0,0,0,.86), 0 1px 0 rgba(255,255,255,.05)
+    g.setColour(Colours::white.withAlpha(0.05f));
+    g.fillRoundedRectangle(r.translated(0.0f, 1.0f), radius);
+    g.setColour(Colour(0xd6030305));
+    g.fillRoundedRectangle(r, radius);
+    {
+        Graphics::ScopedSaveState ss(g);
+        Path clip;
+        clip.addRoundedRectangle(r, radius);
+        g.reduceClipRegion(clip);
+        g.setGradientFill(ColourGradient(Colours::black.withAlpha(0.86f), 0, r.getY(), Colours::transparentBlack, 0, r.getY() + 5.0f, false));
+        g.fillRect(r.withHeight(5.0f));
+    }
+    g.setColour(edge);
+    g.drawRoundedRectangle(r.reduced(0.5f), radius, 1.0f);
+}
+
+void paintIcon(Graphics& g, Icon icon, Rectangle<float> box, Colour c) {
+    struct Def { const char* d; float vb, stroke; };
+    static const Def defs[] = {
+        { "M7.5 3L4.5 6L7.5 9", 12.0f, 1.4f },
+        { "M4.5 3L7.5 6L4.5 9", 12.0f, 1.4f },
+        { "M3 2.75A.75.75 0 013.75 2h6.94a.75.75 0 01.53.22l2.56 2.56a.75.75 0 01.22.53v7.94a.75.75 0 01-.75.75h-9.5a.75.75 0 01-.75-.75V2.75zM5.5 2v3.5h5V2M5.5 14V9.75h5V14", 16.0f, 1.3f },
+        { "M5.5 4.25L2.75 7l2.75 2.75M3 7h6.25a3.5 3.5 0 110 7H7.5", 16.0f, 1.4f },
+        { "M10.5 4.25L13.25 7l-2.75 2.75M13 7H6.75a3.5 3.5 0 100 7H8.5", 16.0f, 1.4f },
+        { "M3 4.5L6 7.5L9 4.5", 12.0f, 1.6f },
+    };
+    static std::map<int, Path> paths;
+    const int k = (int) icon;
+    auto it = paths.find(k);
+    if (it == paths.end()) it = paths.emplace(k, Drawable::parseSVGPath(defs[k].d)).first;
+    const float sc = box.getWidth() / defs[k].vb;
+    g.setColour(c);
+    g.strokePath(it->second, PathStrokeType(defs[k].stroke, PathStrokeType::curved, PathStrokeType::rounded),
+                 AffineTransform::scale(sc).translated(box.getX(), box.getY()));
+}
+
+} // namespace studio
+
+} // namespace Cua
+
+// ==================================================================================== look and feel
+
+namespace {
+bool isCaption(const Label& l) { return Cua::isMonoFace(l.getFont()) && l.getFont().getHeight() < 12.0f; }
+} // namespace
+
+ChainedUpLookAndFeel::ChainedUpLookAndFeel() {
+    applyColours();
+}
+
+void ChainedUpLookAndFeel::applyColours() {
+    setColour(ResizableWindow::backgroundColourId, Cua::bg);
+    setColour(Label::textColourId, Cua::ink);
+    setColour(Slider::textBoxTextColourId, Cua::ink);
+    setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
+    setColour(Slider::textBoxBackgroundColourId, Colours::transparentBlack);
+    setColour(Slider::textBoxHighlightColourId, Cua::purple.withAlpha(0.3f));
+    setColour(TextEditor::backgroundColourId, Cua::well);
+    setColour(TextEditor::textColourId, Cua::ink);
+    setColour(TextEditor::highlightColourId, Cua::purple.withAlpha(0.3f));
+    setColour(TextEditor::highlightedTextColourId, Cua::ink);
+    setColour(TextEditor::outlineColourId, Cua::lineHi);
+    setColour(TextEditor::focusedOutlineColourId, Cua::purple);
+    setColour(CaretComponent::caretColourId, Cua::purple);
+    setColour(ComboBox::backgroundColourId, Cua::well);
+    setColour(ComboBox::textColourId, Cua::ink);
+    setColour(ComboBox::outlineColourId, Cua::lineHi);
+    setColour(ComboBox::arrowColourId, Cua::dim);
+    setColour(PopupMenu::backgroundColourId, Cua::raised);
+    setColour(PopupMenu::textColourId, Cua::ink);
+    setColour(PopupMenu::headerTextColourId, Cua::dim);
+    setColour(PopupMenu::highlightedBackgroundColourId, Cua::purple.withAlpha(0.2f));
+    setColour(PopupMenu::highlightedTextColourId, Cua::ink);
+    setColour(TextButton::buttonColourId, Cua::raised);
+    setColour(TextButton::buttonOnColourId, Cua::purple);
+    setColour(TextButton::textColourOffId, Cua::dim);
+    setColour(TextButton::textColourOnId, Cua::onAccent);
+    setColour(TooltipWindow::backgroundColourId, Cua::raised);
+    setColour(TooltipWindow::textColourId, Cua::ink);
+    setColour(TooltipWindow::outlineColourId, Cua::lineHi);
+    setColour(ScrollBar::thumbColourId, Cua::lineHi);
+    setColour(ListBox::backgroundColourId, Cua::well);
+    setColour(ListBox::textColourId, Cua::ink);
+    setColour(AlertWindow::backgroundColourId, Cua::raised);
+    setColour(AlertWindow::textColourId, Cua::ink);
+    setColour(AlertWindow::outlineColourId, Cua::lineHi);
+}
+
+Font ChainedUpLookAndFeel::font(float height, bool bold) { return Cua::cachedFont(bold ? Cua::kBold : Cua::kRegular, height, 0.0f); }
+Font ChainedUpLookAndFeel::caption() { return Cua::label(10.0f, 0.12f); }
+
+// ------------------------------------------------------------------------------------ knobs
+
+// Knob: dial on top, the value under it (.knob-val: 4 px gap, 10.5 px; hero dials 11.5 px in a small
+// well). Hw-fader (LinearBar): a 3 px track on the left, the value right-aligned in 44 px.
+namespace {
+bool isHero(const Slider& s) { return s.getProperties().contains("hero"); }
+constexpr int kValH = 14, kHeroValH = 21, kFaderValW = 44;
+} // namespace
+
+Slider::SliderLayout ChainedUpLookAndFeel::getSliderLayout(Slider& s) {
+    Slider::SliderLayout l;
+    auto r = s.getLocalBounds();
+    if (s.getSliderStyle() == Slider::LinearBar) {
+        l.textBoxBounds = r.removeFromRight(kFaderValW);
+        r.removeFromRight(8);
+        l.sliderBounds = r;
+        return l;
+    }
+    if (!s.isRotary()) {
+        l.sliderBounds = r;
+        l.textBoxBounds = r;
+        return l;
+    }
+    const bool hero = isHero(s);
+    auto val = r.removeFromBottom(hero ? kHeroValH : kValH);
+    r.removeFromBottom(4);
+    l.sliderBounds = r;
+    const int tw = jmin(val.getWidth(), hero ? 64 : 80);
+    l.textBoxBounds = val.withSizeKeepingCentre(tw, val.getHeight());
+    return l;
+}
+
+Label* ChainedUpLookAndFeel::createSliderTextBox(Slider& s) {
+    auto* l = LookAndFeel_V4::createSliderTextBox(s);
+    const bool fader = s.getSliderStyle() == Slider::LinearBar;
+    l->setJustificationType(fader ? Justification::centredRight : Justification::centred);
+    l->setFont(Cua::css(isHero(s) ? 13.0f : 12.0f, 500));
+    l->setBorderSize({});
+    l->setColour(Label::textColourId, Cua::ink);
+    l->setColour(Label::backgroundColourId, Colours::transparentBlack);
+    l->setColour(Label::outlineColourId, Colours::transparentBlack);
+    l->setColour(TextEditor::backgroundColourId, Cua::well);
+    l->setColour(TextEditor::textColourId, Cua::ink);
+    l->setColour(TextEditor::highlightColourId, Cua::purple.withAlpha(0.3f));
+    return l;
+}
+
+// Dark machined knobs (Studio V5): a tick scale lit up to the value, a recessed track with a glowing
+// arc, a black cap with a glass highlight and a bone pointer. The body (shadow, scale, track, cap)
+// never changes with the value, so it is drawn once per size into an image and blitted;
+// each repaint only strokes the arc, the lit ticks and the pointer.
+namespace {
+struct KnobGeom {
+    float size, r, tIn, tOut, thick, glow, pointer, tickW;
+    bool hero;
+    explicit KnobGeom(float sz) : size(sz), hero(sz >= 80.0f) {
+        const float k = jlimit(1.0f, 1.5f, sz / 48.0f);
+        r = sz * 0.39f;
+        tIn = r + (hero ? 5.6f : 4.0f);
+        tOut = r + (hero ? 8.4f : 6.0f);
+        thick = (hero ? 3.2f : 2.3f) * k;
+        glow = (hero ? 6.8f : 4.6f) * k;
+        pointer = (hero ? 2.3f : 1.75f) * k;
+        tickW = hero ? 1.25f : 1.0f;
+    }
+    int ticks() const { return hero ? 15 : 11; }
+    float pad() const { return tOut + 12.0f - size * 0.5f; } // room for the scale and the cast shadow
+};
+
+Point<float> polar(Point<float> c, float a, float rad) { return { c.x + std::sin(a) * rad, c.y - std::cos(a) * rad }; }
+
+Image knobBody(const KnobGeom& kg, float start, float end, float scale) {
+    // Logical size sets tick geometry; matching physical diameters alone can mix two different dials.
+    static std::map<std::tuple<float, float, int, int>, Image> cache;
+    const auto key = std::make_tuple(kg.size, scale, roundToInt(start * 1000.0f), roundToInt(end * 1000.0f));
+    if (auto it = cache.find(key); it != cache.end()) return it->second;
+    if (cache.size() > 64) cache.clear();
+
+    const float half = kg.size * 0.5f + kg.pad();
+    Image img(Image::ARGB, jmax(1, roundToInt(half * 2.0f * scale)), jmax(1, roundToInt(half * 2.0f * scale)), true);
+    Graphics g(img);
+    g.addTransform(AffineTransform::scale(scale));
+    const Point<float> c(half, half);
+    const float capR = kg.r * 0.80f;
+    const auto cap = Rectangle<float>(capR * 2.0f, capR * 2.0f).withCentre(c);
+
+    // drop-shadow(0 5px 10px rgba(0,0,0,.72)) under the cap
+    {
+        const auto sc = c.translated(0.0f, 5.0f);
+        const float sr = capR + 10.0f;
+        ColourGradient sh(Colours::black.withAlpha(0.72f), sc.x, sc.y, Colours::transparentBlack, sc.x + sr, sc.y, true);
+        sh.addColour((double) (capR / sr), Colours::black.withAlpha(0.5f));
+        g.setGradientFill(sh);
+        g.fillEllipse(Rectangle<float>(sr * 2.0f, sr * 2.0f).withCentre(sc));
+    }
+    // the scale, unlit
+    g.setColour(Colours::white.withAlpha(0.14f * 0.55f));
+    for (int i = 0; i < kg.ticks(); ++i) {
+        const float a = start + (end - start) * (float) i / (float) (kg.ticks() - 1);
+        g.drawLine(Line<float>(polar(c, a, kg.tIn), polar(c, a, kg.tOut)), kg.tickW);
+    }
+    // recessed track
+    Path track;
+    track.addCentredArc(c.x, c.y, kg.r + 1.0f, kg.r + 1.0f, 0.0f, start, end, true);
+    g.setColour(Colours::white.withAlpha(0.085f));
+    g.strokePath(track, PathStrokeType(kg.thick, PathStrokeType::curved, PathStrokeType::rounded));
+    // black cap: lit from the top, falling into the well colour
+    ColourGradient face(Colours::white.withAlpha(0.19f), cap.getX(), cap.getY(), Cua::well, cap.getX() + cap.getWidth() * 0.2f, cap.getBottom(), false);
+    face.addColour(0.32, Cua::raised);
+    g.setGradientFill(face);
+    g.fillEllipse(cap);
+    ColourGradient rim(Colours::white.withAlpha(0.42f), c.x, cap.getY(), Colours::black.withAlpha(0.78f), c.x, cap.getBottom(), false);
+    rim.addColour(0.48, Colours::white.withAlpha(0.08f));
+    g.setGradientFill(rim);
+    g.drawEllipse(cap.reduced(0.6f), 1.2f);
+    // glass highlight
+    const auto glass = Rectangle<float>(kg.r, kg.r * 0.56f).withCentre(c.translated(0.0f, -kg.r * 0.30f));
+    g.setGradientFill(ColourGradient(Colours::white.withAlpha(0.24f), c.x, glass.getY(), Colours::transparentWhite, c.x, glass.getBottom(), false));
+    g.fillEllipse(glass);
+
+    cache.emplace(key, img);
+    return img;
+}
+} // namespace
+
+void ChainedUpLookAndFeel::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float pos, float start, float end, Slider& s) {
+    // even size on a whole-pixel centre, so rings, ticks and the cap land on the pixel grid
+    const KnobGeom kg((float) (jmin(w, h) / 2 * 2));
+    const auto c = Point<float>((float) (x + w / 2), (float) (y + h / 2));
+    const float angle = start + pos * (end - start);
+    const float a = s.isEnabled() ? 1.0f : 0.36f; // disabled knobs dim as a whole
+    const auto col = s.isColourSpecified(Slider::rotarySliderFillColourId) ? s.findColour(Slider::rotarySliderFillColourId) : Cua::purple;
+
+    const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+    const auto body = knobBody(kg, start, end, scale);
+    const float half = kg.size * 0.5f + kg.pad();
+    g.setOpacity(a);
+    g.drawImageTransformed(body, AffineTransform::scale(1.0f / scale).translated(c.x - half, c.y - half));
+
+    // lit ticks up to the value
+    g.setColour(col.withAlpha(0.78f * a));
+    for (int i = 0; i < kg.ticks(); ++i) {
+        const float ta = start + (end - start) * (float) i / (float) (kg.ticks() - 1);
+        if (ta > angle + 0.02f) break;
+        g.drawLine(Line<float>(polar(c, ta, kg.tIn), polar(c, ta, kg.tOut)), kg.tickW);
+    }
+
+    // glowing value arc (start-to-angle, or bipolar from 0)
+    const bool bipolar = s.getMinimum() < 0.0 && s.getMaximum() > 0.0;
+    const float from = bipolar ? start + (float) s.valueToProportionOfLength(0.0) * (end - start) : start;
+    if (std::abs(angle - from) > 0.01f) {
+        Path arc;
+        arc.addCentredArc(c.x, c.y, kg.r + 1.0f, kg.r + 1.0f, 0.0f, jmin(from, angle), jmax(from, angle), true);
+        g.setColour(col.withAlpha(0.24f * a));
+        g.strokePath(arc, PathStrokeType(kg.glow, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour(col.withMultipliedAlpha(a));
+        g.strokePath(arc, PathStrokeType(kg.thick, PathStrokeType::curved, PathStrokeType::rounded));
+    }
+
+    // bone pointer
+    g.setColour(Cua::ink.withMultipliedAlpha(a));
+    g.drawLine(Line<float>(polar(c, angle, kg.r * 0.28f), polar(c, angle, kg.r * 0.72f)), kg.pointer);
+}
+
+void ChainedUpLookAndFeel::drawLabel(Graphics& g, Label& l) {
+    if (auto* s = dynamic_cast<Slider*>(l.getParentComponent()); s != nullptr) {
+        const float a = s->isEnabled() ? 1.0f : 0.36f;
+        if (!l.isBeingEdited()) {
+            const bool hero = isHero(*s) && s->isRotary();
+            auto r = l.getLocalBounds().toFloat();
+            const auto f = Cua::css(hero ? 13.0f : 12.0f, 500);
+            if (hero) { // .knob-wrap.hero .knob-val: a 2 x 8 px padded well around the value
+                const float w = jmin(r.getWidth(), GlyphArrangement::getStringWidth(f, l.getText()) + 18.0f);
+                g.setOpacity(a);
+                Cua::studio::paintInset(g, r.withSizeKeepingCentre(w, r.getHeight()), 2.0f);
+            }
+            g.setColour(Cua::ink.withMultipliedAlpha(a));
+            g.setFont(f);
+            g.drawFittedText(l.getText(), l.getLocalBounds(), l.getJustificationType(), 1, 0.8f);
+        }
+        return;
+    }
+    // combo box text and captions: uppercase, tracked
+    if ((isCaption(l) || dynamic_cast<ComboBox*>(l.getParentComponent()) != nullptr) && !l.isBeingEdited()) {
+        g.setColour(l.findColour(Label::textColourId).withMultipliedAlpha(l.isEnabled() ? 1.0f : 0.5f));
+        g.setFont(l.getFont());
+        g.drawFittedText(l.getText().toUpperCase(), l.getBorderSize().subtractedFrom(l.getLocalBounds()), l.getJustificationType(), 1, 0.85f);
+        return;
+    }
+    LookAndFeel_V4::drawLabel(g, l);
+}
+
+// .hw-fader: a 3 px recessed track, accent fill up to the value and a satin-silver 5 x 13 cap.
+void ChainedUpLookAndFeel::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float pos, float, float,
+                                          Slider::SliderStyle style, Slider& s) {
+    if (style != Slider::LinearBar) { LookAndFeel_V4::drawLinearSlider(g, x, y, w, h, pos, 0, 0, style, s); return; }
+    const auto track = Rectangle<float>((float) x, (float) y + (float) h * 0.5f - 1.5f, (float) w, 3.0f);
+    g.setColour(Colours::white.withAlpha(0.06f));
+    g.fillRoundedRectangle(track.translated(0.0f, 1.0f), 2.0f);
+    g.setColour(Cua::well);
+    g.fillRoundedRectangle(track, 2.0f);
+    g.setColour(Colours::black.withAlpha(0.9f));
+    g.fillRect(track.reduced(1.0f, 0.0f).withHeight(1.0f));
+    const float frac = jlimit(0.0f, 1.0f, (float) s.valueToProportionOfLength(s.getValue()));
+    const float cx = track.getX() + track.getWidth() * frac;
+    if (frac > 0.0f) {
+        ColourGradient fill(Cua::purpleLo, track.getX(), 0, Cua::purpleHi, cx, 0, false);
+        fill.addColour(0.68, Cua::purple);
+        g.setGradientFill(fill);
+        g.fillRoundedRectangle(track.withRight(cx), 2.0f);
+    }
+    const auto cap = Rectangle<float>(5.0f, 13.0f).withCentre({ cx, track.getCentreY() });
+    g.setColour(Colours::black.withAlpha(0.9f));
+    g.fillRoundedRectangle(cap.translated(0.0f, 1.0f).expanded(0.5f), 1.5f);
+    ColourGradient metal(Colour(0xfff3f4f8), 0, cap.getY(), Colour(0xff6d717d), 0, cap.getBottom(), false);
+    metal.addColour(0.6, Colour(0xffaeb2be));
+    g.setGradientFill(metal);
+    g.fillRoundedRectangle(cap, 1.5f);
+    g.setColour(Colours::white.withAlpha(0.9f));
+    g.fillRect(cap.reduced(1.0f, 0.0f).withHeight(1.0f));
+}
+
+// ------------------------------------------------------------------------------------ buttons
+//
+// Machined hardware keys (.hw-key). Properties pick the variant:
+//   "primary"  satin-silver keycap when on (ON / main mode switches)
+//   (default)  dark anodised key with a 2 px glowing slit when on (buttonOnColourId)
+//   "tab"      band key: well, a 2 px LED strip on top when "bandOn" (3 px when selected)
+//   "ghost"    borderless icon button ("icon": Cua::studio::Icon); "step": preset arrows
+//   "silent"   no background at all (text only)
+
+namespace {
+void keyShadow(Graphics& g, Rectangle<float> r, float rad, float a) {
+    g.setColour(Colours::black.withAlpha(a));
+    g.fillRoundedRectangle(r.translated(0.0f, 1.0f).expanded(0.5f, 0.5f), rad);
+}
+} // namespace
+
+void ChainedUpLookAndFeel::drawButtonBackground(Graphics& g, Button& b, const Colour&, bool hi, bool down) {
+    auto r = b.getLocalBounds().toFloat();
+    const bool on = b.getToggleState();
+    const auto& p = b.getProperties();
+    const auto accent = b.findColour(TextButton::buttonOnColourId);
+    constexpr float rad = 4.0f;
+    if (p.contains("silent")) return;
+    if (p.contains("seg")) { // .seg-btn inside a Segmented rail
+        if (!on) return;
+        if (p["seg"].toString() == "quiet") {
+            keyShadow(g, r, 2.0f, 0.72f);
+            g.setGradientFill(ColourGradient(Cua::keyOnTop, 0, r.getY(), Cua::keyOnBot, 0, r.getBottom(), false));
+            g.fillRoundedRectangle(r, 2.0f);
+            g.setColour(Cua::purple);
+            g.fillRect(r.withTop(r.getBottom() - 2.0f).reduced(1.0f, 0.0f));
+        } else {
+            keyShadow(g, r, 2.0f, 0.65f);
+            ColourGradient metal(Cua::silverTop, 0, r.getY(), Cua::silverBot, 0, r.getBottom(), false);
+            metal.addColour(0.52, Cua::silverMid);
+            g.setGradientFill(metal);
+            g.fillRoundedRectangle(r, 2.0f);
+            g.setColour(Colours::white.withAlpha(0.8f));
+            g.fillRect(r.reduced(2.0f, 0.0f).withHeight(1.0f));
+        }
+        return;
+    }
+    if (!b.isEnabled()) g.beginTransparencyLayer(0.36f);
+    if (p.contains("ghost") || p.contains("step")) {
+        if (hi && b.isEnabled()) {
+            if (p.contains("step")) {
+                g.setColour(Colours::white.withAlpha(0.06f));
+                g.fillRoundedRectangle(r, 2.0f);
+            } else {
+                g.setColour(Cua::keyTop);
+                g.fillRoundedRectangle(r, rad);
+                g.setColour(Cua::seam);
+                g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
+            }
+        }
+    } else if (p.contains("tab")) {
+        if (on) {
+            keyShadow(g, r, rad, 0.72f);
+            g.setGradientFill(ColourGradient(Cua::keyOnTop, 0, r.getY(), Cua::keyOnBot, 0, r.getBottom(), false));
+            g.fillRoundedRectangle(r, rad);
+        } else {
+            g.setColour(Cua::well);
+            g.fillRoundedRectangle(r, rad);
+        }
+        g.setColour(on || hi ? Cua::edge : Cua::seam);
+        g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
+        if ((bool) p["bandOn"]) {
+            Graphics::ScopedSaveState ss(g);
+            Path clip;
+            clip.addRoundedRectangle(r.reduced(1.0f), rad - 1.0f);
+            g.reduceClipRegion(clip);
+            g.setColour(accent.withAlpha(on ? 1.0f : 0.8f));
+            g.fillRect(r.reduced(1.0f).withHeight(on ? 3.0f : 2.0f));
+        }
+    } else if (on && p.contains("primary")) {
+        keyShadow(g, r, rad, 0.78f);
+        ColourGradient metal(Cua::silverTop, 0, r.getY(), Cua::silverBot, 0, r.getBottom(), false);
+        metal.addColour(0.52, Cua::silverMid);
+        g.setGradientFill(metal);
+        g.fillRoundedRectangle(r, rad);
+        g.setColour(Colours::white.withAlpha(down ? 0.4f : 0.85f));
+        g.fillRect(r.reduced(rad, 0.0f).withHeight(1.0f).translated(0.0f, 1.0f));
+        g.setColour(Colours::black.withAlpha(0.28f));
+        g.fillRect(r.reduced(rad, 0.0f).withY(r.getBottom() - 2.0f).withHeight(1.0f));
+        g.setColour(Cua::silverEdge);
+        g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
+    } else {
+        keyShadow(g, r, rad, 0.72f);
+        if (on) g.setGradientFill(ColourGradient(Cua::keyOnTop, 0, r.getY(), Cua::keyOnBot, 0, r.getBottom(), false));
+        else if (hi || down) g.setColour(Cua::keyHover);
+        else g.setGradientFill(ColourGradient(Cua::keyTop, 0, r.getY(), Cua::keyBot, 0, r.getBottom(), false));
+        g.fillRoundedRectangle(r, rad);
+        g.setColour(Colours::white.withAlpha(0.08f));
+        g.fillRect(r.reduced(rad, 0.0f).withHeight(1.0f).translated(0.0f, 1.0f));
+        g.setColour(on || hi ? Cua::edge : Cua::seam);
+        g.drawRoundedRectangle(r.reduced(0.5f), rad, 1.0f);
+        if (on) { // the luminous optical slit
+            const float inset = r.getHeight() <= 24.0f ? 5.0f : 6.0f;
+            const auto slit = Rectangle<float>(r.getX() + 4.0f, r.getY() + inset, 2.0f, r.getHeight() - inset * 2.0f);
+            g.setColour(accent.withAlpha(0.35f));
+            g.fillRoundedRectangle(slit.expanded(2.0f, 1.0f), 2.0f);
+            g.setColour(accent);
+            g.fillRoundedRectangle(slit, 1.0f);
+        }
+    }
+    if (!b.isEnabled()) g.endTransparencyLayer();
+}
+
+void ChainedUpLookAndFeel::drawButtonText(Graphics& g, TextButton& b, bool hi, bool) {
+    const auto& p = b.getProperties();
+    const bool on = b.getToggleState();
+    const float a = b.isEnabled() ? 1.0f : 0.36f;
+    if (p.contains("ghost") || p.contains("step")) {
+        const float s = p.contains("step") ? 12.0f : 14.0f;
+        const auto col = (hi && b.isEnabled()) ? Cua::ink : p.contains("step") ? Cua::faint : Cua::dim;
+        Cua::studio::paintIcon(g, (Cua::studio::Icon) (int) p["icon"],
+                               Rectangle<float>(s, s).withCentre(b.getLocalBounds().toFloat().getCentre()), col.withMultipliedAlpha(a));
+        return;
+    }
+    if (p.contains("seg")) {
+        const bool quiet = p["seg"].toString() == "quiet";
+        g.setFont(Cua::css(9.5f, on && quiet ? 500 : 600, 0.08f));
+        g.setColour((on ? (quiet ? Cua::ink : Cua::silverInk) : hi ? Cua::dim : Cua::faint).withMultipliedAlpha(a));
+        g.drawText(b.getButtonText().toUpperCase(), b.getLocalBounds(), Justification::centred, false);
+        return;
+    }
+    if (p.contains("tab")) {
+        g.setFont(Cua::css(10.5f, 500));
+        g.setColour((on ? Cua::ink : hi ? Cua::dim : Cua::faint).withMultipliedAlpha(a));
+        g.drawText(b.getButtonText(), b.getLocalBounds(), Justification::centred, false);
+        return;
+    }
+    const bool caps = !p.contains("noCaps");
+    const bool small = b.getHeight() <= 24 || p.contains("silent"); // .preset-name is 10.5 px too
+    g.setFont(Cua::css(small ? 10.5f : 9.5f, 600, caps ? 0.08f : 0.02f));
+    const bool primary = on && p.contains("primary");
+    g.setColour((primary ? Cua::silverInk : (on || hi || p.contains("silent")) ? Cua::ink : Cua::dim).withMultipliedAlpha(a));
+    const auto text = caps ? b.getButtonText().toUpperCase() : b.getButtonText();
+    auto r = b.getLocalBounds();
+    if (on && !primary && !p.contains("silent")) r.removeFromLeft(3); // the slit
+    g.drawFittedText(text, r.reduced(2, 0), Justification::centred, 1, 0.8f);
+}
+
+// ------------------------------------------------------------------------------------ combo
+
+// .hw-select: recessed, seam edge, tracked caps and a stroked chevron.
+void ChainedUpLookAndFeel::drawComboBox(Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box) {
+    auto r = Rectangle<float>(0, 0, (float) w, (float) h);
+    if (!box.isEnabled()) g.beginTransparencyLayer(0.42f);
+    g.setColour(Colours::white.withAlpha(0.05f));
+    g.fillRoundedRectangle(r.translated(0.0f, 1.0f), 4.0f);
+    g.setColour(Colour(0xdb030305));
+    g.fillRoundedRectangle(r, 4.0f);
+    {
+        Graphics::ScopedSaveState ss(g);
+        Path clip;
+        clip.addRoundedRectangle(r, 4.0f);
+        g.reduceClipRegion(clip);
+        g.setGradientFill(ColourGradient(Colours::black.withAlpha(0.86f), 0, 0, Colours::transparentBlack, 0, 5.0f, false));
+        g.fillRect(r.withHeight(5.0f));
+    }
+    g.setColour(box.isMouseOver(true) ? Cua::edge : Cua::seam);
+    g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.0f);
+    Cua::studio::paintIcon(g, Cua::studio::Icon::Chevron, Rectangle<float>((float) w - 8.0f - 10.0f, (float) h * 0.5f - 5.0f, 10.0f, 10.0f), Cua::faint);
+    if (!box.isEnabled()) g.endTransparencyLayer();
+}
+
+void ChainedUpLookAndFeel::positionComboBoxText(ComboBox& box, Label& l) {
+    const int left = box.getHeight() <= 24 ? 8 : 12;
+    l.setBounds(left, 0, box.getWidth() - left - 22, box.getHeight());
+    l.setBorderSize({});
+    l.setFont(getComboBoxFont(box));
+    l.setJustificationType(Justification::centredLeft);
+}
+
+void ChainedUpLookAndFeel::drawPopupMenuBackground(Graphics& g, int w, int h) {
+    g.fillAll(Cua::raised);
+    g.setColour(Cua::lineHi);
+    g.drawRect(0, 0, w, h);
+}
+
+void ChainedUpLookAndFeel::drawTooltip(Graphics& g, const String& text, int w, int h) {
+    g.fillAll(Cua::raised);
+    g.setColour(Cua::lineHi);
+    g.drawRect(0, 0, w, h);
+    g.setColour(Cua::ink);
+    g.setFont(font(13.0f));
+    g.drawFittedText(text, Rectangle<int>(w, h).reduced(8, 4), Justification::centredLeft, 8);
+}

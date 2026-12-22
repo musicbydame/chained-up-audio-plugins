@@ -1,0 +1,101 @@
+/* Studio V5 — ported from docs/mockups/studio-v5/styles.css. */
+@font-face {
+  font-family: "Bolden Display";
+  src: url("/assets/fonts/BoldenDisplay.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/assets/fonts/IBMPlexSans-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/assets/fonts/IBMPlexSans-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/assets/fonts/IBMPlexSans-SemiBold.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/assets/fonts/IBMPlexMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/assets/fonts/IBMPlexMono-Medium.woff2") format("woff2");
+  font-weight: 500 700;
+  font-display: swap;
+}
+
+:root {
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --r-nested: 2px;
+  --r-ctrl: 4px;
+  --r-well: 8px;
+
+  --t-micro: 10.5px;
+  --t-label: 11.5px;
+  --t-ui: 13px;
+  --font-display: "Bolden Display", "DIN Condensed", sans-serif;
+  --font-sans: "IBM Plex Sans", "Helvetica Neue", -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+
+  --sh-key: 0 1px 2px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --sh-silver: 0 2px 5px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+  --sh-well: inset 0 1px 4px rgba(0, 0, 0, 0.86), 0 1px 0 rgba(255, 255, 255, 0.05);
+
+  --ok: #34d399;
+  --warn: #f5c04a;
+  --danger: #f062a8;
+  --danger-tint: rgba(240, 98, 168, 0.12);
+  --danger-border: rgba(240, 98, 168, 0.34);
+}
+
+/* FROST: carbon black + cryo sapphire */
+:root {
+  --bg-well: #020408;
+  --bg-chassis: #05080d;
+  --bg-deck-top: #0e1520;
+  --bg-deck-bot: #070b12;
+  --bg-key-top: #15202e;
+  --bg-key-bot: #0e1621;
+  --bg-key-hover: #1c2a3c;
+  --bg-key-on-top: #182536;
+  --bg-key-on-bot: #101926;
+  --silver-key-bg: linear-gradient(180deg, #e5eff8 0%, #c4d7ea 52%, #abc4dc 100%);
+  --silver-key-border: rgba(226, 242, 255, 0.6);
+  --silver-key-ink: #05080d;
+  --line-seam: rgba(196, 226, 255, 0.082);
+  --line-hi: rgba(196, 226, 255, 0.155);
+  --ink-1: #edf4fb;
+  --ink-2: #98b1ca;
+  --ink-3: #6c86a0;
+  --acc: #84ccfc;
+  --acc-hi: #def2ff;
+  --rim-catch: rgba(164, 222, 255, 0.65);
+  --rim-warm: rgba(168, 158, 248, 0.34);
+  --horizon-1: rgba(46, 134, 228, 0.28);
+  --horizon-2: rgba(162, 152, 248, 0.13);
+  --horizon-deep: rgba(12, 44, 92, 0.4);
+}
+
+/* names the views use inline */
+:root {
+  --ink: var(--ink-1);
+  --dim: var(--ink-2);
+  --faint: var(--ink-3);
+}

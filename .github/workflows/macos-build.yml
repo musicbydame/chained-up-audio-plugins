@@ -1,0 +1,32 @@
+name: macOS package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hub/package-lock.json
+      - run: npm ci
+        working-directory: hub
+      - name: Run core tests
+        run: |
+          cmake -S . -B build/core -DCHAINEDUP_BUILD_PLUGINS=OFF
+          cmake --build build/core --parallel
+          ctest --test-dir build/core --output-on-failure
+      - run: bash tools/package-prerelease.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: macos-package
+          path: dist/*.zip
+          if-no-files-found: error
+          compression-level: 0

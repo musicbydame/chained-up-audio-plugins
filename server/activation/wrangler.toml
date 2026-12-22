@@ -1,0 +1,12 @@
+name = "chained-up-activation"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# database_id is filled in by `wrangler d1 create chained-up-activation`
+[[d1_databases]]
+binding = "DB"
+database_name = "chained-up-activation"
+database_id = "dd5343ca-078c-43ad-a831-cfd6ec27ffbb"
+
+# Secrets (wrangler secret put): SIGNING_KEY = hex of ~/.config/chained-up-hub-dev/dev.key,
+# ADMIN_TOKEN = contents of ~/.config/chained-up-hub-dev/admin.token

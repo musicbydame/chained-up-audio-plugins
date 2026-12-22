@@ -1,0 +1,15 @@
+build/
+dist/
+.tools/
+.DS_Store
+*.user
+hub/node_modules/
+hub/dist/
+hub/src-tauri/target/
+*.cualic
+dev.key
+
+
+# Mockups live in the private repo only
+docs/mockups/*
+!docs/mockups/studio-v5/
