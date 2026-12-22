@@ -58,7 +58,6 @@ void PresetManager::loadFactory(int index) {
             if (r.getParameterID() == id) return v;
         return r.convertFrom0to1(r.getDefaultValue());
     });
-    if (setExtra != nullptr) setExtra({});
     setCurrent(pr.name, index);
 }
 
@@ -100,7 +99,6 @@ bool PresetManager::saveUser(const String& rawName) {
     XmlElement xml("ChainedUpPreset");
     xml.setAttribute("name", shown);
     xml.setAttribute("plugin", folderName);
-    if (getExtra != nullptr) xml.setAttribute("extra", getExtra());
     for (auto* prm : apvts.processor.getParameters())
         if (auto* r = dynamic_cast<RangedAudioParameter*>(prm); r != nullptr && !isExcluded(r->getParameterID())) {
             auto* e = xml.createNewChildElement("param");
@@ -123,7 +121,6 @@ bool PresetManager::loadUser(const File& file) {
         const auto it = values.find(r.getParameterID());
         return it != values.end() ? it->second : r.convertFrom0to1(r.getDefaultValue());
     });
-    if (setExtra != nullptr) setExtra(xml->getStringAttribute("extra"));
     setCurrent(xml->getStringAttribute("name", file.getFileNameWithoutExtension()), -1);
     return true;
 }

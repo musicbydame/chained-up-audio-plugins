@@ -2,7 +2,6 @@
 
 #include "AuditionEngine.h"
 #include "ChainedUpLicense.h"
-#include "ChainedUpPresets.h"
 #include "ChainedUpState.h"
 #include "LibraryExporter.h"
 #include "LibraryIndex.h"
@@ -70,7 +69,6 @@ public:
     juce::UndoManager undo; // before apvts, which keeps a pointer to it
     juce::AudioProcessorValueTreeState apvts;
     mutable cua::RawParams rawParam { apvts }; // cached lookups: the audio thread reads these every block
-    cua::PresetManager& presetManager() { return *presets_; }
 
     // ---- Default macOS folders ----
     static juce::File defaultSpliceDir();
@@ -196,7 +194,6 @@ private:
     void publishClipLocked(std::unique_ptr<stash::AuditionClip> clip, bool startNow); // hold clipMutex_
 
     juce::AudioParameterBool* bypassParam_ = nullptr;
-    std::unique_ptr<cua::PresetManager> presets_; // after apvts, so it goes first
     juce::AudioFormatManager formatManager_;
     stash::AuditionEngine engine_;
 

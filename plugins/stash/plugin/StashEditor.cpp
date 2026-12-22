@@ -872,7 +872,7 @@ constexpr float kDeckTextPx = 12.0f, kFooterTextPx = 11.5f; // value sizes of v6
 
 StashPanel::StashPanel(StashAudioProcessor& p)
     : proc_(p),
-      header_(CuaV6Data::stash_svg, CuaV6Data::stash_svgSize, p.presetManager(), p.apvts, p.undo),
+      header_(CuaV6Data::stash_svg, CuaV6Data::stash_svgSize, p.undo),
       authorList_("Author", false),
       packList_("Pack / Pack Type", false),
       formList_("Folder", true),

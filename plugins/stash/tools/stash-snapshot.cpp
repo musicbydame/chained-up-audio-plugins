@@ -4,7 +4,7 @@
 //          stash-snapshot --state-check
 //   --click BUTTON  press the button with this text first (e.g. "Re-Tag" to show its dialog)
 //   --play          audition the demo sample while --fps runs
-//   --state-check   sessions from before presets load unchanged; Init, save/restore, typed values and undo hold
+//   --state-check   old sessions load unchanged; save/restore, typed values and undo hold
 
 #include "ChainedUpFrameProbe.h"
 #include "ChainedUpLayoutAudit.h"
@@ -38,10 +38,11 @@ int stateCheck() {
         return true;
     };
 
-    // what 2.0.7 wrote: parameters and the browser's filters, no preset properties
+    // an earlier session: parameters, the browser's filters and a preset name (no longer read)
     juce::XmlElement old("EARLIER_NAME");
     old.setAttribute("selAuthor", "Toolroom");
     old.setAttribute("bpmRange", 3);
+    old.setAttribute("presetName", "Mine");
     old.setAttribute("uiWidth", 1300);
     for (auto [id, v] : values) {
         auto* e = old.createNewChildElement("PARAM");
@@ -52,25 +53,16 @@ int stateCheck() {
     juce::AudioProcessor::copyXmlToBinary(old, mb);
 
     StashAudioProcessor a, b;
-    auto& presets = a.presetManager();
     a.setStateInformation(mb.getData(), (int) mb.getSize());
     check(holds(a), "old session: every parameter as saved");
     check(a.currentFilterState().selectedAuthor == "Toolroom" && a.currentFilterState().bpmRangeIdx == 3, "old session: browser filters as saved");
     check((int) a.apvts.state.getProperty("uiWidth") == 1300, "old session: window size as saved");
-    check(presets.name() == "Init" && !presets.edited() && !a.undo.canUndo(), "old session: shows Init, nothing to undo");
+    check(!a.undo.canUndo(), "old session: nothing to undo");
 
-    presets.loadFactory(0);
-    bool defaults = true;
-    for (auto* p : a.getParameters())
-        if (auto* r = dynamic_cast<juce::RangedAudioParameter*>(p); !presets.excludes(r->getParameterID()))
-            defaults = defaults && std::abs(r->getValue() - r->getDefaultValue()) < 1e-6f;
-    check(defaults && raw(a, VzIds::bypass) > 0.5f, "Init: all defaults, bypass and auto play left alone");
-
-    a.setStateInformation(mb.getData(), (int) mb.getSize());
     juce::MemoryBlock saved;
     a.getStateInformation(saved);
     b.setStateInformation(saved.getData(), (int) saved.getSize());
-    check(holds(b) && b.presetManager().name() == "Init", "new session: round trip");
+    check(holds(b), "new session: round trip");
 
     // typing a value over a control is one undo step, and never lands outside the range
     StashAudioProcessor c;

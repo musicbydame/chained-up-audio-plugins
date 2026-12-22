@@ -620,10 +620,8 @@ std::vector<std::pair<String, float>> ABSlots::capture() const {
 void ABSlots::select(int to) {
     if (to == cur) return;
     slots[cur] = capture();
-    if (presets.getExtra != nullptr) extra[cur] = presets.getExtra();
-    if (slots[to].empty()) { slots[to] = slots[cur]; extra[to] = extra[cur]; }
+    if (slots[to].empty()) slots[to] = slots[cur];
     presets.restoreSnapshot(slots[to]);
-    if (presets.setExtra != nullptr) presets.setExtra(extra[to]);
     cur = to;
 }
 
@@ -725,20 +723,26 @@ void PresetBox::save() {
 
 // ----------------------------------------------------------------------------------------- Header
 
-Header::Header(const char* svg, int bytes, cua::PresetSource& p, APVTS& s, UndoManager& u)
-    : logo(Drawable::createFromImageData(svg, static_cast<size_t>(bytes))),
-      preset(p), ab(s, p), abSeg({ "A", "B" }, {}),
+Header::Header(const char* svg, int bytes, UndoManager& u)
+    : logo(Drawable::createFromImageData(svg, static_cast<size_t>(bytes))), abSeg({ "A", "B" }, {}),
       saveBtn(icon(kIconSave)), undoBtn(icon(kIconUndo), 30, 28, true), redoBtn(icon(kIconRedo), 30, 28, true), undo(u) {
     jassert(logo != nullptr);
-    abSeg.current = [this] { return ab.current(); };
-    abSeg.pick = [this](int i) { ab.select(i); };
-    saveBtn.setTooltip("Save preset");
-    saveBtn.onClick = [this] { preset.save(); };
     undoBtn.setTooltip("Undo");
     undoBtn.onClick = [this] { undo.undo(); };
     redoBtn.setTooltip("Redo");
     redoBtn.onClick = [this] { undo.redo(); };
-    for (Component* c : std::initializer_list<Component*> { &preset, &abSeg, &saveBtn, &undoBtn, &redoBtn }) addAndMakeVisible(c);
+    addAndMakeVisible(undoBtn);
+    addAndMakeVisible(redoBtn);
+}
+
+Header::Header(const char* svg, int bytes, cua::PresetSource& p, APVTS& s, UndoManager& u) : Header(svg, bytes, u) {
+    preset = std::make_unique<PresetBox>(p);
+    ab = std::make_unique<ABSlots>(s, p);
+    abSeg.current = [this] { return ab->current(); };
+    abSeg.pick = [this](int i) { ab->select(i); };
+    saveBtn.setTooltip("Save preset");
+    saveBtn.onClick = [this] { preset->save(); };
+    for (Component* c : std::initializer_list<Component*> { preset.get(), &abSeg, &saveBtn }) addAndMakeVisible(c);
 }
 
 void Header::paint(Graphics& g) {
@@ -749,13 +753,15 @@ void Header::paint(Graphics& g) {
 
 void Header::resized() {
     const float cy = 27.5f;
-    const float abW = abSeg.naturalWidth(), total = 214 + 8 + abW + 8 + 30 + 8 + 62;
+    const float abW = abSeg.naturalWidth(), total = (preset ? 214 + 8 + abW + 8 + 30 + 8 : 0.0f) + 62;
     float x = 579.0f - total / 2;
     auto place = [&](Component& c, float w, float h) { c.setBounds(Rectangle<float>(x, cy - h / 2, w, h).toNearestInt()); x += w + 8; };
     // the HTML's fractional positions round to whole px here
-    place(preset, 214, 30);
-    place(abSeg, abW, 28);
-    place(saveBtn, 30, 28);
+    if (preset) {
+        place(*preset, 214, 30);
+        place(abSeg, abW, 28);
+        place(saveBtn, 30, 28);
+    }
     undoBtn.setBounds(Rectangle<float>(x + 1, cy - 14, 30, 28).toNearestInt());
     redoBtn.setBounds(Rectangle<float>(x + 31, cy - 14, 30, 28).toNearestInt());
     grp = Rectangle<float>(x, cy - 15, 62, 30);

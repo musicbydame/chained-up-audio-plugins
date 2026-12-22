@@ -5,7 +5,6 @@
 
 #include "ChainedUpLicense.h"
 #include "ChainedUpMeter.h"
-#include "ChainedUpPresets.h"
 #include "ChainedUpState.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -29,17 +28,6 @@ inline constexpr const char* length = "length";
 inline constexpr const char* split = "split";
 inline constexpr const char* splitFreq = "split_freq";
 } // namespace TzIds
-
-// Presets and A/B. The drawn curve is not a parameter, so redrawing it has to set the "*" itself.
-class RecoilPresets : public cua::PresetManager {
-public:
-    using PresetManager::PresetManager;
-    bool edited() const override { return PresetManager::edited() || curveEdited.load(); }
-    void loadFactory(int i) override { PresetManager::loadFactory(i); curveEdited = false; }
-    bool loadUser(const juce::File& f) override { const bool ok = PresetManager::loadUser(f); if (ok) curveEdited = false; return ok; }
-    bool saveUser(const juce::String& n) override { const bool ok = PresetManager::saveUser(n); if (ok) curveEdited = false; return ok; }
-    std::atomic<bool> curveEdited { false };
-};
 
 class RecoilAudioProcessor : public juce::AudioProcessor {
 public:
@@ -82,7 +70,6 @@ public:
     cua::OutputLevel outLevel; // footer LED meter
     juce::UndoManager undo; // before apvts, which keeps a pointer to it
     juce::AudioProcessorValueTreeState apvts;
-    RecoilPresets& presetManager() { return *presets; }
     const recoil::Ducker& engine() const { return ducker; }
     int popScope(recoil::ScopeFrame* out, int maxFrames) { return ducker.popScope(out, maxFrames); }
 
@@ -90,10 +77,8 @@ public:
     recoil::CurveShape shapeForDisplay() const;
     // The editor drew a new curve (message thread): it becomes the Custom curve.
     void editCurve(const recoil::CurveShape& shape);
-    // The Custom curve as text ("" = the default Pump shape). Setting it leaves the curve
-    // parameter alone and goes into the current undo transaction.
+    // The Custom curve as text ("" = the default Pump shape).
     juce::String drawnCurve() const { return apvts.state.getProperty("curvePoints").toString(); }
-    void setDrawnCurve(const juce::String&);
     void recordCurveEdit(const juce::String& before); // after editCurve calls: one undo step back to `before`
     recoil::Curve selectedCurve() const;
     bool sidechainConnected() const { return scConnected.load(std::memory_order_relaxed); }
@@ -137,6 +122,5 @@ private:
     std::atomic<double> sampleRateForUi { 48000.0 };
     SpectrumTap tap;
     std::vector<float> tapInput; // mono before ducking, one prepared chunk
-    std::unique_ptr<RecoilPresets> presets; // after apvts, so it goes first
     cua::LatencyReporter latencyReporter { *this };
 };

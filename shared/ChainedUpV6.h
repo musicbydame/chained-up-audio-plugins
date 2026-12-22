@@ -328,7 +328,6 @@ private:
     APVTS& apvts;
     cua::PresetSource& presets;
     std::vector<std::pair<juce::String, float>> slots[2];
-    juce::String extra[2];
     int cur = 0;
 };
 
@@ -355,11 +354,12 @@ private:
     std::unique_ptr<juce::AlertWindow> saveDialog;
 };
 
-// .hdr: logo + name on the left; preset, A/B, save, undo/redo centred; the plug-in's own controls
+// .hdr: logo + name on the left; preset, A/B, save (only with a PresetSource) and undo/redo centred; the plug-in's own controls
 // right-aligned (10 px apart) in `right`. Sizes: give each right component its height first.
 class Header : public juce::Component {
 public:
     Header(const char* svg, int bytes, cua::PresetSource&, APVTS&, juce::UndoManager&);
+    Header(const char* svg, int bytes, juce::UndoManager&); // no presets or A/B
     std::vector<juce::Component*> right; // left to right, ending 16 px from the edge, 10 px apart
     std::vector<float> rightWidths;      // same order; 0 = the component's current width
     void paint(juce::Graphics&) override;
@@ -369,8 +369,8 @@ public:
 private:
     juce::Rectangle<float> grp;
     std::unique_ptr<juce::Drawable> logo;
-    PresetBox preset;
-    ABSlots ab;
+    std::unique_ptr<PresetBox> preset; // null without presets, like ab
+    std::unique_ptr<ABSlots> ab;
     Seg abSeg;
     Button saveBtn, undoBtn, redoBtn;
     juce::UndoManager& undo;

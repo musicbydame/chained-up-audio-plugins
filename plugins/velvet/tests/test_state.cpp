@@ -186,9 +186,6 @@ TEST(ab_compare_swaps_settings_but_not_routing) {
     Juce juce;
     VelvetAudioProcessor p;
     auto& presets = p.presetManager();
-    juce::String extra = "a"; // stands in for sound state that is not a parameter (Recoil's curve)
-    presets.getExtra = [&] { return extra; };
-    presets.setExtra = [&](const juce::String& t) { extra = t; };
     cua::v6::ABSlots ab(p.apvts, presets);
     auto value = [&](const char* id) { return p.apvts.getRawParameterValue(id)->load(); };
     auto set = [&](const char* id, float v) { auto* r = p.apvts.getParameter(id); r->setValueNotifyingHost(r->convertTo0to1(v)); };
@@ -199,15 +196,12 @@ TEST(ab_compare_swaps_settings_but_not_routing) {
     set(ParamIDs::depth, 12.0f);
     set(ParamIDs::sidechain, 1.0f);
     set(ParamIDs::quality, 2.0f);
-    extra = "b";
     ab.select(0);
     CHECK(std::abs(value(ParamIDs::depth) - 5.0f) < 0.01f);
     CHECK(value(ParamIDs::sidechain) > 0.5f); // routing is not part of A/B
     CHECK(value(ParamIDs::quality) == 2.0f);
-    CHECK(extra == "a");
     ab.select(1);
     CHECK(std::abs(value(ParamIDs::depth) - 12.0f) < 0.01f);
-    CHECK(extra == "b");
 }
 
 namespace {

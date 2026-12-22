@@ -952,7 +952,7 @@ String signedDb(float v) { return (std::abs(v) < 0.05f ? String("0.0") : (v > 0 
 
 RecoilPanel::RecoilPanel(RecoilAudioProcessor& p)
     : proc(p),
-      header(CuaV6Data::recoil_svg, CuaV6Data::recoil_svgSize, p.presetManager(), p.apvts, p.undo),
+      header(CuaV6Data::recoil_svg, CuaV6Data::recoil_svgSize, p.undo),
       scope(p), leds(p.outLevel) {
     auto& s = proc.apvts;
     auto* u = &proc.undo;
@@ -977,7 +977,7 @@ RecoilPanel::RecoilPanel(RecoilAudioProcessor& p)
     bind(release, TzIds::release, "How fast the bass comes back");
     bind(split, TzIds::split, "On: only frequencies below this are ducked; everything above passes untouched. Off: the whole signal is ducked");
     bind(splitFreq, TzIds::splitFreq, "Frequencies below this are ducked, above it they pass (Kickstart's default is 320 Hz)");
-    // changes the latency: not automatable, so not in presets, A/B or undo
+    // changes the latency: not automatable, so not in undo
     lookahead.attach(s, TzIds::lookahead, nullptr);
     lookahead.setTooltip("Starts the cut before the kick lands. Adds this much latency; Live compensates it");
     trigger.setFixedWidth(140);

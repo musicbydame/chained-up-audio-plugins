@@ -85,12 +85,6 @@ RecoilAudioProcessor::RecoilAudioProcessor()
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(TzIds::bypass));
     for (int c = 0; c < (int) Curve::Count; ++c) CurveShape::preset((Curve) c).toTable(presetTables[c]);
     storeCustom(CurveShape::preset(Curve::Pump));
-
-    // presets leave bypass, monitoring and the lookahead (latency) alone
-    presets = std::make_unique<RecoilPresets>(apvts, std::vector<cua::FactoryPreset> { { "Init", "Basics", {} } }, "Recoil", "recoilpreset",
-                                               juce::StringArray { TzIds::bypass, TzIds::delta, TzIds::listen, TzIds::lookahead });
-    presets->getExtra = [this] { return drawnCurve(); };
-    presets->setExtra = [this](const juce::String& s) { setDrawnCurve(s); };
 }
 
 Curve RecoilAudioProcessor::selectedCurve() const {
@@ -132,20 +126,15 @@ void RecoilAudioProcessor::applyDrawnCurve(const juce::String& text) {
     CurveShape s;
     if (CurveShape::fromString(text.toStdString(), s)) {
         apvts.state.setProperty("curvePoints", text, nullptr);
-    } else { // empty (or a damaged preset file): the default shape
+    } else { // empty (or damaged): the default shape
         s = CurveShape::preset(Curve::Pump);
         apvts.state.removeProperty("curvePoints", nullptr);
     }
     storeCustom(s);
 }
 
-void RecoilAudioProcessor::setDrawnCurve(const juce::String& text) {
-    if (text != drawnCurve()) undo.perform(new CurveEdit(*this, drawnCurve(), text));
-}
-
 void RecoilAudioProcessor::recordCurveEdit(const juce::String& before) {
     if (before == drawnCurve()) return;
-    presets->curveEdited = true;
     undo.perform(new CurveEdit(*this, before, drawnCurve()));
 }
 
@@ -265,8 +254,6 @@ void RecoilAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer
 
 void RecoilAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState(); // hosts may call this off the message thread: never write the live state
-    presets->storeInto(state);
-    state.setProperty("presetEdited", presets->edited(), nullptr); // storeInto doesn't know about the drawn curve
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, destData);
 }
 
@@ -280,8 +267,6 @@ void RecoilAudioProcessor::setStateInformation(const void* data, int sizeInBytes
             // a state with no drawn curve gets the default one back, not whatever this instance had
             if (CurveShape::fromString(apvts.state.getProperty("curvePoints").toString().toStdString(), drawn)) storeCustom(drawn);
             else storeCustom(CurveShape::preset(Curve::Pump));
-            presets->restoreFromState(tree);
-            presets->curveEdited = false; // restoreFromState has the saved "*"
             undo.clearUndoHistory();
         }
 }

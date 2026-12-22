@@ -37,10 +37,6 @@ struct PresetSource {
     // Sets the listed values (excluded ones skipped, unlisted ones kept) without changing the preset
     // name or its "*": A/B compare.
     virtual void restoreSnapshot(const Values&) = 0;
-    // Sound settings that are not parameters (Recoil's drawn curve), as text. A/B carries them, and
-    // PresetManager saves them in user presets; an empty string means back to the default.
-    std::function<juce::String()> getExtra;
-    std::function<void(const juce::String&)> setExtra;
 };
 
 class PresetManager : public PresetSource, private juce::AudioProcessorValueTreeState::Listener {

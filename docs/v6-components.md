@@ -26,7 +26,7 @@ Editor shell: copy Bite's `BiteEditor` (kMinW 960, `cua::lockAspect`, saved `uiW
 
 | Class | Use |
 |-------|-----|
-| `Header(svg, bytes, presets, apvts, undo)` | Logo + name, preset box, A/B, save, undo/redo. Required in every plug-in, including those that had no presets or undo. Put the plug-in's own header controls in `header.right` (left to right; give each its size first: `setSize(naturalWidth(), 28)`). Use the outlined logo and wordmark shared with the Hub in `hub/public/assets/brand`, e.g. `CuaV6Data::velvet_svg, CuaV6Data::velvet_svgSize`. |
+| `Header(svg, bytes, presets, apvts, undo)` | Logo + name, preset box, A/B, save, undo/redo. Required in every plug-in. Recoil and Stash have no presets: `Header(svg, bytes, undo)` shows undo/redo only. Put the plug-in's own header controls in `header.right` (left to right; give each its size first: `setSize(naturalWidth(), 28)`). Use the outlined logo and wordmark shared with the Hub in `hub/public/assets/brand`, e.g. `CuaV6Data::velvet_svg, CuaV6Data::velvet_svgSize`. |
 | `Footer` | `footer.left` = buttons (BYPASS, DELTA...), `footer.right` = bars and `Leds`. Sizes first: buttons `naturalWidth() x 24`, bars `naturalWidth() x 15`, LEDs 70 x 9. |
 | `Seg(labels, Style)` | Segmented switch. `attach(apvts, id, undo)` for a choice/bool parameter (index = value). Deck size: `{ 11.5f, 10, 30 }` and `setFixedWidth(140)`; header: default style, height 28. Or drive it with `current` / `pick` / `lit` callbacks. |
 | `Button(label, Style)` | `.btn`. Toggle with status dot (deck): `{ 11, 9, 26, 6, true }`. Footer: `{ 10.5f, 10, 24 }`. Header: default style. `attach` to a bool parameter or use `isOn` / `onClick`. |
@@ -61,21 +61,6 @@ middle knob row y 546.5 (557.5 with a 26 px toggle row at y 520 above it); right
 - Use `VBlank60` for motion. Target 60 fps during playback or fast movement and 30 for
   slow movement. Use `RedrawGate` or compare visible positions before repainting.
   A settled display should stop drawing even if the host keeps sending silent buffers.
-
-## Presets, A/B and undo in plug-ins that had none (Recoil, Stash)
-
-The spec puts the preset box, A/B, save and undo/redo in every header. This is the one processor
-change allowed, and it must not change sound, parameters or defaults:
-
-- Add `juce::UndoManager undo;` **before** `apvts` and pass `&undo` to the APVTS constructor.
-- Add `std::unique_ptr<cua::PresetManager> presets;` after `apvts`, created last in the constructor
-  with one factory preset, `{ "Init", "Basics", {} }` (all defaults), its folder name and extension,
-  and the excluded IDs: bypass, anything that only listens or monitors, anything not automatable.
-  Store it in the session like Bite does (`storeInto` on a copy, `restoreFromState`).
-  Call `undo.clearUndoHistory()` after restoring a session.
-- Sound state that is not a parameter (Recoil's drawn curve): set `presets->getExtra` /
-  `setExtra`, so A/B and saved presets carry it.
-- Old sessions without preset properties must load exactly as before (name shows "Init").
 
 ## Hover motion
 

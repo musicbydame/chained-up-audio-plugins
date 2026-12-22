@@ -115,9 +115,6 @@ StashAudioProcessor::StashAudioProcessor()
         }
     }
 
-    presets_ = std::make_unique<cua::PresetManager>(apvts, std::vector<cua::FactoryPreset> { { "Init", "Basics", {} } }, "Stash",
-                                                    "stashpreset", StringArray { VzIds::bypass, VzIds::autoPlay }); // auto_play has no control
-
     decodeThread_ = std::thread([this] { decodeLoop(); });
     startTimerHz(20);
 }
@@ -812,7 +809,6 @@ void StashAudioProcessor::setFilterState(const stash::FilterState& fs) {
 
 void StashAudioProcessor::getStateInformation(MemoryBlock& destData) {
     auto state = apvts.copyState();
-    presets_->storeInto(state);
     {
         std::lock_guard<std::mutex> lk(libraryMutex_);
         state.setProperty("selAuthor", String(filterState_.selectedAuthor), nullptr);
@@ -836,7 +832,6 @@ void StashAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
             const auto tree = ValueTree::fromXml(*xml);
             apvts.replaceState(tree);
             cua::restoreExactParameterValues(apvts, tree);
-            presets_->restoreFromState(tree);
             undo.clearUndoHistory();
 
             stash::FilterState fs;
