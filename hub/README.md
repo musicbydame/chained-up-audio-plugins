@@ -91,6 +91,13 @@ Send the generated `CUAP-` code to the same email address. Activation exchanges 
 
 Requests from the Hub go to `musicbydame.us@gmail.com` with the subject "Chained Up Audio Lifetime License Request". `tools/license_mailer.py` runs every 10 minutes (launchd agent `com.chainedupaudio.license-mailer`), finds new requests, mints each code with `issue_friend_key`, and saves a reply **as a Gmail draft** in the same thread. It never sends: review the draft and press Send. It uses the workspace-mcp Gmail login for that account (re-authorise it there if the log shows `invalid_grant`). Log: `~/.local/state/chained-up-license-mailer/mailer.log`.
 
+The mailer needs its own copy of `issue_friend_key` (release Hubs don't ship it). Install it once, and again if minting changes:
+
+```sh
+cargo build --release --manifest-path hub/src-tauri/Cargo.toml --bin issue_friend_key
+install -m 755 hub/src-tauri/target/release/issue_friend_key ~/.config/chained-up-hub-dev/
+```
+
 ## Opt-In C++ Plugin Licensing (`CHAINEDUP_ENABLE_LICENSING`)
 
 C++ plugin license verification lives in `../shared/ChainedUpLicense.h` (wired into all 12 plugins) and is **`OFF` by default** so normal local DSP iteration is unaffected.

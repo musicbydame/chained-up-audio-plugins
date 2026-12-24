@@ -32,7 +32,7 @@ QUERY_ALT = "subject:(chained up audio licence request) in:anywhere -in:trash -i
 MAX_PER_RUN = 10  # caps drafts per run, so a flood of requests can't bury the inbox
 STATE_FILE = os.path.expanduser("~/.local/state/chained-up-license-mailer/answered.json")
 ISSUER = [
-    "/Applications/Chained Up Audio Hub.app/Contents/MacOS/issue_friend_key",
+    os.path.expanduser("~/.config/chained-up-hub-dev/issue_friend_key"),  # beside the keys: survives a cleaned target/
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "../hub/src-tauri/target/release/issue_friend_key"),
 ]
 EMAIL_RE = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[A-Za-z]{2,}$")
@@ -50,7 +50,7 @@ def requested_email(body):
 def mint_code(email):
     exe = next((p for p in ISSUER if os.access(p, os.X_OK)), None)
     if exe is None:
-        raise RuntimeError("issue_friend_key not found (install the Hub or build hub/src-tauri)")
+        raise RuntimeError("issue_friend_key not found (see 'Automatic reply drafts' in hub/README.md)")
     out = subprocess.run([exe, email], capture_output=True, text=True, check=True).stdout
     m = re.search(r"^Lifetime Code: (CUAP-\S+|CUA2-\S+)$", out, re.M)
     if not m:
