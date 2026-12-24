@@ -53,7 +53,7 @@ Use it on a bass group for linked compression. For separate layers, feed the sub
 
 ### Inhale
 
-**Drop a sample** to build a reverse-reverb swell without delaying the track. Preview it, trigger it with MIDI, or drag out a WAV. The MIDI note starts the swell, so place it before the hit. Keep the original sound file in place for session recall.
+**Drop a sample** to build a reverse-reverb swell without delaying the track. Press **Play Swell** or the space bar to hear it (space controls the DAW again when Inhale's window isn't in front), trigger it with MIDI, or drag out a WAV. The MIDI note starts the swell, so place it before the hit. Keep the original sound file in place for session recall.
 
 **Live Listen** adds several seconds of delay to build swells from incoming hits. Leave it off when working with dropped samples.
 

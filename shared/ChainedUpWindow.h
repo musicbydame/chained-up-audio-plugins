@@ -14,6 +14,24 @@ bool blendHostTitleBar(juce::Component& editor, int designW);
 inline bool blendHostTitleBar(juce::Component&, int) { return true; }
 #endif
 
+// macOS: offers the plug-in window's space bar to onSpace before the host sees it. onSpace returns
+// true to keep the key from the host. Typing in a text field is left alone.
+// shortcut: a host that docks editors inside its main window loses space there too; check the mouse position if one turns up
+class SpaceKey {
+public:
+    SpaceKey(juce::Component& editor, std::function<bool(bool isRepeat)> onSpace);
+    ~SpaceKey();
+
+private:
+    void* monitor = nullptr;
+    bool held = false;
+    JUCE_DECLARE_NON_COPYABLE(SpaceKey)
+};
+#if ! JUCE_MAC
+inline SpaceKey::SpaceKey(juce::Component&, std::function<bool(bool)>) {}
+inline SpaceKey::~SpaceKey() {}
+#endif
+
 // Re-blends when the editor lands in a host window, or resizes; deletes itself
 // with the editor. Polls briefly because AU hosts attach the view to its window after creating it.
 struct HostTitleBarSync : juce::ComponentListener, juce::Timer {

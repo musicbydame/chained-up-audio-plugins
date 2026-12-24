@@ -511,6 +511,38 @@ TEST(switching_to_live_mode_does_not_replay_the_sample) {
     e.setSample(nullptr);
 }
 
+TEST(preview_toggles_and_stops_without_a_click) {
+    const double fs = 48000.0;
+    SampleSource s;
+    s.fs = fs;
+    s.riser.ch[0].assign((size_t) fs, 0.5f);
+    s.riser.ch[1] = s.riser.ch[0];
+    Engine e;
+    e.prepare(fs, 2);
+    LiveParams lp;
+    lp.sampleMode = true; lp.dry = false;
+    e.setParams(lp, {});
+    e.reset();
+    e.setSample(&s);
+    std::vector<float> l(4096, 0.0f), r = l;
+    e.togglePreview();
+    runEngine(e, l, r, 512);
+    CHECK(e.ui.samplePlaying.load());
+    CHECK(l.back() > 0.4f);
+    float last = l.back(), jump = 0.0f;
+    e.togglePreview();
+    std::fill(l.begin(), l.end(), 0.0f); r = l;
+    runEngine(e, l, r, 512);
+    for (float v : l) { jump = std::max(jump, std::abs(v - last)); last = v; }
+    CHECK(jump < 0.01f);
+    CHECK(std::abs(l.back()) < 1e-6f);
+    CHECK(!e.ui.samplePlaying.load());
+    e.togglePreview(); // and it plays again
+    runEngine(e, l, r, 512);
+    CHECK(e.ui.samplePlaying.load());
+    e.setSample(nullptr);
+}
+
 TEST(offline_export_has_the_same_risers_as_playback) {
     const double fs = 44100.0;
     Engine e;

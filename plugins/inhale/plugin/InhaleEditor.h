@@ -2,6 +2,7 @@
 
 #include "ChainedUpLicense.h"
 #include "ChainedUpV6.h"
+#include "ChainedUpWindow.h"
 #include "InhaleProcessor.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -35,6 +36,13 @@ private:
     InhaleAudioProcessor& proc;
     bool dragging = false;
     bool hovered = false;
+};
+
+// Plays the swell into its hit; a stop button while it sounds.
+class PlayButton : public juce::Button {
+public:
+    PlayButton() : juce::Button("Play swell") {}
+    void paintButton(juce::Graphics&, bool highlighted, bool down) override;
 };
 
 // The riser and hit on a beat grid, with a playhead and spectrum.
@@ -107,6 +115,7 @@ private:
     juce::Label telemetry;
     bool telemetryLive = false;
     RiserView view;
+    PlayButton play;
 
     InhaleChoice spaceBox;
     cua::v6::Knob decay { "DECAY", 64 }, tone { "TONE", 64 }, width { "WIDTH", 64 }, lowCut { "LO CUT", 64 };
@@ -144,5 +153,11 @@ private:
     InhaleAudioProcessor& proc;
     InhalePanel panel;
     cua::LicenseOverlay licenseOverlay { "inhale", "Inhale" };
+    // with a sample loaded, space plays and stops the swell instead of the DAW
+    cua::SpaceKey space { *this, [this](bool isRepeat) {
+        if (licenseOverlay.isVisible() || !proc.sampleMode() || !proc.hasSample()) return false;
+        if (!isRepeat && !proc.sampleBusy()) proc.togglePreview();
+        return true;
+    } };
     bool constructed = false;
 };

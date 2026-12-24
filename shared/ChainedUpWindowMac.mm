@@ -73,4 +73,31 @@ bool blendHostTitleBar(juce::Component& editor, int designW) {
     return true;
 }
 
+SpaceKey::SpaceKey(juce::Component& editor, std::function<bool(bool)> onSpace) {
+    auto* ed = &editor;
+    monitor = [[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp handler:^NSEvent*(NSEvent* e) {
+        if (e.keyCode != 49) return e; // the space bar
+        if (e.type == NSEventTypeKeyUp) {
+            const bool ours = held;
+            held = false;
+            return ours ? nil : e;
+        }
+        const auto mods = NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption | NSEventModifierFlagShift;
+        auto* peer = ed->getPeer();
+        if (peer == nullptr || (e.modifierFlags & mods) != 0) return e;
+        NSWindow* win = ((NSView*) peer->getNativeHandle()).window;
+        if (win == nil || e.window != win) return e;
+        if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr
+            || [win.firstResponder isKindOfClass:[NSText class]]) return e;
+        if (!onSpace(e.isARepeat)) return e;
+        held = true;
+        return nil;
+    }] retain];
+}
+
+SpaceKey::~SpaceKey() {
+    [NSEvent removeMonitor:(id) monitor];
+    [(id) monitor release];
+}
+
 } // namespace cua

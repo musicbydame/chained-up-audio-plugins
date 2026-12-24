@@ -260,7 +260,13 @@ void Engine::process(float* const* io, int numCh, int n, const int* midiNotes, i
             v->end = v->hitAt + (int64_t) s->hitLength();
         }
     };
-    if (previewRequest.exchange(false, std::memory_order_acq_rel)) startSampleVoice();
+    const int64_t fadeLen = std::max<int64_t>(1, (int64_t) (0.01 * fs)); // a stopped preview fades out, so it doesn't click
+    if (previewRequest.exchange(false, std::memory_order_acq_rel)) {
+        bool stopped = false;
+        for (auto& v : voices)
+            if (v.src != nullptr && v.fadeAt == INT64_MAX) { v.fadeAt = pos - latency; stopped = true; }
+        if (!stopped) startSampleVoice();
+    }
 
     collectResults();
     for (int k = 0; k < kVoices; ++k)
@@ -330,14 +336,15 @@ void Engine::process(float* const* io, int numCh, int n, const int* midiNotes, i
             if (v.riser == nullptr && v.src == nullptr) continue;
             const Riser& rz = v.riser != nullptr ? *v.riser : v.src->riser;
             const int64_t j = t - v.start;
+            const float fade = t < v.fadeAt ? 1.0f : 1.0f - (float) (t - v.fadeAt) / (float) fadeLen;
             if (j >= 0 && j < rz.length())
-                for (int c = 0; c < 2; ++c) add[c] += rz.ch[c][(size_t) j];
+                for (int c = 0; c < 2; ++c) add[c] += rz.ch[c][(size_t) j] * fade;
             if (v.src != nullptr) {
                 const int64_t k = t - v.hitAt;
                 if (k >= 0 && k < (int64_t) v.src->hitLength())
-                    for (int c = 0; c < 2; ++c) add[c] += v.src->hit->ch[c][(size_t) k];
+                    for (int c = 0; c < 2; ++c) add[c] += v.src->hit->ch[c][(size_t) k] * fade;
             }
-            if (t >= v.end) finish(v);
+            if (t >= v.end || t - fadeLen + 1 >= v.fadeAt) finish(v);
         }
         y[0] += add[0] * riserGain;
         y[1] += add[1] * riserGain;
@@ -349,15 +356,18 @@ void Engine::process(float* const* io, int numCh, int n, const int* midiNotes, i
     // meters
     ui.inputDb.store((float) (20.0 * std::log10(std::max(fastEnv, 1e-6))), std::memory_order_relaxed);
     float prog = -1.0f, hitProg = -1.0f;
+    bool samplePlaying = false;
     const int64_t t = pos - latency;
     for (const auto& v : voices) {
         if (v.riser == nullptr && v.src == nullptr) continue;
+        samplePlaying = samplePlaying || (v.src != nullptr && v.fadeAt == INT64_MAX);
         const int len = v.riser != nullptr ? v.riser->length() : v.src->riser.length();
         if (t >= v.start && t < v.start + len) prog = (float) (t - v.start) / (float) len;
         if (v.src != nullptr && t >= v.hitAt && t < v.end) hitProg = (float) (t - v.hitAt) / (float) std::max<int64_t>(1, v.end - v.hitAt);
     }
     ui.progress.store(prog, std::memory_order_relaxed);
     ui.hitProgress.store(hitProg, std::memory_order_relaxed);
+    ui.samplePlaying.store(samplePlaying, std::memory_order_relaxed);
     blockRunning.store(false);
 }
 

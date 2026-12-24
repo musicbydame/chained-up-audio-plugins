@@ -88,7 +88,7 @@ public:
 
     // ---- sample mode (message thread) ----
     void loadSample(const juce::File&);                  // decodes and renders in the background
-    void previewSample() { engine.previewSample(); }
+    void togglePreview() { engine.togglePreview(); }
     bool hasSample() const { return current != nullptr; }
     bool sampleBusy() const { return busy; }
     juce::String sampleName() const { return sampleFile.getFileNameWithoutExtension(); }

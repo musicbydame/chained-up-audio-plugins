@@ -183,7 +183,6 @@ int main(int argc, char** argv) {
         if (samplePath.isEmpty() && !makeVocal(vocal, fs)) return 1;
         proc.loadSample(samplePath.isNotEmpty() ? juce::File(samplePath) : vocal);
         for (int i = 0; i < 100 && (!proc.hasSample() || proc.sampleBusy()); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil(50);
-        proc.previewSample();
         pump(0.2, false);
     } else {
         pump(6.0, true);

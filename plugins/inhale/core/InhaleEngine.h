@@ -107,7 +107,7 @@ public:
 
     // sample mode (the owner keeps the SampleSource alive; see sampleInUse())
     void setSample(const SampleSource* s) { sample.store(s); } // seq_cst, with blockRunning: see inBlock()
-    void previewSample() { previewRequest.store(true, std::memory_order_release); }
+    void togglePreview() { previewRequest.store(true, std::memory_order_release); }
     bool inBlock() const { return blockRunning.load(); }
 
     // ---- for the UI (any thread) ----
@@ -117,6 +117,7 @@ public:
         std::atomic<float> inputDb { -120.0f };
         std::atomic<float> progress { -1.0f };  // 0..1 through the riser playing now, -1 none
         std::atomic<float> hitProgress { -1.0f };
+        std::atomic<bool> samplePlaying { false }; // stays true through the gap before the hit
     } ui;
     struct Shown {
         std::vector<float> riserLo, riserHi, hitLo, hitHi;
@@ -136,7 +137,7 @@ private:
         std::vector<float> ch[2];
     };
     struct Result { Riser* riser = nullptr; int64_t start = 0; };
-    struct Voice { Riser* riser = nullptr; const SampleSource* src = nullptr; int64_t start = 0, hitAt = 0, end = 0; };
+    struct Voice { Riser* riser = nullptr; const SampleSource* src = nullptr; int64_t start = 0, hitAt = 0, end = 0, fadeAt = INT64_MAX; };
     struct Pending { int64_t onset = 0, readyAt = 0; int sourceLen = 0; bool used = false; };
 
     void worker();

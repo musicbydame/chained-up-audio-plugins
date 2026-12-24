@@ -92,6 +92,26 @@ void DragHandle::mouseDrag(const MouseEvent& e) {
     if (file.existsAsFile()) DragAndDropContainer::performExternalDragDropOfFiles({ file.getFullPathName() }, false, this);
 }
 
+void PlayButton::paintButton(Graphics& g, bool highlighted, bool down) {
+    const auto r = getLocalBounds().toFloat();
+    const auto fill = v6::col::cryo.interpolatedWith(v6::col::cryoHi, down ? 0.7f : highlighted ? 0.4f : 0.0f);
+    g.setColour(fill.withMultipliedAlpha(isEnabled() ? 1.0f : 0.4f));
+    g.fillRoundedRectangle(r, 5.0f);
+
+    const auto f = v6::sans(12, 600, 0.06f);
+    const String text = getToggleState() ? "STOP" : "PLAY SWELL";
+    const float tw = v6::textWidth(f, text), x = r.getCentreX() - (18.0f + tw) * 0.5f, y = r.getCentreY();
+    g.setColour(v6::col::page);
+    if (getToggleState()) {
+        g.fillRect(x, y - 5.0f, 10.0f, 10.0f);
+    } else {
+        Path triangle;
+        triangle.addTriangle(x, y - 6.0f, x, y + 6.0f, x + 10.0f, y);
+        g.fillPath(triangle);
+    }
+    v6::text(g, text, { x + 18.0f, r.getY(), tw + 4.0f, r.getHeight() }, f, v6::col::page, Justification::centredLeft);
+}
+
 // ------------------------------------------------------------------------------------ riser view
 
 RiserView::RiserView(InhaleAudioProcessor& p) : proc(p) { setOpaque(true); }
@@ -105,7 +125,7 @@ void RiserView::mouseDown(const MouseEvent&) {
     if (!proc.hasSample()) {
         if (onEmptyClick) onEmptyClick();
     } else if (!proc.sampleBusy()) {
-        proc.previewSample();
+        proc.togglePreview();
     }
 }
 
@@ -394,6 +414,11 @@ InhalePanel::InhalePanel(InhaleAudioProcessor& p)
     // visual stage
     view.setComponentID("display");
     view.onEmptyClick = [this] { browse(); };
+    play.setTooltip("Hear the swell and its hit (space bar, or click the waveform)");
+    play.setMouseCursor(MouseCursor::PointingHandCursor);
+    play.setWantsKeyboardFocus(false); // SpaceKey handles the space bar
+    play.setMouseClickGrabsKeyboardFocus(false);
+    play.onClick = [this] { proc.togglePreview(); };
 
     // SPACE
     attach(spaceBox, IzIds::space);
@@ -468,7 +493,7 @@ InhalePanel::InhalePanel(InhaleAudioProcessor& p)
     meterClock.setFps(30.0);
 
     for (Component* c : std::initializer_list<Component*> {
-             &header, &view, &spaceBox, &decay, &tone, &width, &lowCut,
+             &header, &view, &play, &spaceBox, &decay, &tone, &width, &lowCut,
              &lengthBox, &freeTime, &tension, &sweep, &gap,
              &fxBox, &tremShape, &fxAmount, &tremDepth, &tremAccel, &tremRate,
              &withHit, &load, &save, &drag, &footer })
@@ -513,6 +538,9 @@ void InhalePanel::timerCallback() {
 
     const bool ready = proc.hasSample() && !proc.sampleBusy();
     for (Component* c : std::initializer_list<Component*> { &save, &drag, &withHit }) c->setEnabled(ready);
+    play.setVisible(sampleMode && proc.hasSample());
+    play.setEnabled(ready);
+    play.setToggleState(proc.ui().samplePlaying.load(), dontSendNotification);
     const bool useFreeTime = roundToInt(proc.apvts.getRawParameterValue(IzIds::length)->load()) == 6;
     freeTime.setEnabled(useFreeTime);
     freeTime.setAlpha(useFreeTime ? 1.0f : 0.4f);
@@ -578,6 +606,7 @@ void InhalePanel::paintOverChildren(Graphics& g) {
 void InhalePanel::resized() {
     header.setBounds(1, 1, 1158, 56);
     view.setBounds(1, 57, 1158, 434);
+    play.setBounds(1012, 61, 130, 28);
     footer.setBounds(1, 701, 1158, 39);
 
     spaceBox.setBounds(106, 515, 175, 30);
