@@ -81,7 +81,9 @@
   border-radius: 2% / 3%;
   box-shadow: 0 0 0 1px var(--line-hi);
 }
-.editor-preview img, .editor-preview canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.editor-preview img, .editor-preview video { position: absolute; inset: 0; width: 100%; height: 100%; }
+.editor-preview video { opacity: 0; transition: opacity 250ms; }
+.editor-preview video[data-ready] { opacity: 1; }
 .hero-prev, .hero-next {
   position: absolute;
   top: 50%;

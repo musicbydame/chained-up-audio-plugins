@@ -540,11 +540,7 @@ void RecoilScope::paintCurve(Graphics& g) {
     }
 
     // ---- where the curve is right now
-    bool showHead = lastFold >= 0;
-#if JUCE_MODAL_LOOPS_PERMITTED
-    if (getTopLevelComponent()->getProperties().getWithDefault("hubPreview", false)) showHead = false;
-#endif
-    if (showHead) {
+    if (lastFold >= 0) {
         const float t = ((float) lastFold + 0.5f) / (float) kBins;
         paintHead(g, xOfT(t));
         const Point<float> c { xOfT(t) + 0.5f, yOfV(vAtT(t)) };

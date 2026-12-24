@@ -1,7 +1,6 @@
 // recoil-snapshot: runs a kick and a bass line through the real processor and renders the
 // editor to a PNG, caught just after a kick lands, so the UI can be checked without a host.
 //   Usage: recoil-snapshot out.png [--no-sidechain] [--width N] [--sync] [--curve N]
-//   --hub       leave the playhead to the animated Hub preview
 //   --sync      trigger from the tempo instead of the sidechain
 //   --curve N   0 Follow kick, 1 Pump, 2 Smooth, 3 Tight, 4 Linear, 5 Short, 6 Long, 7 Swell, 8 Gate
 //   --view N    0 curve, 1 one bar, 2 two bars, 3 meter, 4 spectrum
@@ -98,14 +97,13 @@ int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc > 1 && juce::String(argv[1]) == "--check") return checkState();
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "recoil-snapshot.png"));
-    bool hub = false, noSc = false, sync = false, scf = false;
+    bool noSc = false, sync = false, scf = false;
     int width = 0, height = 0, curve = -1, viewIndex = -1;
     double fps = 0.0;
     std::vector<juce::AudioBuffer<float>> recorded;
     for (int i = 2; i < argc; ++i) {
         const juce::String a(argv[i]);
-        if (a == "--hub") hub = true;
-        else if (a == "--no-sidechain") noSc = true;
+        if (a == "--no-sidechain") noSc = true;
         else if (a == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
         else if (a == "--sync") sync = true;
         else if (a == "--curve" && i + 1 < argc) curve = juce::String(argv[++i]).getIntValue();
@@ -177,7 +175,6 @@ int main(int argc, char** argv) {
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorIfNeeded());
     auto* tz = dynamic_cast<RecoilEditor*>(ed.get());
     if (width > 0) ed->setSize(width, height > 0 ? height : juce::roundToInt(width * 740.0 / 1160.0));
-    if (hub) ed->getProperties().set("hubPreview", true);
     tz->refresh();
     if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "Recoil");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
