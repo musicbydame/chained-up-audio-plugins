@@ -9,7 +9,7 @@
 //
 //   onset   = level now - a slowly rising reference of the same bin (falls fast, rises slowly)
 //   excess  = onset - threshold(sensitivity)
-//   amount  = depth * range(f) * (1 - e^(-excess / knee))     range(f): 1 inside lo..hi cut, fading out past them
+//   amount  = depth * range(f) * (1 - e^(-excess / knee))     range(f): fades inward from lo..hi cut
 //   the amount jumps on at once and then decays with "decay" (scaled per frequency by lf/hf)
 //
 // Sharpness sets the bandwidth of each cut/boost: it smooths the detector and the mask across
@@ -29,6 +29,11 @@ enum class Mode { Cut = 0, Boost = 1 };
 enum class StereoMode { LR = 0, MS = 1 };
 enum class Window { Short = 0, Medium = 1, Long = 2 };
 
+// Same inward fade as Velvet's default "24" range, for both the audio and the deck graph.
+inline double rangeWeight(double hz, double lo, double hi) {
+    return velvet::rangeWeight(hz, lo, hi > 0 ? hi : 1e9, 0.18);
+}
+
 struct Params {
     Mode  mode        = Mode::Cut;
     float depth       = 0.0f;   // dB, 0..20 (0 = nothing happens; the plug-in loads neutral)
@@ -40,7 +45,7 @@ struct Params {
     float link        = 1.0f;   // 0..1
     float balanceA    = 1.0f;   // amount on mid (or left), 0..1
     float balanceB    = 1.0f;   // amount on side (or right), 0..1
-    float loCutHz     = 0.0f;   // processing fades out below this (0 = no low cut)
+    float loCutHz     = 0.0f;   // no processing below this (0 = no low cut)
     float hiCutHz     = 0.0f;   // ... and above this (0 = no high cut)
     float mix         = 1.0f;   // 0..1
     float trimDb      = 0.0f;   // wet only, -12..12

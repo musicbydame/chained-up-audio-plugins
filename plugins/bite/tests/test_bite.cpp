@@ -232,7 +232,7 @@ TEST(range_cuts_keep_processing_out_of_their_bands) {
         e.prepare(kFs, 2, Window::Long, false);
         Params p = base(Mode::Cut, 12.0f);
         if (pass == 1) p.loCutHz = 1000.0f;
-        if (pass == 2) p.hiCutHz = 25.0f; // its half-octave fade ends at 35 Hz, below the burst
+        if (pass == 2) p.hiCutHz = 25.0f;
         e.setParams(p);
         e.reset();
         run(e, x);
@@ -242,6 +242,46 @@ TEST(range_cuts_keep_processing_out_of_their_bands) {
     CHECK(change[0] < -2.0);
     CHECK(std::abs(change[1]) < 0.3);
     CHECK(std::abs(change[2]) < 0.3);
+}
+
+TEST(range_limits_broad_shaping_even_during_decay) {
+    // Three simultaneous tones. Switch the cuts on while all three are still being shaped.
+    for (auto mode : { Mode::Cut, Mode::Boost }) {
+        TransientEngine e;
+        e.prepare(kFs, 2, Window::Medium, false);
+        auto p = base(mode, 12.0f);
+        p.sharpness = 0;
+        p.decay = 10;
+        e.setParams(p);
+        e.reset();
+        Stereo silence(4096);
+        run(e, silence);
+
+        Stereo tones(9600);
+        for (size_t i = 0; i < tones.size(); ++i)
+            for (double hz : { 750., 2000., 5000. })
+                tones.l[i] += (float) (0.05 * std::sin(2 * M_PI * hz * i / kFs));
+        tones.r = tones.l;
+        const double sign = mode == Mode::Cut ? -1.0 : 1.0;
+        for (int edges : { 0, 1, 3, 2 }) {
+            p.loCutHz = edges & 1 ? 1000.f : 0.f;
+            p.hiCutHz = edges & 2 ? 4000.f : 0.f;
+            e.setParams(p);
+            Stereo out = tones;
+            run(e, out);
+            CHECK(e.analysis().fetch());
+            const auto& frame = e.analysis().front();
+            for (double hz : { 750., 2000., 5000. }) {
+                const bool excluded = hz < p.loCutHz || (p.hiCutHz > 0 && hz > p.hiCutHz);
+                const double change = db(toneAmp(out.l, 4800, 9600, hz) / 0.05);
+                CHECK_MSG(excluded ? std::abs(change) < 0.1 : sign * change > 4,
+                          "edges %d, %.0f Hz: %.2f dB", edges, hz, change);
+                const int i = (int) std::round(std::log(hz / 20) / std::log(1000.) * (Frame::kPoints - 1));
+                CHECK(excluded ? frame.gainDb[i] == 0 : sign * frame.gainDb[i] > 4);
+                if (excluded) CHECK(frame.inputDb[i] == frame.outputDb[i]);
+            }
+        }
+    }
 }
 
 TEST(longer_decay_holds_the_cut_longer) {

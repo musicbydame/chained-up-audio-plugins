@@ -8,7 +8,6 @@ namespace bite {
 
 using velvet::BinWindow;
 using velvet::computeWindows;
-using velvet::focusWeight;
 using velvet::logBox;
 using velvet::powToDb;
 
@@ -147,9 +146,8 @@ void TransientEngine::updateMapping() {
         mappingDirty_ = false;
     }
     if (rangeDirty_) {
-        // the multiband range: full strength between the cuts, a half-octave fade past each
-        const double lo = p.loCutHz > 0.0f ? p.loCutHz : 1.0, hi = p.hiCutHz > 0.0f ? p.hiCutHz : 1.0e9;
-        for (int k = 0; k <= K_; ++k) weight_[(size_t) k] = focusWeight(std::max(1.0, k * binHz), lo, hi);
+        for (int k = 0; k <= K_; ++k)
+            weight_[(size_t) k] = rangeWeight(std::max(1.0, k * binHz), p.loCutHz, p.hiCutHz);
         rangeDirty_ = false;
     }
 }
@@ -256,7 +254,7 @@ void TransientEngine::processFrame() {
             r += (l - r) * (onset > 0.0 ? aRise_ : aFall_);
             const double excess = onset - theta_;
             const double gate = std::clamp((l - (maxL - kGateRangeDb)) / 10.0, 0.0, 1.0) * std::clamp((l + 100.0) / 10.0, 0.0, 1.0);
-            tgt_[(size_t) k] = excess > 0.0 ? depth * weight_[(size_t) k] * gate * (1.0 - std::exp(-excess / knee_)) : 0.0;
+            tgt_[(size_t) k] = excess > 0.0 ? depth * gate * (1.0 - std::exp(-excess / knee_)) : 0.0;
         }
         // 4. the cut / boost shape: spread each detection over its bandwidth
         logBox(tgt_.data(), tgtS_.data(), K, maskWin_.data(), prefix_.data());
@@ -267,7 +265,8 @@ void TransientEngine::processFrame() {
             double& a = ch.amt[(size_t) k];
             a = t >= a ? t : t + (a - t) * rel_[(size_t) k];
             if (a < 1e-9) a = 0.0;
-            const double gdb = sign * a * bal;
+            // Limit the final gain so neither a broad mask nor a ringing tail can cross a cut.
+            const double gdb = sign * a * bal * weight_[(size_t) k];
             const double lin = std::pow(10.0, gdb / 20.0);
             const double pin = ch.P[(size_t) k];
             hopIn += pin;

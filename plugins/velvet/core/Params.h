@@ -2,6 +2,8 @@
 // Parameter structs and the parameter mapping from the design write-up (§3.4, §4).
 // Plain C++17, no JUCE.
 
+#include "SpectralOps.h"
+
 #include <cmath>
 
 namespace velvet {
@@ -51,25 +53,6 @@ inline MappedParams mapParams(const SuppressorParams& p) {
     m.fHi     = p.focusHiHz;
     m.skirt   = p.skirtOct;
     return m;
-}
-
-// Focus weight (focusWeight() in velvet-ref.js): exactly 0 at and outside [lo, hi], with a
-// raised-cosine fade `sk` octaves wide running inward from each edge. lo <= 0 or hi >= 1e9
-// switches that edge off.
-inline double rangeWeight(double f, double lo, double hi, double sk) {
-    if (f <= 0.0) return 0.0;
-    if (lo > 0.0 && f <= lo) return 0.0;
-    if (hi < 1e9 && f >= hi) return 0.0;
-    double w = 1.0;
-    if (lo > 0.0) {
-        const double d = std::log2(f / lo);
-        if (d < sk) w *= 0.5 - 0.5 * std::cos(M_PI * d / sk);
-    }
-    if (hi < 1e9) {
-        const double d = std::log2(hi / f);
-        if (d < sk) w *= 0.5 - 0.5 * std::cos(M_PI * d / sk);
-    }
-    return w;
 }
 
 // FFT size for a quality setting. Doubles at 88.2/96 kHz and quadruples at 176.4/192 kHz so

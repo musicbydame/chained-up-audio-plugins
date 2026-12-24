@@ -51,14 +51,23 @@ inline void logMin(const double* src, double* out, int K, const BinWindow* w, in
     out[0] = out[1];
 }
 
-// Focus weighting: 1 inside [fLo, fHi], raised-cosine skirts half an octave wide outside.
-inline double focusWeight(double f, double fLo, double fHi) {
-    const double sk = 0.5;
+// Focus weight (focusWeight() in velvet-ref.js): exactly 0 at and outside [lo, hi], with a
+// raised-cosine fade `sk` octaves wide running inward from each edge. lo <= 0 or hi >= 1e9
+// switches that edge off.
+inline double rangeWeight(double f, double lo, double hi, double sk) {
     if (f <= 0.0) return 0.0;
-    const double d = std::max(std::log2(fLo / f), std::log2(f / fHi));
-    if (d <= 0.0) return 1.0;
-    if (d >= sk) return 0.0;
-    return 0.5 + 0.5 * std::cos(M_PI * d / sk);
+    if (lo > 0.0 && f <= lo) return 0.0;
+    if (hi < 1e9 && f >= hi) return 0.0;
+    double w = 1.0;
+    if (lo > 0.0) {
+        const double d = std::log2(f / lo);
+        if (d < sk) w *= 0.5 - 0.5 * std::cos(M_PI * d / sk);
+    }
+    if (hi < 1e9) {
+        const double d = std::log2(hi / f);
+        if (d < sk) w *= 0.5 - 0.5 * std::cos(M_PI * d / sk);
+    }
+    return w;
 }
 
 inline double powToDb(double p) { return 10.0 * std::log10(p + 1e-20); }

@@ -64,7 +64,7 @@ BitePanel::BitePanel(BiteProcessor& p)
     loCutOn.setTooltip("Multiband: switch the low cut on. Transients below it are left alone. Also drag its handle in the display.");
     hiCutOn.attach(s, SbIDs::hiCutOn, u);
     hiCutOn.setTooltip("Multiband: switch the high cut on. Transients above it are left alone. Also drag its handle in the display.");
-    passband.weight = [](double f, double lo, double hi) { return velvet::focusWeight(f, lo > 0 ? lo : 1.0, hi); }; // the engine's own
+    passband.weight = bite::rangeWeight;
     passband.active = [this] { return raw(proc, SbIDs::bypass) < 0.5f && raw(proc, SbIDs::depth) > 0.0f; };
     for (auto* id : { SbIDs::bypass, SbIDs::depth }) passband.repaintOn(s, id);
     loRead.setTooltip("Low cut frequency: no transient processing below it. Drag up or down; double-click resets.");
