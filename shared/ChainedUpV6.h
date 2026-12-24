@@ -399,7 +399,13 @@ private:
 
 // Low / high range edges, each with an on switch (Velvet's focus, Bite's multiband range).
 struct RangeIds { juce::String loOn, lo, hiOn, hi; };
-inline constexpr float kMinEdgeRatio = 1.26f; // the two edges never get closer than this (prototype)
+inline constexpr float kMinEdgeRatio = 1.26f;
+inline float limitRangeEdge(bool high, float hz, float otherHz) {
+    // An inactive edge (0 Hz) must not constrain a single cut.
+    if (otherHz > 0)
+        hz = high ? juce::jmax(hz, otherHz * kMinEdgeRatio) : juce::jmin(hz, otherHz / kMinEdgeRatio);
+    return juce::jlimit(20.f, 20000.f, hz);
+}
 juce::String hzText(double f);                 // "200 Hz", "1.25 kHz", "18.0 kHz"
 
 // .pb: 274 x 76, the range's weight curve; drag the nearest edge.
@@ -428,12 +434,12 @@ public:
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
-    void mouseDoubleClick(const juce::MouseEvent&) override { ++clicks; b.reset(); }
+    void mouseDoubleClick(const juce::MouseEvent&) override { ++clicks; b.setValue(limited(b.param->convertFrom0to1(b.param->getDefaultValue()))); }
 
 private:
     float limited(float hz) const; // keeps the edges kMinEdgeRatio apart
     bool high;
-    Binding b, on, other;
+    Binding b, on, other, otherOn;
     float dragNorm = 0, lastTotal = 0;
     int clicks = 0; // a click opens the entry only if no second one follows
     ValueEntry entry;

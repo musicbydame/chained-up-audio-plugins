@@ -1178,9 +1178,10 @@ void PassbandGraph::mouseDown(const MouseEvent& e) {
 
 void PassbandGraph::mouseDrag(const MouseEvent& e) {
     if (dragging < 0) return;
-    const double f = pbF(e.position.x - 1);
-    if (dragging == 0) lo.setNorm(lo.param->convertTo0to1((float) jlimit(20.0, (double) hi.value() / kMinEdgeRatio, f)));
-    else hi.setNorm(hi.param->convertTo0to1((float) jlimit((double) lo.value() * kMinEdgeRatio, 20000.0, f)));
+    auto& edge = dragging == 0 ? lo : hi;
+    const float other = dragging == 0 ? (hiOn.value() > 0.5f ? hi.value() : 0.f) : (loOn.value() > 0.5f ? lo.value() : 0.f);
+    const float hz = limitRangeEdge(dragging == 1, (float) pbF(e.position.x - 1), other);
+    edge.setNorm(edge.param->convertTo0to1(hz));
 }
 
 void PassbandGraph::mouseUp(const MouseEvent&) {
@@ -1195,6 +1196,7 @@ RangeReadout::RangeReadout(APVTS& s, RangeIds ids, bool h, UndoManager* u) : hig
     b.bind(s, h ? ids.hi : ids.lo, rp, u);
     on.bind(s, h ? ids.hiOn : ids.loOn, rp, u);
     other.bind(s, h ? ids.lo : ids.hi, nullptr, u);
+    otherOn.bind(s, h ? ids.loOn : ids.hiOn, nullptr, u);
     entry.limit = [this](float hz) { return limited(hz); };
     setMouseCursor(MouseCursor::UpDownResizeCursor);
 }
@@ -1214,7 +1216,7 @@ void RangeReadout::mouseDrag(const MouseEvent& e) {
     b.setNorm(b.param->convertTo0to1(limited(b.param->convertFrom0to1(dragNorm))));
 }
 
-float RangeReadout::limited(float hz) const { return high ? jmax(hz, other.value() * kMinEdgeRatio) : jmin(hz, other.value() / kMinEdgeRatio); }
+float RangeReadout::limited(float hz) const { return limitRangeEdge(high, hz, otherOn.value() > 0.5f ? other.value() : 0.f); }
 
 void RangeReadout::mouseUp(const MouseEvent& e) {
     b.end();

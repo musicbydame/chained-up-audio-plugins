@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ChainedUpRangeBars.h"
-#include "ChainedUpSpectrum.h"
+#include "ChainedUpShapingSpectrum.h"
 #include "ChainedUpV6.h"
 #include "BiteProcessor.h"
 
@@ -51,16 +51,10 @@ public:
 private:
     void tick();
     void timerCallback() override;
+    int handleAt(juce::Point<float>) const;
     void paintStatic(juce::Graphics&) const;
-    bool boostMode() const;
-
     juce::Rectangle<float> plot() const;
     juce::Rectangle<float> lane() const;
-    float xForFreq(double f) const;
-    double freqForX(float x) const;
-    float yForSpecDb(double db) const;
-    float hForChange(double db) const; // height of a cut / boost of db in the plot
-
     BiteProcessor& proc;
     cua::spec::RangeBars range;
 
@@ -77,7 +71,7 @@ private:
     double lastTick = 0.0;
 
     juce::Image staticLayer;
-    cua::v6::PocketGlow pocket;
+    cua::spec::ShapingSpectrum spectrum;
     float staticScale = 0.0f;
     cua::AdaptiveRate rate;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };

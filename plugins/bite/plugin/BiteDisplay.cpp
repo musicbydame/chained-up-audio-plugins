@@ -6,21 +6,14 @@ namespace v6 = cua::v6;
 namespace col = cua::v6::col;
 
 namespace {
-constexpr double kMinHz = 20.0, kMaxHz = 20000.0;
-constexpr double kChangeRange = 20.0;  // full depth: half the plot height
-constexpr double kSpecTop = 0.0, kSpecBottom = -96.0;
 // the stage (1158 x 434): Velvet's plot margins, the activity lane under the frequency labels
 const auto kPlot = v6::stagePlot(44, 258), kLane = v6::stagePlot(334, 70);
-
-float activityOf(float changeDb) { return jlimit(0.0f, 1.0f, std::abs(changeDb) / 4.5f); }
 
 } // namespace
 
 BiteDisplay::BiteDisplay(BiteProcessor& p)
-    : proc(p), range(p.apvts, SbIDs::loCutOn, SbIDs::loCut, SbIDs::hiCutOn, SbIDs::hiCut), activity(p) {
+    : proc(p), range(p.apvts, { SbIDs::loCutOn, SbIDs::loCut, SbIDs::hiCutOn, SbIDs::hiCut }, p.undo), activity(p), spectrum(kPlot, 20) {
     addAndMakeVisible(activity);
-    range.xOf = [this](double f) { return xForFreq(f); };
-    range.fOf = [this](float x) { return freqForX(x); };
     for (int i = 0; i < P; ++i) { specIn[i] = -120.0f; change[i] = 0.0f; }
     // Opaque: the static layer carries the editor background behind the display, so the editor
     // never has to repaint under it every frame.
@@ -34,8 +27,6 @@ void BiteDisplay::timerCallback() {
     if (Time::getMillisecondCounterHiRes() / 1000.0 - lastTick > 0.1 && (getPeer() == nullptr || isShowing())) tick();
 }
 
-bool BiteDisplay::boostMode() const { return proc.apvts.getRawParameterValue(SbIDs::mode)->load() > 0.5f; }
-
 void BiteDisplay::resized() {
     staticLayer = {};
     gate.invalidate();
@@ -46,26 +37,6 @@ Rectangle<int> BiteDisplay::spectrumArea() const { return getLocalBounds().withB
 
 Rectangle<float> BiteDisplay::plot() const { return kPlot; }
 Rectangle<float> BiteDisplay::lane() const { return kLane; }
-
-float BiteDisplay::xForFreq(double f) const {
-    const auto r = plot();
-    return r.getX() + (float) (std::log(f / kMinHz) / std::log(kMaxHz / kMinHz)) * r.getWidth();
-}
-
-double BiteDisplay::freqForX(float x) const {
-    const auto r = plot();
-    return kMinHz * std::pow(kMaxHz / kMinHz, jlimit(0.0, 1.0, (double) ((x - r.getX()) / r.getWidth())));
-}
-
-float BiteDisplay::yForSpecDb(double db) const {
-    const auto r = plot();
-    const double t = (jlimit(kSpecBottom, kSpecTop, db) - kSpecBottom) / (kSpecTop - kSpecBottom);
-    return r.getBottom() - (float) t * r.getHeight();
-}
-
-float BiteDisplay::hForChange(double db) const {
-    return (float) (jlimit(0.0, kChangeRange, std::abs(db)) / kChangeRange) * plot().getHeight() * 0.5f;
-}
 
 // Once per screen refresh; easing uses real elapsed time so it looks the same at 60 / 120 Hz.
 void BiteDisplay::tick() {
@@ -91,12 +62,16 @@ void BiteDisplay::tick() {
         for (int i = 0; i < P; ++i) { specIn[i] = jmax(-140.0f, specIn[i] - fall); change[i] -= change[i] * rel; }
     }
 
-    // redraw only when something drawn moved visibly or a parameter, the mouse or the theme changed
+    const bool enabled = proc.apvts.getRawParameterValue(SbIDs::bypass)->load() < 0.5f;
+    spectrum.update(specIn, change, enabled, range.lowHz(), range.highHz());
+
     gate.begin();
-    gate.track(specIn, P, 0.05f, (float) kSpecBottom - 1.0f);
-    gate.track(change, P, 0.02f);
-    for (const char* id : { SbIDs::loCutOn, SbIDs::loCut, SbIDs::hiCutOn, SbIDs::hiCut })
-        gate.value(proc.apvts.getRawParameterValue(id)->load());
+    gate.track(spectrum.yIn, P, 0.05f);
+    gate.track(spectrum.yOut, P, 0.05f);
+    gate.track(spectrum.yGain, P, 0.05f);
+    gate.value(enabled);
+    gate.value(spectrum.lo);
+    gate.value(spectrum.hi);
     gate.value(mouseInside ? mousePos.x : -1.0f);
     gate.value(mouseInside ? mousePos.y : -1.0f);
     gate.value(range.dragging());
@@ -107,7 +82,7 @@ void BiteDisplay::tick() {
 
 float BiteDisplay::peakChangeDb() const {
     float m = 0.0f;
-    for (int i = 0; i < P; ++i) if (std::abs(change[i]) > std::abs(m)) m = change[i];
+    for (float g : spectrum.gainDb) if (std::abs(g) > std::abs(m)) m = g;
     return m;
 }
 
@@ -118,10 +93,10 @@ void BiteDisplay::paintStatic(Graphics& g) const {
     g.fillAll(col::well);
     g.setColour(col::line);
     g.fillRect(0.0f, (float) getHeight() - 1.0f, (float) getWidth(), 1.0f); // .stage border-bottom
-    for (int db : { 5, 10, 15 }) v6::stageLine(g, r, r.getY() + hForChange(db), db == 10);
-    v6::stageFreqGrid(g, r, [this](double f) { return xForFreq(f); });
+    for (int db : { 5, 10, 15 }) v6::stageLine(g, r, spectrum.yForGain((float) db), db == 10);
+    v6::stageFreqGrid(g, r, [this](double f) { return spectrum.xForFreq(f); });
     v6::stageScale(g, "dB", r.getX() - 10, r.getY(), Justification::right);
-    for (int db : { 5, 10, 15 }) v6::stageScale(g, String(db), r.getX() - 10, r.getY() + hForChange(db), Justification::right);
+    for (int db : { 5, 10, 15 }) v6::stageScale(g, String(db), r.getX() - 10, spectrum.yForGain((float) db), Justification::right);
     v6::legend(g, 18, 13, { { Colour(0xffeef2f7), "OUTPUT" }, { Colour(0xff7c8596), "INPUT" }, { col::cryo, "SHAPING" }, { col::cryoA(0.55f), "RANGE" } });
 }
 
@@ -138,75 +113,18 @@ void BiteDisplay::paint(Graphics& g) {
     }
     g.drawImageTransformed(staticLayer, AffineTransform::scale(1.0f / staticScale));
 
-    // perceptually (ERB) smoothed input and change
-    float smIn[P], smCh[P], xs[P], yIn[P], yOut[P], yCh[P], act[P];
-    cua::spec::smoothDisplay(smIn, specIn, P);
-    cua::spec::smoothERB(smCh, change, P, 1.25f);
-    for (int i = 0; i < P; ++i) {
-        xs[i] = r.getX() + r.getWidth() * (float) i / (P - 1);
-        yIn[i] = yForSpecDb(smIn[i]);
-        // change < 0 cut (dips), > 0 boost (lifts), drawn 2.35x deep like Velvet's (the line only)
-        yOut[i] = yForSpecDb(smIn[i] + 2.35f * smCh[i]);
-        yCh[i] = r.getY() + hForChange(smCh[i]);
-        act[i] = activityOf(smCh[i]);
-    }
-
-    {
-        Graphics::ScopedSaveState ss(g);
-        g.reduceClipRegion(r.toNearestInt());
-
-        v6::litSpectrum(g, r, pocket, xs, yIn, yOut, smCh, act, P, r.getX(), r.getRight());
-
-        // the change curtain hanging from the top
-        Path c;
-        c.startNewSubPath(r.getX(), r.getY());
-        v6::smoothLines(c, xs, yCh, P, false);
-        c.lineTo(r.getRight(), r.getY());
-        c.closeSubPath();
-        ColourGradient cg(col::cryoA(0.03f), 0, r.getY(), col::rgba(155, 228, 255, 0.38f), 0, r.getY() + hForChange(14), false);
-        cg.addColour(0.55, col::cryoA(0.16f));
-        g.setGradientFill(cg);
-        g.fillPath(c);
-        v6::strokeGlowCurve(g, r, xs, yCh, act, P, 1.15f);
-
-        // outside the multiband range nothing is processed: veil it, fading like the DSP does
-        const auto veil = col::rgba(1, 2, 4, 0.58f);
-        for (int e = 0; e < 2; ++e) {
-            if (!range.edgeOn(e)) continue;
-            const double f = range.edgeHz(e);
-            const float x0 = xForFreq(f), x1 = xForFreq(e == 0 ? f / std::sqrt(2.0) : f * std::sqrt(2.0)); // edge -> fully veiled
-            g.setGradientFill(ColourGradient(veil.withAlpha(0.0f), x0, 0.0f, veil, x1, 0.0f, false));
-            g.fillRect(Rectangle<float>(jmin(x0, x1), r.getY(), std::abs(x1 - x0), r.getHeight()));
-            g.setColour(veil);
-            if (e == 0) g.fillRect(Rectangle<float>(r.getX(), r.getY(), jmax(0.0f, jmin(x0, x1) - r.getX()), r.getHeight()));
-            else g.fillRect(Rectangle<float>(jmax(x0, x1), r.getY(), jmax(0.0f, r.getRight() - jmax(x0, x1)), r.getHeight()));
-        }
-    }
-
-    // range handles (outside the plot clip so a 20 Hz / 20 kHz handle isn't sliced in half)
-    for (int e = 0; e < 2; ++e) {
-        if (!range.edgeOn(e)) continue;
-        const float x = xForFreq(range.edgeHz(e));
-        const bool hot = range.dragging() == e || range.hovered() == e;
-        g.setColour(col::cryoA(hot ? 0.9f : 0.55f));
-        g.fillRect(std::round(x), r.getY(), 1.2f, r.getHeight());
-        const float hy = r.getBottom() - 14, rad = hot ? 6.5f : 5.5f;
-        const auto c = Rectangle<float>(2 * rad, 2 * rad).withCentre({ x + 0.6f, hy });
-        g.setColour(col::well);
-        g.fillEllipse(c);
-        g.setColour(hot ? col::cryoHi : col::cryo);
-        g.drawEllipse(c, 1.8f);
-    }
+    spectrum.paint(g);
+    spectrum.paintHandles(g, range.dragging(), mouseInside ? handleAt(mousePos) : -1);
 
     // hover readout
     if (mouseInside && r.contains(mousePos) && range.dragging() < 0) {
         const float x = mousePos.x;
-        const double f = freqForX(x);
-        const int idx = jlimit(0, P - 1, roundToInt(std::log(f / kMinHz) / std::log(kMaxHz / kMinHz) * (P - 1)));
+        const double f = spectrum.freqForX(x);
+        const float gain = spectrum.gainAt(x);
         g.setColour(col::white(0.14f));
         g.fillRect(std::round(x), r.getY(), 1.0f, r.getHeight());
         const String dotSep = String::fromUTF8(" \xc2\xb7 ");
-        const String t = v6::hzText(f) + dotSep + (change[idx] > 0 ? "BOOST " : "CUT ") + String(std::abs(change[idx]), 1) + " dB";
+        const String t = v6::hzText(f) + dotSep + (gain > 0 ? "BOOST " : "CUT ") + String(std::abs(gain), 1) + " dB";
         v6::pill(g, r, t, x + 12, r.getY() + 8, x > r.getX() + r.getWidth() * 0.62f ? 1 : -1);
     }
 }
@@ -216,28 +134,23 @@ void BiteDisplay::paint(Graphics& g) {
 void BiteDisplay::mouseMove(const MouseEvent& e) {
     mousePos = e.position;
     mouseInside = true;
-    setMouseCursor(range.mouseMove(e.position, plot()) ? MouseCursor::LeftRightResizeCursor : MouseCursor::NormalCursor);
+    setMouseCursor(handleAt(e.position) >= 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::CrosshairCursor);
 }
 
-void BiteDisplay::mouseExit(const MouseEvent&) { mouseInside = false; range.mouseExit(); }
-void BiteDisplay::mouseDown(const MouseEvent& e) { range.mouseDown(e.position, plot()); }
+int BiteDisplay::handleAt(Point<float> pt) const {
+    return pt.y >= kPlot.getY() && pt.y <= kPlot.getBottom() ? spectrum.handleNear(pt.x) : -1;
+}
+
+void BiteDisplay::mouseExit(const MouseEvent&) { mouseInside = false; }
+void BiteDisplay::mouseDown(const MouseEvent& e) { range.begin(handleAt(e.position)); }
 
 void BiteDisplay::mouseDrag(const MouseEvent& e) {
     mousePos = e.position;
-    range.mouseDrag(e.position.x);
+    range.move(spectrum.freqForX(e.position.x));
 }
 
-void BiteDisplay::mouseUp(const MouseEvent&) { range.mouseUp(); }
-
-void BiteDisplay::mouseDoubleClick(const MouseEvent& e) { // a handle resets its frequency
-    const int h = range.hit(e.position, plot());
-    if (h < 0) return;
-    if (auto* p = proc.apvts.getParameter(h == 0 ? SbIDs::loCut : SbIDs::hiCut)) {
-        p->beginChangeGesture();
-        p->setValueNotifyingHost(p->getDefaultValue());
-        p->endChangeGesture();
-    }
-}
+void BiteDisplay::mouseUp(const MouseEvent&) { range.end(); }
+void BiteDisplay::mouseDoubleClick(const MouseEvent& e) { range.reset(handleAt(e.position)); }
 
 // ------------------------------------------------------------------------------------------ activity lane
 

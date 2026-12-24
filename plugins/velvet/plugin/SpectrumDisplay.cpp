@@ -8,31 +8,7 @@ namespace col = cua::v6::col;
 // --------------------------------------------------------------------------------- shared helpers
 
 namespace {
-constexpr double kMinHz = 20.0, kMaxHz = 20000.0;
 const auto PL = v6::stagePlot();
-constexpr float kSpecTop = -6.0f, kSpecBot = -78.0f, kGrRange = 24.0f;
-
-float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
-float lerpf(float a, float b, float t) { return a + (b - a) * t; }
-float sstep(float a, float b, float x) { const float t = clampf((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
-
-float xForFreq(double f) { return PL.getX() + (float) (std::log(f / kMinHz) / std::log(kMaxHz / kMinHz)) * PL.getWidth(); }
-double freqForX(float x) { return kMinHz * std::pow(kMaxHz / kMinHz, (double) clampf((x - PL.getX()) / PL.getWidth(), 0, 1)); }
-float yForSpec(float db) { return PL.getBottom() - (clampf(db, kSpecBot, kSpecTop) - kSpecBot) / (kSpecTop - kSpecBot) * PL.getHeight(); }
-float yForGr(float db) { return PL.getY() + clampf(-db, 0, kGrRange) / kGrRange * PL.getHeight() * 0.5f; }
-float grActivity(float g) { return clampf(-g / 4.5f, 0, 1); }
-
-struct PX_ {
-    float x[SpectrumDisplay::P], hz[SpectrumDisplay::P];
-    PX_() {
-        for (int i = 0; i < SpectrumDisplay::P; ++i) {
-            hz[i] = AnalysisFrame::pointHz(i);
-            x[i] = xForFreq(hz[i]);
-        }
-    }
-};
-const PX_& PX() { static PX_ p; return p; }
-
 float raw(VelvetAudioProcessor& p, const char* id) { return p.apvts.getRawParameterValue(id)->load(); }
 } // namespace
 
@@ -48,10 +24,9 @@ using v6::hzText;
 
 // ---------------------------------------------------------------------------------------- display
 
-SpectrumDisplay::SpectrumDisplay(VelvetAudioProcessor& p) : proc(p), util({ "HOLD", "FREEZE" }, { 10, 9, 24 }) {
-    for (int i = 0; i < P; ++i) { specIn[i] = specOut[i] = hold[i] = -120.0f; gr[i] = holdT[i] = 0.0f; smIn[i] = smGr[i] = smHold[i] = 0; }
-    lo.bind(p.apvts, ParamIDs::focusLo, nullptr, &p.undo);
-    hi.bind(p.apvts, ParamIDs::focusHi, nullptr, &p.undo);
+SpectrumDisplay::SpectrumDisplay(VelvetAudioProcessor& p) : proc(p), util({ "HOLD", "FREEZE" }, { 10, 9, 24 }),
+      range(p.apvts, { ParamIDs::focusLoOn, ParamIDs::focusLo, ParamIDs::focusHiOn, ParamIDs::focusHi }, p.undo), spectrum(PL, 24) {
+    for (int i = 0; i < P; ++i) { specIn[i] = specOut[i] = hold[i] = -120.0f; gr[i] = holdT[i] = 0.0f; smHold[i] = 0; }
     // HOLD and FREEZE are both "on" buttons in one .seg (either, both or neither lit)
     util.lit = [this](int i) { return i == 0 ? holdEnabled : isFrozen; };
     util.pick = [this](int i) { if (i == 0) toggleHold(); else toggleFreeze(); };
@@ -85,14 +60,6 @@ void SpectrumDisplay::resized() {
     gate.invalidate();
 }
 
-float SpectrumDisplay::sampleAt(const float* arr, float x) const {
-    const auto& px = PX().x;
-    int c = 0;
-    while (c < P - 2 && px[c + 1] < x) ++c;
-    const float t = clampf((x - px[c]) / (px[c + 1] - px[c]), 0, 1);
-    return lerpf(arr[c], arr[c + 1], t);
-}
-
 // displayTick() + the main loop's meter update + the geometry drawStage() computes per frame
 void SpectrumDisplay::tick() {
     const double now = Time::getMillisecondCounterHiRes() / 1000.0;
@@ -106,9 +73,9 @@ void SpectrumDisplay::tick() {
     if (!isFrozen) {
         if (fresh) {
             const auto& f = tap.front();
-            const cua::spec::SpectrumEase spectrum(dt, !have);
-            spectrum.apply(specIn, f.inputDb, P);
-            spectrum.apply(specOut, f.outputDb, P);
+            const cua::spec::SpectrumEase easing(dt, !have);
+            easing.apply(specIn, f.inputDb, P);
+            easing.apply(specOut, f.outputDb, P);
             const float gIn = have ? ease(0.02f) : 1, gOut = have ? ease(0.12f) : 1;
             for (int i = 0; i < P; ++i) {
                 gr[i] += (f.gainDb[i] - gr[i]) * (f.gainDb[i] < gr[i] ? gIn : gOut);
@@ -138,28 +105,13 @@ void SpectrumDisplay::tick() {
         if (onFrame) onFrame(dt);
     }
 
-    // drawStage() geometry
-    cua::spec::smoothDisplay(smIn, specIn, P);
-    cua::spec::smoothERB(smGr, gr, P, 1.25f);
-    if (holdEnabled) cua::spec::smoothDisplay(smHold, hold, P);
-    const bool lowOn = raw(proc, ParamIDs::focusLoOn) > 0.5f, highOn = raw(proc, ParamIDs::focusHiOn) > 0.5f;
-    const float fLo = raw(proc, ParamIDs::focusLo), fHi = raw(proc, ParamIDs::focusHi), out = raw(proc, ParamIDs::output);
-    const float outBoost = r && out > 0.05f ? out : 0.0f;
-    const auto& hz = PX().hz;
-    auto inRange = [&](int i) { const double f = hz[i]; return (!lowOn || f >= fLo) && (!highOn || f <= fHi); };
-    for (int i = 0; i < P; ++i) {
-        const bool ir = inRange(i);
-        const float inDb = smIn[i], gDb = (r && ir) ? smGr[i] : 0.0f;
-        // the output line carves DOWN below the input wherever a resonance is cut, drawn 2.35x deep
-        // (display only: readouts, the GR meter and the audio use the real gain)
-        const float outDb = inDb + (gDb < 0 ? gDb * 2.35f : 0.0f) + (ir && outBoost > 0 ? outBoost : 0.0f);
-        yIn[i] = yForSpec(inDb);
-        yOut[i] = yForSpec(outDb);
-        yGr[i] = yForGr(gDb);
-        const float ga = (r && ir) ? grActivity(gDb) : 0.0f;
-        const float boostA = (r && ir && outDb > inDb + 0.15f) ? clampf((outDb - inDb) / 5.0f, 0, 1) * sstep(-68, -32, inDb) : 0.0f;
-        act[i] = jmax(ga, boostA);
-        if (holdEnabled) yHold[i] = yForSpec(smHold[i]);
+    const float out = raw(proc, ParamIDs::output);
+    spectrum.update(specIn, gr, r, range.lowHz(), range.highHz(), out > 0.05f ? out : 0.f);
+    const auto& smGr = spectrum.gainDb;
+    auto inRange = [&](int i) { return spectrum.inRange(spectrum.x[i]); };
+    if (holdEnabled) {
+        cua::spec::smoothDisplay(smHold, hold, P);
+        for (int i = 0; i < P; ++i) yHold[i] = spectrum.yForSpec(smHold[i]);
     }
 
     // drawMarker()'s state: follow the deepest cut inside the range (eased per 60 Hz frame there)
@@ -178,7 +130,7 @@ void SpectrumDisplay::tick() {
         const float want = marker.idx >= 0 && smGr[marker.idx] < -0.8f && !hover.on ? 1.0f : 0.0f;
         marker.a += (want - marker.a) * (1.0f - std::pow(1.0f - 0.18f, k60));
         if (marker.idx >= 0) {
-            const float tx = PX().x[marker.idx];
+            const float tx = spectrum.x[marker.idx];
             marker.x = std::abs(tx - marker.x) > 16 ? tx : marker.x + (tx - marker.x) * (1.0f - std::pow(1.0f - 0.35f, k60));
         }
     } else {
@@ -187,20 +139,20 @@ void SpectrumDisplay::tick() {
 
     // redraw only when something visible moved
     gate.begin();
-    gate.track(yIn, P, 0.05f);
-    gate.track(yOut, P, 0.05f);
-    gate.track(yGr, P, 0.05f);
+    gate.track(spectrum.yIn, P, 0.05f);
+    gate.track(spectrum.yOut, P, 0.05f);
+    gate.track(spectrum.yGain, P, 0.05f);
     if (holdEnabled) gate.track(yHold, P, 0.05f);
     for (const char* id : { ParamIDs::resOn, ParamIDs::bypass, ParamIDs::focusLoOn, ParamIDs::focusLo, ParamIDs::focusHiOn, ParamIDs::focusHi, ParamIDs::output })
         gate.value(raw(proc, id));
     gate.value(hover.on ? hover.x : -1.0f);
-    gate.value(dragHandle);
+    gate.value(range.dragging());
     gate.value(holdEnabled);
     gate.value(isFrozen);
     gate.value(std::round(marker.a * 100.0f));
     gate.value(std::round(marker.x * 4.0f));
     gate.value(marker.idx);
-    vblank.setFps(rate.fps(now, gate.motion() > 10.0f || hover.on || dragHandle >= 0));
+    vblank.setFps(rate.fps(now, gate.motion() > 10.0f || hover.on || range.dragging() >= 0));
     if (gate.end()) repaint();
 }
 
@@ -211,11 +163,11 @@ void SpectrumDisplay::paintStatic(Graphics& g) const {
     g.setColour(col::line);
     g.fillRect(0.0f, (float) getHeight() - 1.0f, (float) getWidth(), 1.0f); // .stage border-bottom
     // one grid, two scales: spectrum lines every 12 dB from -18 coincide with GR -6/-12/-18/-24
-    for (int k = 0; k < 6; ++k) v6::stageLine(g, PL, yForSpec(-18.0f - 12.0f * (float) k), k == 2);
-    v6::stageFreqGrid(g, PL, [](double f) { return xForFreq(f); });
+    for (int k = 0; k < 6; ++k) v6::stageLine(g, PL, spectrum.yForSpec(-18.0f - 12.0f * (float) k), k == 2);
+    v6::stageFreqGrid(g, PL, [this](double f) { return spectrum.xForFreq(f); });
     v6::stageScale(g, "GR", PL.getX() - 10, PL.getY(), Justification::right);
-    for (int gdb : { -6, -12, -18, -24 }) v6::stageScale(g, String(gdb), PL.getX() - 10, yForGr((float) gdb), Justification::right);
-    for (int db : { -18, -30, -54, -66 }) v6::stageScale(g, String(db), PL.getRight() + 9, yForSpec((float) db), Justification::left, true);
+    for (int gdb : { -6, -12, -18, -24 }) v6::stageScale(g, String(gdb), PL.getX() - 10, spectrum.yForGain((float) gdb), Justification::right);
+    for (int db : { -18, -30, -54, -66 }) v6::stageScale(g, String(db), PL.getRight() + 9, spectrum.yForSpec((float) db), Justification::left, true);
     v6::legend(g, 18, 13, { { Colour(0xffeef2f7), "OUTPUT" }, { Colour(0xff7c8596), "INPUT" }, { col::cryo, "SHAPING" }, { col::cryoA(0.55f), "RANGE" } });
 }
 
@@ -230,77 +182,21 @@ void SpectrumDisplay::paint(Graphics& g) {
     }
     g.drawImageTransformed(staticLayer, AffineTransform::scale(1.0f / staticScale));
 
-    const bool r = res();
-    const bool lowOn = raw(proc, ParamIDs::focusLoOn) > 0.5f, highOn = raw(proc, ParamIDs::focusHiOn) > 0.5f;
-    const float fLo = raw(proc, ParamIDs::focusLo), fHi = raw(proc, ParamIDs::focusHi);
-    const float xLo = (r && lowOn) ? clampf(xForFreq(fLo), PL.getX(), PL.getRight()) : PL.getX();
-    const float xHi = (r && highOn) ? clampf(xForFreq(fHi), PL.getX(), PL.getRight()) : PL.getRight();
-    const auto& px = PX().x;
-
-    {
+    const bool r = spectrum.processing;
+    spectrum.paint(g);
+    if (holdEnabled) {
         Graphics::ScopedSaveState ss(g);
         g.reduceClipRegion(PL.toNearestInt());
-
-        // focus range: obsidian veil strictly outside [xLo, xHi]
-        if (r) {
-            g.setColour(col::rgba(1, 2, 4, 0.58f));
-            if (xLo > PL.getX()) g.fillRect(PL.getX(), PL.getY(), xLo - PL.getX(), PL.getHeight());
-            if (xHi < PL.getRight()) g.fillRect(xHi, PL.getY(), PL.getRight() - xHi, PL.getHeight());
-        }
-
-        v6::litSpectrum(g, PL, pocket, px, yIn, yOut, smGr, act, P, xLo, xHi, r);
-        Path reduction;
-        v6::smoothLines(reduction, px, yGr, P);
-        g.setColour(col::rgba(148, 160, 180, r ? 0.28f : 0.16f));
-        g.strokePath(reduction, PathStrokeType(1.1f));
-
-        // Keep the gain-reduction overlay inside the active range.
-        if (r && xHi > xLo) {
-            Graphics::ScopedSaveState s2(g);
-            g.reduceClipRegion(Rectangle<float>(xLo, PL.getY(), xHi - xLo, PL.getHeight()).toNearestIntEdges());
-            {   // GR curtain hanging from 0 dB
-                Path c;
-                c.startNewSubPath(xLo, PL.getY());
-                v6::smoothLines(c, px, yGr, P, false);
-                c.lineTo(xHi, PL.getY());
-                c.closeSubPath();
-                ColourGradient cg(col::cryoA(0.03f), 0, PL.getY(), col::rgba(155, 228, 255, 0.38f), 0, yForGr(-14), false);
-                cg.addColour(0.55, col::cryoA(0.16f));
-                g.setGradientFill(cg);
-                g.fillPath(c);
-            }
-            v6::strokeGlowCurve(g, PL, px, yGr, act, P, 1.15f);
-        }
-
-        if (holdEnabled) {
-            Path p, dashed;
-            v6::smoothLines(p, px, yHold, P);
-            const float dash[] = { 2.0f, 3.0f };
-            PathStrokeType(1.0f).createDashedStroke(dashed, p, dash, 2);
-            g.setColour(col::rgba(225, 235, 248, 0.38f));
-            g.fillPath(dashed);
-        }
+        Path p, dashed;
+        v6::smoothLines(p, spectrum.x, yHold, P);
+        const float dash[] = { 2.0f, 3.0f };
+        PathStrokeType(1.0f).createDashedStroke(dashed, p, dash, 2);
+        g.setColour(col::rgba(225, 235, 248, 0.38f));
+        g.fillPath(dashed);
     }
-
-    // focus handles
-    if (r) {
-        const float xs[2] = { lowOn ? xForFreq(fLo) : -1e9f, highOn ? xForFreq(fHi) : -1e9f };
-        for (int i = 0; i < 2; ++i) {
-            const float x = xs[i];
-            if (x < PL.getX() - 1 || x > PL.getRight() + 1) continue;
-            const bool hot = dragHandle == i || (hover.on && std::abs(hover.x - x) < 8);
-            g.setColour(col::cryoA(hot ? 0.9f : 0.55f));
-            g.fillRect(std::round(x), PL.getY(), 1.2f, PL.getHeight());
-            const float hy = PL.getBottom() - 14, rad = hot ? 6.5f : 5.5f;
-            const auto c = Rectangle<float>(2 * rad, 2 * rad).withCentre({ x + 0.6f, hy });
-            g.setColour(col::well);
-            g.fillEllipse(c);
-            g.setColour(hot ? col::cryoHi : col::cryo);
-            g.drawEllipse(c, 1.8f);
-        }
-        paintMarker(g);
-    }
-    if (hover.on && dragHandle < 0) paintHover(g, r);
+    spectrum.paintHandles(g, range.dragging(), hover.on ? spectrum.handleNear(hover.x) : -1);
+    if (r) paintMarker(g);
+    if (hover.on && range.dragging() < 0) paintHover(g, r);
     if (isFrozen) {
         g.setFont(v6::mono(10, 500));
         g.setColour(col::rgba(200, 236, 255, 0.7f));
@@ -308,12 +204,9 @@ void SpectrumDisplay::paint(Graphics& g) {
     }
 }
 
-
-
-
 void SpectrumDisplay::paintMarker(Graphics& g) {
     if (marker.idx < 0 || marker.a < 0.02f) return;
-    const float x = marker.x, gdb = smGr[marker.idx], yg = sampleAt(yGr, x), yo = sampleAt(yOut, x);
+    const float x = marker.x, gdb = spectrum.gainDb[marker.idx], yg = spectrum.sampleAt(spectrum.yGain, x), yo = spectrum.sampleAt(spectrum.yOut, x);
     Path ln, dashed;
     ln.startNewSubPath(x + 0.5f, yg + 6);
     ln.lineTo(x + 0.5f, yo - 4);
@@ -325,18 +218,16 @@ void SpectrumDisplay::paintMarker(Graphics& g) {
     g.fillEllipse(Rectangle<float>(14, 14).withCentre({ x, yg }));
     g.setColour(Colours::white.withAlpha(marker.a));
     g.fillEllipse(Rectangle<float>(7.2f, 7.2f).withCentre({ x, yg }));
-    const double f = freqForX(x);
-    const bool highOn = raw(proc, ParamIDs::focusHiOn) > 0.5f;
-    const float xHiLim = highOn ? xForFreq(raw(proc, ParamIDs::focusHi)) : PL.getRight();
-    const bool right = x + 95 > xHiLim || x > PL.getX() + PL.getWidth() * 0.75f;
+    const double f = spectrum.freqForX(x);
+    const bool right = x + 95 > spectrum.xHi || x > PL.getX() + PL.getWidth() * 0.75f;
     v6::pill(g, PL, hzText(f) + String::fromUTF8(" \xc2\xb7 ") + velvet_ui::noteOf(f) + String::fromUTF8(" \xc2\xb7 ") + String(gdb, 1) + " dB",
          right ? x - 8 : x, yg + 14, right ? 1 : 0, marker.a);
 }
 
 void SpectrumDisplay::paintHover(Graphics& g, bool r) {
-    const float x = clampf(hover.x, PL.getX(), PL.getRight());
-    const double f = freqForX(x);
-    const float yi = sampleAt(yIn, x), yo = sampleAt(yOut, x), inDb = sampleAt(smIn, x), gdb = r ? sampleAt(smGr, x) : 0.0f;
+    const float x = jlimit(PL.getX(), PL.getRight(), hover.x);
+    const double f = spectrum.freqForX(x);
+    const float yi = spectrum.sampleAt(spectrum.yIn, x), yo = spectrum.sampleAt(spectrum.yOut, x), inDb = spectrum.sampleAt(spectrum.inputDb, x), gdb = spectrum.gainAt(x);
     g.setColour(col::white(0.14f));
     g.fillRect(std::round(x), PL.getY(), 1.0f, PL.getHeight());
     g.setColour(Colours::white);
@@ -353,42 +244,27 @@ void SpectrumDisplay::paintHover(Graphics& g, bool r) {
 
 // ------------------------------------------------------------------------------------------ mouse
 
-int SpectrumDisplay::handleNear(float x) const {
-    if (!res()) return -1;
-    if (raw(proc, ParamIDs::focusLoOn) > 0.5f && std::abs(x - xForFreq(raw(proc, ParamIDs::focusLo))) < 8) return 0;
-    if (raw(proc, ParamIDs::focusHiOn) > 0.5f && std::abs(x - xForFreq(raw(proc, ParamIDs::focusHi))) < 8) return 1;
-    return -1;
-}
-
 void SpectrumDisplay::mouseMove(const MouseEvent& e) {
     hover = { true, e.position.x, e.position.y };
-    setMouseCursor(handleNear(e.position.x) >= 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::CrosshairCursor);
+    setMouseCursor(spectrum.handleNear(e.position.x) >= 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::CrosshairCursor);
 }
-void SpectrumDisplay::mouseExit(const MouseEvent&) { if (dragHandle < 0) hover.on = false; }
+void SpectrumDisplay::mouseExit(const MouseEvent&) { if (range.dragging() < 0) hover.on = false; }
 
 void SpectrumDisplay::mouseDown(const MouseEvent& e) {
     grabKeyboardFocus();
-    dragHandle = handleNear(e.position.x);
-    if (dragHandle >= 0) (dragHandle == 0 ? lo : hi).begin();
+    range.begin(spectrum.handleNear(e.position.x));
 }
 
 void SpectrumDisplay::mouseDrag(const MouseEvent& e) {
     hover = { true, e.position.x, e.position.y };
-    if (dragHandle < 0) return;
-    double f = freqForX(e.position.x);
-    if (dragHandle == 0) f = jlimit(20.0, (double) raw(proc, ParamIDs::focusHi) / v6::kMinEdgeRatio, f);
-    else f = jlimit((double) raw(proc, ParamIDs::focusLo) * v6::kMinEdgeRatio, 20000.0, f);
-    auto& b = dragHandle == 0 ? lo : hi;
-    b.setNorm(b.param->convertTo0to1((float) f));
+    range.move(spectrum.freqForX(e.position.x));
 }
 
 void SpectrumDisplay::mouseUp(const MouseEvent& e) {
-    if (dragHandle >= 0) (dragHandle == 0 ? lo : hi).end();
-    dragHandle = -1;
+    range.end();
     if (!getLocalBounds().contains(e.getPosition())) hover.on = false;
 }
 
 void SpectrumDisplay::mouseDoubleClick(const MouseEvent& e) {
-    const int h = handleNear(e.position.x);
-    if (h >= 0) (h == 0 ? lo : hi).reset();
+    range.reset(spectrum.handleNear(e.position.x));
 }

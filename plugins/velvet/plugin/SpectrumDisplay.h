@@ -2,7 +2,8 @@
 // Velvet V6 optical stage: a port of drawStage() and friends in design-system/prototype/velvet.html
 // (Adaptive contour), plus the deck's passband graph and LOW / HIGH readouts, which share its range.
 
-#include "ChainedUpSpectrum.h"
+#include "ChainedUpRangeBars.h"
+#include "ChainedUpShapingSpectrum.h"
 #include "ChainedUpV6.h"
 #include "PluginProcessor.h"
 
@@ -39,35 +40,28 @@ private:
     void paintStatic(juce::Graphics&) const;
     void paintMarker(juce::Graphics&);
     void paintHover(juce::Graphics&, bool res);
-    int handleNear(float x) const;
     bool res() const;
-    float sampleAt(const float* arr, float x) const;
 
     VelvetAudioProcessor& proc;
     cua::v6::Seg util; // HOLD / FREEZE
-    cua::v6::Binding lo, hi;
+    cua::spec::RangeBars range;
 
     // display model (D in the prototype)
     float specIn[P], specOut[P], gr[P], hold[P], holdT[P];
-    float smIn[P], smGr[P], smHold[P];
-    float yIn[P], yOut[P], yGr[P], yHold[P], act[P];
+    float smHold[P], yHold[P];
     bool have = false, holdEnabled = false, isFrozen = false;
     float grShownDb = 0, grHoldDb = 0, grHoldT = 0;
     struct { int idx = -1; float x = 0, a = 0; } marker;
     struct { bool on = false; float x = 0, y = 0; } hover;
-    int dragHandle = -1;
     double lastTick = 0;
 
     cua::spec::RedrawGate gate;
     cua::AdaptiveRate rate;
     juce::Image staticLayer;
     float staticScale = 0;
-    cua::v6::PocketGlow pocket;
+    cua::spec::ShapingSpectrum spectrum;
     cua::VBlank60 vblank { this, [this](double) { tick(); } };
 };
-
-// The deck's range graph (.pb): focusWeight across 20 Hz - 20 kHz, drag either edge.
-
 
 namespace velvet_ui {
 juce::String noteOf(double f);
