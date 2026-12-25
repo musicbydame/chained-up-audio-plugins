@@ -137,7 +137,12 @@ void PresetManager::restoreFromState(const ValueTree& state) {
         const SpinLock::ScopedLockType l(nameLock);
         currentName = n;
     }
-    currentFactory.store((int) state.getProperty("presetFactory", 0));
+    // By name: the saved number may belong to an older list. A preset that is gone keeps its name, not a slot.
+    int index = -1;
+    if ((int) state.getProperty("presetFactory", 0) >= 0)
+        for (int i = 0; i < numFactory() && index < 0; ++i)
+            if (factoryName(i) == n) index = i;
+    currentFactory.store(index);
     isEdited.store((bool) state.getProperty("presetEdited", false));
 }
 
