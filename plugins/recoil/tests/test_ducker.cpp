@@ -471,3 +471,204 @@ TEST(scope_keeps_trigger_and_kick_together_with_lookahead) {
         CHECK_MSG(std::abs(drift) <= 1, "lookahead %.0f ms shifted the kick by %d columns", ms, drift);
     }
 }
+
+// ---- phase align
+
+namespace {
+// Runs in blocks and, like the plug-in's message thread, applies what Auto asks for.
+std::vector<float> runAuto(DuckerParams& p, std::vector<float> bass, const std::vector<float>& kick, Ducker& d, int& moves) {
+    d.setParams(p);
+    d.prepare(kFs, 1);
+    for (size_t pos = 0; pos < bass.size(); pos += 256) {
+        const int n = (int) std::min<size_t>(256, bass.size() - pos);
+        float* io = bass.data() + pos;
+        const float* s = kick.data() + pos;
+        d.process(&io, 1, &s, 1, n);
+        if (const int deg = d.phase().takeSuggestion(); deg >= 0) { p.phaseDeg = (float) deg; ++moves; d.setParams(p); }
+    }
+    return bass;
+}
+
+// The match of what really comes out, over the last two seconds.
+double heardMatch(const std::vector<float>& out, const std::vector<float>& kick, const Ducker& d) {
+    double kk = 0, yy = 0, ky = 0;
+    for (size_t i = out.size() - (size_t) kFs * 2; i < out.size(); ++i) {
+        const double k = kick[i - (size_t) d.latencySamples()], y = out[i];
+        kk += k * k; yy += y * y; ky += k * y;
+    }
+    return 2.0 * ky / (kk + yy);
+}
+
+// The kick's own low end as a bass, turned: a clash whose answer is known.
+std::vector<float> turnedKick(const std::vector<float>& kick, double deg) {
+    std::vector<float> b(kick.size());
+    PhaseAlign::turn(kick.data(), b.data(), (int) kick.size(), deg, kFs);
+    return b;
+}
+} // namespace
+
+TEST(phase_turns_the_bass_by_the_angle_and_keeps_its_level) {
+    const size_t n = (size_t) kFs;
+    const auto x = sine(60.0, 0.5, n);
+    for (float deg : { 0.0f, 45.0f, 90.0f, 135.0f, 180.0f, 270.0f }) {
+        DuckerParams p;
+        p.lookaheadMs = 0.0f;
+        p.phaseDeg = deg;
+        const auto y = run(p, x, nullptr);
+        const auto want = sine(60.0, 0.5, n, -deg * M_PI / 180.0);
+        double worst = 0.0;
+        for (size_t i = n / 2; i < n; ++i) worst = std::max(worst, (double) std::fabs(y[i] - want[i]));
+        CHECK_MSG(worst < 0.002, "%.0f degrees is off by %.4f", deg, worst);
+        if (deg == 0.0f || deg == 180.0f) {
+            size_t bad = 0;
+            for (size_t i = 0; i < n; ++i) bad += y[i] != (deg == 0.0f ? x[i] : -x[i]);
+            CHECK_MSG(bad == 0, "%.0f degrees must be exact, %zu samples differ", deg, bad);
+        }
+    }
+}
+
+TEST(phase_glides_without_clicks_or_dropouts) {
+    const auto x = sine(50.0, 0.5, (size_t) kFs * 6);
+    for (bool slow : { false, true }) {
+        Ducker d;
+        DuckerParams p;
+        p.lookaheadMs = 0.0f;
+        p.phaseAuto = slow;
+        d.setParams(p);
+        d.prepare(kFs, 1);
+        auto y = x;
+        // through both seams, both ways, and a change of mind halfway
+        const float targets[] = { 0, 180, 350, 20, 340, 170, 190, 90, 270, 0 };
+        for (size_t pos = 0, b = 0; pos < y.size(); pos += 64, ++b) {
+            p.phaseDeg = targets[std::min<size_t>(9, b * 64 / 14400)];
+            d.setParams(p);
+            float* io = y.data() + pos;
+            d.process(&io, 1, nullptr, 0, 64);
+        }
+        const double hf = hfPeakDb(y, 4800, y.size());
+        double quietest = 1.0;
+        for (size_t i = 4800; i + 960 < y.size(); i += 480) // one cycle at a time
+            quietest = std::min(quietest, (double) *std::max_element(y.begin() + (long) i, y.begin() + (long) i + 960));
+        NOTE("%s glide: peak above 2 kHz %.1f dB, quietest cycle %.2f (bass 0.50)", slow ? "auto" : "manual", hf, quietest);
+        CHECK_MSG(hf < -60.0, "phase glide clicks (%.1f dB above 2 kHz)", hf);
+        CHECK_MSG(quietest > 0.45, "the bass drops to %.2f during a glide", quietest);
+        CHECK(std::equal(y.end() - 4800, y.end(), x.end() - 4800)); // back at 0: exact again
+    }
+}
+
+TEST(phase_auto_finds_the_angle_then_holds) {
+    const auto kick = kickTrain((size_t) kFs * 8, 0.5);
+    for (double off : { 180.0, 90.0, 250.0 }) {
+        DuckerParams p;
+        p.depthDb = 0.0f;
+        p.phaseAuto = true;
+        Ducker d;
+        int moves = 0;
+        const double after = heardMatch(runAuto(p, turnedKick(kick, off), kick, d, moves), kick, d);
+        NOTE("clash of %.0f degrees: auto turned %.0f, match %.2f before, %.2f after", off, p.phaseDeg, d.phase().preMatch(), after);
+        CHECK_MSG(std::fabs(d.phase().postMatch(p.phaseDeg) - after) < 0.06, "the reading says %.2f, the output is %.2f", d.phase().postMatch(p.phaseDeg), after);
+        CHECK_MSG(moves == 1, "auto moved %d times on a steady loop", moves);
+        CHECK(!d.phase().listening());
+        CHECK(d.phase().hearsKick());
+        double best = -1.0; // what the best fixed angle reaches (a swept kick can't always be undone fully)
+        for (int deg = 0; deg < 360; deg += 10) {
+            DuckerParams q;
+            q.depthDb = 0.0f;
+            q.phaseDeg = (float) deg;
+            Ducker fixed;
+            const auto y = run(q, turnedKick(kick, off), &kick, 256, &fixed);
+            best = std::max(best, heardMatch(y, kick, fixed));
+        }
+        CHECK_MSG(after > best - 0.03, "auto reaches %.2f, the best angle %.2f", after, best);
+        CHECK(after > d.phase().preMatch() + 0.5);
+    }
+}
+
+TEST(phase_auto_leaves_a_good_match_a_ducked_bass_and_a_loaded_session_alone) {
+    const auto kick = kickTrain((size_t) kFs * 8, 0.5);
+    auto movesFor = [&](std::vector<float> bass, float depth, bool loaded) {
+        DuckerParams p;
+        p.depthDb = depth;
+        p.phaseAuto = true;
+        p.thresholdDb = -40.0f;
+        p.split = false;
+        p.precision = 0.0f;
+        p.curve = Curve::Follow;
+        p.holdMs = 200.0f;
+        Ducker d;
+        if (loaded) d.phase().holdAuto(true);
+        int moves = 0;
+        runAuto(p, std::move(bass), kick, d, moves);
+        return moves;
+    };
+    CHECK(movesFor(kick, 0.0f, false) == 0);
+    auto quiet = turnedKick(kick, 180.0);
+    for (auto& v : quiet) v *= 0.3f;
+    CHECK(movesFor(quiet, 0.0f, false) == 1);   // clashing, and not ducked
+    CHECK(movesFor(quiet, 24.0f, false) == 0);  // the duck already takes it away
+    CHECK(movesFor(turnedKick(kick, 25.0), 0.0f, true) == 0); // near enough: the saved angle stays
+}
+
+TEST(phase_auto_waits_while_its_answer_could_not_be_used) {
+    const auto kick = kickTrain((size_t) kFs * 5, 0.5);
+    const auto bass = turnedKick(kick, 35.0); // too small a clash to be corrected later on
+    DuckerParams p;
+    p.depthDb = 0.0f;
+    p.phaseAuto = p.phaseWaits = true;
+    Ducker d;
+    int moves = 0;
+    runAuto(p, bass, kick, d, moves);
+    CHECK(moves == 0 && d.phase().listening());
+    p.phaseWaits = false;
+    runAuto(p, bass, kick, d, moves);
+    CHECK(moves == 1);
+}
+
+TEST(phase_auto_moves_again_when_the_bass_changes) {
+    const size_t n = (size_t) kFs * 16;
+    const auto kick = kickTrain(n, 0.5);
+    auto bass = turnedKick(kick, 180.0);
+    std::copy(kick.begin() + (long) n / 2, kick.end(), bass.begin() + (long) n / 2);
+    DuckerParams p;
+    p.depthDb = 0.0f;
+    p.phaseAuto = true;
+    Ducker d;
+    int moves = 0;
+    const double after = heardMatch(runAuto(p, bass, kick, d, moves), kick, d);
+    NOTE("moves %d, final match %.2f", moves, after);
+    CHECK(moves >= 2 && moves <= 4);
+    CHECK(after > 0.9);
+}
+
+TEST(scope_shows_the_clash_and_what_turning_would_do) {
+    const auto kick = kickTrain((size_t) kFs, 0.5);
+    DuckerParams p;
+    p.depthDb = 0.0f;
+    Ducker d;
+    d.phase().watch(true);
+    run(p, turnedKick(kick, 180.0), &kick, 256, &d);
+    static ScopeFrame frames[2000];
+    const int n = d.popScope(frames, 2000);
+    int loud = 0, clash = 0, fixed = 0;
+    for (int i = 0; i < n; ++i) {
+        if (frames[i].phase.level() < 0.3f) continue;
+        ++loud;
+        clash += frames[i].phase.match(1.0f, 0.0f) < -0.9f;  // as it is
+        fixed += frames[i].phase.match(-1.0f, 0.0f) > 0.9f;  // turned 180 degrees
+    }
+    NOTE("%d loud columns, %d clash, %d add up once turned", loud, clash, fixed);
+    CHECK(loud > 100 && clash > loud * 9 / 10 && fixed > loud * 9 / 10);
+    CHECK(sizeof(ScopeFrame) == 64); // the ring is 8192 of these per instance
+}
+
+TEST(phase_measures_only_while_watched_or_on_auto) {
+    const auto kick = kickTrain((size_t) kFs * 2, 0.5);
+    for (int mode = 0; mode < 3; ++mode) { // neither, the editor, Auto
+        DuckerParams p;
+        p.phaseAuto = mode == 2;
+        Ducker d;
+        d.phase().watch(mode == 1);
+        run(p, kick, &kick, 256, &d);
+        CHECK(d.phase().hearsKick() == (mode != 0));
+    }
+}

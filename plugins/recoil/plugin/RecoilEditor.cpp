@@ -11,18 +11,74 @@ namespace col = cua::v6::col;
 
 namespace {
 const Identifier kViewProp { "scopeView2" }; // 0 curve editor, 1 one bar, 2 two bars, 3 meter, 4 spectrum
-const auto kPlot = v6::stagePlot();
+const auto kPlot = v6::stagePlot(44, 310); // the phase bar takes the 50 px below
 const Rectangle<float> kMeterPlot = kPlot.withTrimmedRight(170);
 const Rectangle<float> kCurvePlot = kPlot.reduced(0, 8);  // end points stay easy to grab
 const Rectangle<float> kWaveLane = kPlot.reduced(0, 10);
 // Velvet's signal colours: output white, input grey, what is taken out cryo. The kick is the one
 // signal Velvet doesn't have: the amber of the V6 LEDs.
+const Colour kClash { 0xffff5cb8 }; // kick and bass cancelling
 const Colour kOut { 0xffeef2f7 }, kIn { 0xff7c8596 }, kKick { 0xfff2c14e }, kBase = col::rgba(162, 174, 192, 0.58f);
 // the waveforms' bass: silver, the spectrum's calm contours (input dimmer than output)
 const Colour kWaveIn = col::rgba(154, 166, 186, 1.0f), kWaveOut = col::rgba(214, 222, 234, 1.0f);
+float ease01(float a, float b, float x) { const float t = jlimit(0.0f, 1.0f, (x - a) / (b - a)); return t * t * (3 - 2 * t); }
+// what a match does to the low end: the energy of kick + bass against the two on their own
+String matchDb(float m) { const float d = jmax(-24.0f, 10.0f * std::log10(jmax(1e-3f, 1.0f + m))); return (d > 0.05f ? "+" : "") + String(std::abs(d) < 0.05f ? 0.0f : d, 1) + " dB"; }
 float activityOf(float cutDb) { return jlimit(0.0f, 1.0f, cutDb / 4.5f); }
 Font labelFont() { return v6::sans(10.5f, 500, 0.1f); }
 } // namespace
+
+void ClashGlow::paint(Graphics& g, Rectangle<float> p, const float* xs, const float* ys, const float* act, int n, float base, bool mirrored) {
+    constexpr float dx = 3.0f, dy = 2.0f, bleed = 16.0f; // px
+    const int W = (int) std::ceil(p.getWidth() / dx), H = (int) std::ceil((base - p.getY()) / dy);
+    if (n < 2 || W < 1 || H < 1) return;
+    if (img.getWidth() != W || img.getHeight() != H) img = Image(Image::ARGB, W, H, false);
+    img.clear(img.getBounds());
+    // from the edge down: the pocket strip of Velvet's light, pink
+    struct Stop { float t, r, g, b, a; };
+    static constexpr Stop stops[] = { { 0, 255, 178, 226, 0.90f }, { 0.10f, 255, 118, 200, 0.72f }, { 0.38f, 236, 62, 160, 0.38f }, { 0.72f, 150, 32, 128, 0.14f }, { 1, 90, 20, 100, 0.0f } };
+    {
+        Image::BitmapData bits(img, Image::BitmapData::writeOnly);
+        for (int c = 0, k = 0; c < W; ++c) {
+            const float x = p.getX() + ((float) c + 0.5f) * dx;
+            while (k < n - 2 && xs[k + 1] < x) ++k;
+            const float f = jlimit(0.0f, 1.0f, (x - xs[k]) / jmax(1e-3f, xs[k + 1] - xs[k]));
+            const float lit = ease01(0.04f, 0.6f, act[k] + (act[k + 1] - act[k]) * f);
+            const float y = ys[k] + (ys[k + 1] - ys[k]) * f, len = base - y;
+            if (lit <= 0.0f || len < 0.5f) continue;
+            for (int r = jmax(0, (int) ((y - bleed - p.getY()) / dy)); r < H; ++r) {
+                const float d = p.getY() + ((float) r + 0.5f) * dy - y;
+                Colour col;
+                if (d < 0.0f) {
+                    const float out = 1.0f + d / bleed;
+                    if (out <= 0.0f) continue;
+                    col = kClash.withAlpha(0.42f * out * out * lit * jmin(1.0f, len / 12.0f));
+                } else {
+                    const float t = jmin(1.0f, d / len);
+                    int s = 0;
+                    while (s < 3 && t > stops[s + 1].t) ++s;
+                    const auto &a = stops[s], &b = stops[s + 1];
+                    const float u = (t - a.t) / (b.t - a.t);
+                    auto mix = [u](float v0, float v1) { return v0 + (v1 - v0) * u; };
+                    col = Colour((uint8) mix(a.r, b.r), (uint8) mix(a.g, b.g), (uint8) mix(a.b, b.b), mix(a.a, b.a) * lit * 0.85f);
+                }
+                reinterpret_cast<PixelARGB*>(bits.getPixelPointer(c, r))->set(col.getPixelARGB());
+            }
+        }
+    }
+    Graphics::ScopedSaveState ss(g);
+    g.reduceClipRegion(p.toNearestInt());
+    g.setImageResamplingQuality(Graphics::highResamplingQuality);
+    g.setOpacity(1.0f);
+    g.drawImageTransformed(img, AffineTransform::scale(dx, dy).translated(p.getX(), p.getY()));
+    if (mirrored) g.drawImageTransformed(img, AffineTransform::scale(dx, -dy).translated(p.getX(), 2.0f * base - p.getY()));
+}
+
+void ClashGlow::edge(Graphics& g, Rectangle<float> p, const float* xs, const float* ys, const float* act, int n) {
+    v6::strokeActive(g, p, xs, ys, act, n, 2.2f, 0.03f, [](float a) {
+        return kClash.interpolatedWith(Colour(0xffffeef8), a * a).withAlpha(ease01(0.03f, 0.28f, a)); });
+    v6::strokeActive(g, p, xs, ys, act, n, 1.2f, 0.30f, [](float a) { return Colour(0xffffffff).withAlpha(0.95f * ease01(0.30f, 0.82f, a)); });
+}
 
 RecoilScope::RecoilScope(RecoilAudioProcessor& p) : spectrum(p), proc(p) { setOpaque(true); }
 
@@ -44,9 +100,10 @@ void RecoilScope::store(std::vector<Bin>& into, int& last, int bin, const recoil
         b.kickMin = jmin(b.kickMin, f.kickMin); b.kickMax = jmax(b.kickMax, f.kickMax);
         b.cut = jmin(b.cut, f.cutDb);
         if (f.bassHz > 0.0f) b.hz = f.bassHz;
+        b.phase = f.phase;
         return;
     }
-    const Bin fresh { f.inMin, f.inMax, f.outMin, f.outMax, f.kickMin, f.kickMax, f.cutDb, f.bassHz, true };
+    const Bin fresh { f.inMin, f.inMax, f.outMin, f.outMax, f.kickMin, f.kickMax, f.cutDb, f.bassHz, true, f.phase };
     // a column wider than a bin: repeat it so the trace stays continuous
     if (last >= 0) {
         const int gap = (bin - last + kBins) % kBins;
@@ -124,6 +181,7 @@ void RecoilScope::addToHistory(const recoil::ScopeFrame& f) {
     cur.out = jmax(cur.out, levelDb(f.outMin, f.outMax));
     cur.kick = jmax(cur.kick, f.kickDetDb);
     cur.cut = jmin(cur.cut, f.cutDb);
+    cur.phase = f.phase;
     curSamples += recoil::Ducker::kScopeStride;
     if (curSamples >= (int) (proc.currentSampleRate() * 0.005)) {
         cur.set = true;
@@ -171,7 +229,7 @@ void RecoilScope::tick() {
     }
     // meters: jump up at once, fall 24 dB/s; peaks hold for 1.5 s
     {
-        const double now = Time::getMillisecondCounterHiRes() / 1000.0;
+        const double now = uiClock() / 1000.0;
         const float fall = lastMeterTime > 0.0 ? (float) jlimit(0.0, 0.1, now - lastMeterTime) * 24.0f : 0.0f;
         lastMeterTime = now;
         auto meter = [&](Meter& m, float v) {
@@ -185,7 +243,7 @@ void RecoilScope::tick() {
 
     // lane zoom: the loudest peak in view fills most of its lane; grows at once, shrinks slowly
     // shrink-back eases by elapsed time (tau 0.8 s), so it's the same speed at 60, 120 or 180 Hz
-    const double nowZ = Time::getMillisecondCounterHiRes() / 1000.0;
+    const double nowZ = uiClock() / 1000.0;
     const float dtZ = lastZoomTime > 0.0 ? (float) jlimit(0.0, 0.1, nowZ - lastZoomTime) : 0.0f;
     lastZoomTime = nowZ;
     const bool waves = view == View::Curve || view == View::Timeline;
@@ -228,15 +286,20 @@ void RecoilScope::tick() {
     gate.value((int) view);
     gate.value(proc.sidechainConnected()); // legend and hints
     gate.value(proc.engine().sidechainActive());
-    gate.value(view == View::Spectrum ? hoverPos.x : -1.0f); // its crosshair follows the mouse
-    gate.value(view == View::Spectrum ? hoverPos.y : -1.0f);
+    gate.value(hoverPos.x); // the readouts follow the mouse
+    gate.value(hoverPos.y);
+    const double angle = phaseBar != nullptr ? phaseBar->shownAngle() : 0.0;
+    gate.value(angle);
+    const bool turning = angle != lastAngle;
+    lastAngle = angle;
     if (view == View::Spectrum)
         for (const float* a : { spectrum.in, spectrum.out, spectrum.kick, spectrum.peak, spectrum.cut })
             gate.track(a, TzSpectrum::kPoints, 0.05f, -97.0f);
+    if (view == View::Spectrum) gate.track(spectrum.match, TzSpectrum::kPoints, 0.005f);
     const bool scrolling = (view == View::Meter && still < 3.2) || heatMoved;
     const bool scopeMoved = framesMoved && view != View::Spectrum;
     // Velvet's frame rate: 60 fps while something moves fast or the mouse is in, else 30 (easing is time-based)
-    vblank.setFps(rate.fps(nowZ, scopeMoved || gate.motion() > 10.0f || hoverPos.x >= 0.0f || grab != Grab::None));
+    vblank.setFps(rate.fps(nowZ, scopeMoved || turning || gate.motion() > 10.0f || hoverPos.x >= 0.0f || grab != Grab::None));
     if (gate.end() || scopeMoved || scrolling) repaint();
 }
 
@@ -274,7 +337,7 @@ void RecoilScope::paintStatic(Graphics& g) const {
         for (int k = 0; k <= 4; ++k) v6::stageLine(g, p, yOfV((float) k / 4.0f), k % 2 == 0);
         const char* frac[] = { "0", "1/4", "1/2", "3/4" };
         for (int k = 0; k < 4; ++k) v6::stageScale(g, frac[k], xOfT((float) k / 4.0f), p.getBottom() + 15, Justification::horizontallyCentred);
-        v6::legend(g, 18, 13, { { kWaveOut, "OUTPUT" }, { kWaveIn, "INPUT" }, { col::cryo, "KICK" }, { col::cryoHi, "CURVE" } });
+        v6::legend(g, 18, 13, { { kWaveOut, "OUTPUT" }, { kWaveIn, "INPUT" }, { col::cryo, "KICK" }, { col::cryoHi, "CURVE" }, { kClash, "CLASH" } });
     } else if (view == View::Timeline) {
         const int sixteenths = roundToInt(beats * 4.0);
         for (int k = 0; k <= sixteenths; ++k) {
@@ -286,7 +349,7 @@ void RecoilScope::paintStatic(Graphics& g) const {
                            Justification::horizontallyCentred);
         }
         v6::stageLine(g, p, kWaveLane.getCentreY(), true);
-        v6::legend(g, 18, 13, { { kWaveOut, "OUTPUT" }, { kWaveIn, "INPUT" }, { col::cryo, "KICK" } });
+        v6::legend(g, 18, 13, { { kWaveOut, "OUTPUT" }, { kWaveIn, "INPUT" }, { col::cryo, "KICK" }, { kClash, "CLASH" } });
     } else if (view == View::Meter) {
         const auto m = kMeterPlot;
         for (int db = 0; db >= -60; db -= 12) {
@@ -297,7 +360,7 @@ void RecoilScope::paintStatic(Graphics& g) const {
         for (int k = 1; k <= 3; ++k)
             v6::stageScale(g, "-" + String(k) + " s", m.getRight() - m.getWidth() * (float) k / 3.0f, m.getBottom() + 15, Justification::horizontallyCentred);
         v6::stageScale(g, "NOW", m.getRight(), m.getBottom() + 15, Justification::horizontallyCentred);
-        if (audio) v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { kKick, "KICK AT THE THRESHOLD" }, { col::cryo, "CUT" } });
+        if (audio) v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { kKick, "KICK AT THE THRESHOLD" }, { col::cryo, "CUT" }, { kClash, "CLASH" } });
         else v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { col::cryo, "CUT" } });
     } else {
         for (int db = -12; db >= -84; db -= 12) {
@@ -308,9 +371,57 @@ void RecoilScope::paintStatic(Graphics& g) const {
         v6::stageFreqGrid(g, p, [&](double f) { return p.getX() + (float) (std::log(f / 20.0) / std::log(1000.0)) * p.getWidth(); });
         v6::stageScale(g, "CUT", p.getX() - 10, p.getY(), Justification::right);
         for (int c : { 6, 12, 18, 24 }) v6::stageScale(g, String(-c), p.getX() - 10, p.getY() + p.getHeight() * 0.3f * (float) c / 24.0f, Justification::right);
-        if (proc.sidechainConnected()) v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { kKick, "KICK" }, { col::cryo, "CUT" } });
+        if (proc.sidechainConnected()) v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { kKick, "KICK" }, { col::cryo, "CUT" }, { kClash, "CLASH" } });
         else v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { col::cryo, "CUT" } });
     }
+}
+
+Point<float> RecoilScope::turn() const {
+    const float a = degreesToRadians((float) (phaseBar != nullptr ? phaseBar->shownAngle() : 0.0));
+    return { std::cos(a), std::sin(a) };
+}
+
+// A light around the centre line, as tall as the loss there: it grows out of each kick the bass
+// takes away from and melts as the phase turns, without waiting for the next kick.
+void RecoilScope::paintClash(Graphics& g, const std::vector<Bin>& from, Rectangle<float> lane) {
+    constexpr int kStep = 8, kN = kBins / kStep; // 4 px
+    const auto to = turn();
+    float xs[kN], act[kN];
+    float most = 0.0f;
+    for (int i = 0; i < kN; ++i) {
+        float loss = 0.0f;
+        for (int k = 0; k < kStep; ++k)
+            if (const auto& b = from[(size_t) (i * kStep + k)]; b.set) loss += std::sqrt(jmax(0.0f, -b.phase.match(to.x, to.y))) * b.phase.level();
+        xs[i] = lane.getX() + lane.getWidth() * ((float) i + 0.5f) / (float) kN;
+        act[i] = loss / (float) kStep;
+        most = jmax(most, act[i]);
+    }
+    if (most < 0.12f) return;
+    for (int pass = 0; pass < 8; ++pass) { // no ripple, and no corners where a kick starts
+        float prev = act[0];
+        for (int i = 0; i < kN; ++i) {
+            const float here = act[i];
+            act[i] = (prev + 2.0f * here + act[jmin(kN - 1, i + 1)]) * 0.25f;
+            prev = here;
+        }
+    }
+    float top[kN], bottom[kN];
+    const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
+    for (int i = 0; i < kN; ++i) { top[i] = mid - half * act[i]; bottom[i] = mid + half * act[i]; }
+    clashGlow.paint(g, lane, xs, top, act, kN, mid, true);
+    ClashGlow::edge(g, lane, xs, top, act, kN);
+    ClashGlow::edge(g, lane, xs, bottom, act, kN);
+}
+
+void RecoilScope::paintMatchPill(Graphics& g, Rectangle<float> p, const recoil::PhaseAlign::Local& at) const {
+    if (grab != Grab::None || hover != Grab::None || at.level() < 0.08f) return;
+    const auto to = turn();
+    const float m = at.match(to.x, to.y);
+    g.setColour(col::white(0.14f));
+    g.fillRect(std::round(hoverPos.x), p.getY(), 1.0f, p.getHeight());
+    const bool flip = hoverPos.x > p.getX() + p.getWidth() * 0.7f;
+    v6::pill(g, p, (m < -0.1f ? "CLASH " : m > 0.1f ? "ADDS UP " : "NEUTRAL ") + matchDb(m), hoverPos.x + (flip ? -12.0f : 12.0f),
+             jlimit(p.getY() + 4, p.getBottom() - 26, hoverPos.y - 28), flip ? 1 : -1);
 }
 
 // where the host (or the curve) is right now: a hairline with a short trail
@@ -330,7 +441,9 @@ void RecoilScope::paintHint(Graphics& g, const String& t, Point<float> centre) c
 void RecoilScope::paintTimeline(Graphics& g) {
     auto xOf = [](int i) { return kPlot.getX() + kPlot.getWidth() * ((float) i + 0.5f) / (float) kBins; };
     paintWaves(g, bins, lastBin, kWaveLane, 1.0f);
+    paintClash(g, bins, kWaveLane);
     if (lastBin >= 0) paintHead(g, xOf(lastBin));
+    if (kPlot.contains(hoverPos)) paintMatchPill(g, kPlot, bins[(size_t) jlimit(0, kBins - 1, (int) (tAt(hoverPos.x) * kBins))].phase);
 
     // sidechain hint (Audio mode only: Sync needs no sidechain)
     if (audioMode() && !proc.sidechainConnected()) paintHint(g, "NO SIDECHAIN", kWaveLane.getCentre());
@@ -499,6 +612,7 @@ void RecoilScope::paintCurve(Graphics& g) {
 
     // ---- the kick and bass of the last few triggers, behind the curve
     paintWaves(g, fold, lastFold, p.reduced(0, 10), 0.75f);
+    paintClash(g, fold, p.reduced(0, 10));
 
     // ---- the curve, hanging from the top: the filled area is what is taken out at each moment
     const float att = proc.apvts.getRawParameterValue(TzIds::attack)->load();
@@ -580,6 +694,7 @@ void RecoilScope::paintCurve(Graphics& g) {
     v6::stageScale(g, proc.apvts.getParameter(TzIds::length)->getCurrentValueAsText() + " note" + String::fromUTF8(" \xc2\xb7 ") + String(roundToInt(lenMs)) + " ms",
                    p.getRight(), p.getBottom() + 15, Justification::right);
 
+    if (p.contains(hoverPos)) paintMatchPill(g, p, fold[(size_t) jlimit(0, kBins - 1, (int) (tAt(hoverPos.x) * kBins))].phase);
     if (audioMode() && !proc.sidechainConnected()) paintHint(g, "NO SIDECHAIN", p.getCentre().translated(0, p.getHeight() * 0.25f));
 }
 
@@ -606,7 +721,9 @@ void RecoilScope::paintMeter(Graphics& g) {
     //      cut hanging from the top
     auto xOf = [&](int k) { return p.getX() + p.getWidth() * ((float) k + 0.5f) / (float) kHist; };
     Path inLine, outLine, kickLine, cutLine;
-    std::vector<float> xs, ys, act;
+    std::vector<float> xs, ys, act, clash, both;
+    const auto angle = turn();
+    float mostClash = 0.0f;
     float x0 = 0.0f, x1 = 0.0f;
     bool started = false, kickStarted = false;
     for (int k = 0; k < kHist; ++k) {
@@ -618,6 +735,9 @@ void RecoilScope::paintMeter(Graphics& g) {
         to(inLine, !started, yOfDb(h.in));
         to(outLine, !started, yOfDb(h.out));
         to(cutLine, !started, p.getY() + cutLane * jlimit(0.0f, 1.0f, -h.cut / 24.0f));
+        both.push_back(yOfDb(jmin(h.out, h.kick)));
+        clash.push_back(std::sqrt(jmax(0.0f, -h.phase.match(angle.x, angle.y))) * h.phase.level());
+        mostClash = jmax(mostClash, clash.back());
         started = true;
         if (h.kick > -100.0f) { to(kickLine, !kickStarted, yOfDb(h.kick)); kickStarted = true; }
         xs.push_back(x); ys.push_back(p.getY() + cutLane * jlimit(0.0f, 1.0f, -h.cut / 24.0f)); act.push_back(activityOf(-h.cut));
@@ -636,6 +756,8 @@ void RecoilScope::paintMeter(Graphics& g) {
         g.fillPath(closed(outLine, p.getBottom()));
         g.setGradientFill(ColourGradient(col::cryoA(0.04f), 0, p.getY(), col::rgba(155, 228, 255, 0.30f), 0, p.getY() + cutLane, false));
         g.fillPath(closed(cutLine, p.getY()));
+        const bool clashing = mostClash > 0.12f; // under both the kick and the bass: what they share and lose
+        if (clashing) clashGlow.paint(g, p, xs.data(), both.data(), clash.data(), (int) xs.size(), p.getBottom(), false);
         g.setColour(kIn.withAlpha(0.8f));
         g.strokePath(inLine, PathStrokeType(1.05f));
         g.setColour(kOut.withAlpha(0.85f));
@@ -644,6 +766,7 @@ void RecoilScope::paintMeter(Graphics& g) {
             g.setColour(kKick.withAlpha(0.85f));
             g.strokePath(kickLine, PathStrokeType(1.2f));
         }
+        if (clashing) ClashGlow::edge(g, p, xs.data(), both.data(), clash.data(), (int) xs.size());
         g.setColour(kBase);
         g.strokePath(cutLine, PathStrokeType(1.1f));
         v6::strokeGlowCurve(g, p, xs.data(), ys.data(), act.data(), (int) xs.size(), 1.4f);
@@ -657,6 +780,9 @@ void RecoilScope::paintMeter(Graphics& g) {
         for (float x = p.getX(); x < p.getRight(); x += 10.0f) g.fillRect(Rectangle<float>(x, y - (hot ? 1.0f : 0.6f), jmin(6.0f, p.getRight() - x), hot ? 2.0f : 1.2f));
         v6::pill(g, p, "THRESHOLD " + String(thr, 1) + " dB", p.getX() + 8, y > p.getY() + 30 ? y - 27 : y + 5, -1);
     }
+
+    if (p.contains(hoverPos))
+        paintMatchPill(g, p, hist[(size_t) ((histPos + jlimit(0, kHist - 1, (int) ((hoverPos.x - p.getX()) / p.getWidth() * kHist))) % kHist)].phase);
 
     // ---- meters: in, kick, out, cut. Peak text under each
     const struct { const char* name; const Meter* m; Colour c; bool cut; } ms[] = {
@@ -725,17 +851,21 @@ void TzSpectrum::mapPoints(double fs) {
     }
 }
 
-void TzSpectrum::analyse(const std::vector<float>& ring, long long endPos, float* db) {
+void TzSpectrum::analyse(const std::vector<float>& ring, long long endPos, float* db, Low* low) {
     using Tap = RecoilAudioProcessor::SpectrumTap;
     const long long start = endPos - kWin;
     for (int i = 0; i < kWin; ++i)
         work[(size_t) i] = ring[(size_t) ((start + i) & Tap::kMask)] * window[(size_t) i];
     if (std::all_of(work.begin(), work.begin() + kWin, [](float x) { return x == 0.0f; })) {
         std::fill_n(db, kPoints, -140.0f);
+        if (low != nullptr) low->fill({});
         return;
     }
     std::fill(work.begin() + kWin, work.end(), 0.0f);
-    fft.performFrequencyOnlyForwardTransform(work.data(), true);
+    fft.performRealOnlyForwardTransform(work.data(), true);
+    const auto* bins = reinterpret_cast<const std::complex<float>*>(work.data());
+    if (low != nullptr) std::copy_n(bins, low->size(), low->begin());
+    for (int k = 0; k <= kFft / 2; ++k) work[(size_t) k] = std::abs(bins[k]); // k <= 2k: never over a bin still to read
     for (int i = 0; i < kPoints; ++i) {
         const auto& m = map[(size_t) i];
         float mag;
@@ -745,6 +875,29 @@ void TzSpectrum::analyse(const std::vector<float>& ring, long long endPos, float
             for (int k = m.k0; k <= m.k1; ++k) mag = jmax(mag, work[(size_t) k]);
         }
         db[i] = 20.0f * std::log10(mag * norm + 1e-7f);
+    }
+}
+
+// Per frequency, the match the engine measures per moment: 2 Re(K conj O) / (|K|^2 + |O|^2), over the
+// few bins one window can tell apart.
+void TzSpectrum::updateMatch(float dt) {
+    // Listen and Delta put something else than the bass in the output
+    auto on = [&](const char* id) { return proc.apvts.getRawParameterValue(id)->load() > 0.5f; };
+    const bool bassOut = !on(TzIds::listen) && !on(TzIds::delta);
+    for (int i = 0; i < kPoints; ++i) {
+        const float hz = pointHz(i), at = hz * (float) (kFft / mappedFs);
+        const float fade = jlimit(0.0f, 1.0f, std::log2(300.0f / hz)); // full to 150 Hz
+        float to = 0.0f;
+        if (const int mid = roundToInt(at); bassOut && fade > 0.0f && mid + 2 < (int) lowOut.size()) {
+            float both = 0.0f, power = 1e-9f;
+            for (int k = jmax(1, mid - 2); k <= mid + 2; ++k) {
+                both += (lowKick[(size_t) k] * std::conj(lowOut[(size_t) k])).real();
+                power += std::norm(lowKick[(size_t) k]) + std::norm(lowOut[(size_t) k]);
+            }
+            const float heard = jlimit(0.0f, 1.0f, (jmin(tKick[i], tOut[i]) - kickLevel + 36.0f) / 24.0f); // not in the noise under the kick
+            to = 2.0f * both / power * fade * heard;
+        }
+        match[i] += (to - match[i]) * (1.0f - std::exp(-dt / 0.12f));
     }
 }
 
@@ -767,21 +920,21 @@ bool TzSpectrum::update() {
     while (lastPos + kHop <= now) {
         lastPos += kHop;
         if (now - lastPos >= (long long) kRows * kHop) continue; // would scroll off at once
-        analyse(spectrumHistory.audio[1], lastPos, tOut);
+        analyse(spectrumHistory.audio[1], lastPos, tOut, &lowOut);
         heatMoved = history.push(tOut, kPoints) || heatMoved;
         ++added;
     }
 
     // the current spectra: in and kick lined up with the (delayed) out
-    if (added == 0 && rateChanged) analyse(spectrumHistory.audio[1], lastPos, tOut);
+    if (added == 0 && rateChanged) analyse(spectrumHistory.audio[1], lastPos, tOut, &lowOut);
     if (added > 0 || rateChanged || lastLatency != lat) {
         analyse(spectrumHistory.audio[0], lastPos - lat, tIn);
-        analyse(spectrumHistory.audio[2], lastPos - lat, tKick);
+        analyse(spectrumHistory.audio[2], lastPos - lat, tKick, &lowKick);
         lastLatency = lat;
     }
 
     // ballistics by elapsed time: fast attack, slower release; peak hold hangs 0.7 s, then falls 18 dB/s
-    const double t = Time::getMillisecondCounterHiRes() / 1000.0;
+    const double t = uiClock() / 1000.0;
     const float dt = lastTime > 0.0 ? (float) jlimit(0.0, 0.1, t - lastTime) : 0.0f;
     lastTime = t;
     // Velvet's: spectra 25 ms / 140 ms, the cut (its GR) 20 ms / 120 ms
@@ -801,6 +954,7 @@ bool TzSpectrum::update() {
         cut[i] = !haveFrame ? c : cut[i] + (c - cut[i]) * (c > cut[i] ? cutAtt : cutRel);
         kickLevel = jmax(kickLevel, kick[i]);
     }
+    updateMatch(haveFrame ? dt : 10.0f);
     haveFrame = true;
     return heatMoved;
 }
@@ -861,6 +1015,15 @@ void RecoilScope::paintSpectrum(Graphics& g) {
             g.setColour(kKick.withAlpha(0.75f));
             g.strokePath(kick, PathStrokeType(1.2f));
         }
+        { // the frequencies where the bass takes the kick away, under both
+            float both[N], loss[N], most = 0.0f;
+            for (int i = 0; i < N; ++i) {
+                both[i] = jmax(yKick[i], yOut[i]);
+                loss[i] = jlimit(0.0f, 1.0f, -1.6f * sp.match[i]);
+                most = jmax(most, loss[i]);
+            }
+            if (most > 0.12f) clashGlow.paint(g, p, xs, both, loss, N, p.getBottom(), false); // its edge is the lit output
+        }
         g.setColour(col::white(0.12f));
         g.strokePath(peak, PathStrokeType(1.0f));
         v6::litSpectrum(g, p, pocket, xs, yIn, yOut, gain, act, N, p.getX(), sx);
@@ -899,7 +1062,8 @@ void RecoilScope::paintSpectrum(Graphics& g) {
         const int note = roundToInt(midi), cents = roundToInt((midi - (float) note) * 100.0f);
         const String t = v6::hzText(hz) + dotSep + names[((note % 12) + 12) % 12] + String(note / 12 - 1) + (cents >= 0 ? " +" : " ") + String(cents) + "ct"
                          + dotSep + "IN " + String(sp.in[i], 1) + dotSep + "OUT " + String(sp.out[i], 1)
-                         + (sp.kickLevel > -90.0f ? dotSep + "KICK " + String(sp.kick[i], 1) : String()) + " dB";
+                         + (sp.kickLevel > -90.0f ? dotSep + "KICK " + String(sp.kick[i], 1) : String()) + " dB"
+                         + (std::abs(sp.match[i]) > 0.1f ? dotSep + (sp.match[i] < 0.0f ? "CLASH " : "ADDS UP ") + matchDb(sp.match[i]) : String());
         const bool flip = hoverPos.x > p.getX() + p.getWidth() * 0.62f;
         v6::pill(g, p, t, hoverPos.x + (flip ? -12.0f : 12.0f), jmax(p.getY() + grH + 4, hoverPos.y - 28), flip ? 1 : -1);
     }
@@ -939,6 +1103,312 @@ void TzStatus::paint(Graphics& g) {
     v6::dot(g, { r.getRight() - w - 12, r.getCentreY() }, on);
 }
 
+// ------------------------------------------------------------------------------------ phase bar
+
+namespace {
+const Rectangle<float> kPhaseWaves { 122, 5, 430, 39 }, kPhaseTrack { 850, 22, 120, 6 }, kPhaseValue { 980, 17, 40, 15 };
+} // namespace
+
+TzPhaseBar::TzPhaseBar(RecoilAudioProcessor& p) : proc(p), entry(*this, phase, v6::mono(11.5f, 500), Justification::centredLeft) {
+    setOpaque(true);
+    proc.watchPhase(true);
+    phase.bind(p.apvts, TzIds::phase, nullptr, &p.undo);
+    flip.bind(p.apvts, TzIds::phaseFlip, nullptr, &p.undo);
+    autoOn.bind(p.apvts, TzIds::phaseAuto, nullptr, &p.undo);
+    flipButton.onClick = [this] { begin(); setFlip(flip.value() < 0.5f); phase.end(); };
+    flipButton.setTooltip("Turn the bass upside down (180 degrees)");
+    autoButton.attach(p.apvts, TzIds::phaseAuto, &p.undo);
+    autoButton.setTooltip("Glides the bass to the phase that adds up best with the kick, then holds it. It needs to hear four kicks first. "
+                          "It moves again only if the low end gets clearly worse. Moving FLIP or PHASE yourself switches it off");
+    addAndMakeVisible(flipButton);
+    addAndMakeVisible(autoButton);
+}
+
+void TzPhaseBar::resized() {
+    const int aw = roundToInt(autoButton.naturalWidth()), fw = roundToInt(flipButton.naturalWidth());
+    autoButton.setBounds(getWidth() - 16 - aw, 13, aw, 24);
+    flipButton.setBounds(autoButton.getX() - 6 - fw, 13, fw, 24);
+}
+
+TzPhaseBar::Zone TzPhaseBar::zoneAt(Point<float> m) const {
+    return kPhaseWaves.contains(m) ? Zone::Waves : kPhaseTrack.expanded(6, 10).contains(m) ? Zone::Slider
+         : kPhaseValue.contains(m) ? Zone::Value : Zone::None;
+}
+
+String TzPhaseBar::getTooltip() {
+    switch (zoneAt(getMouseXYRelative().toFloat())) {
+        case Zone::Waves: return "The kick (blue) and the bass under it (silver). Drag the bass to line it up; Shift is finer, double-click resets";
+        case Zone::Slider: case Zone::Value: return "Turns the bass against the kick, in degrees at 60 Hz. Adds no latency";
+        case Zone::None: break;
+    }
+    if (getMouseXYRelative().x > 560 && getMouseXYRelative().x < 800)
+        return "What kick and bass do to each other below 150 Hz: above 0 dB they add up, below they cancel. PRE is the bass as it comes in, POST is what you hear";
+    return {};
+}
+
+void TzPhaseBar::begin() {
+    phase.begin(); // starts the undo step the rest joins
+    if (autoOn.value() < 0.5f) return;
+    autoOn.param->beginChangeGesture();
+    autoOn.setNorm(0.0f);
+    autoOn.param->endChangeGesture();
+}
+
+void TzPhaseBar::setFlip(bool on) {
+    if (on == (flip.value() > 0.5f)) return;
+    flip.param->beginChangeGesture();
+    flip.setNorm(on ? 1.0f : 0.0f);
+    flip.param->endChangeGesture();
+}
+
+void TzPhaseBar::setAngle(float deg) {
+    deg = std::fmod(std::fmod(std::round(deg), 360.0f) + 360.0f, 360.0f);
+    const bool flipped = deg >= 180.0f;
+    setFlip(flipped);
+    phase.setNorm((flipped ? deg - 180.0f : deg) / 180.0f);
+}
+
+void TzPhaseBar::mouseMove(const MouseEvent& e) {
+    hover = zoneAt(e.position);
+    setMouseCursor(hover == Zone::Waves ? MouseCursor::DraggingHandCursor : hover == Zone::Slider ? MouseCursor::LeftRightResizeCursor
+                   : hover == Zone::Value ? MouseCursor::IBeamCursor : MouseCursor::NormalCursor);
+}
+void TzPhaseBar::mouseExit(const MouseEvent&) { hover = Zone::None; }
+
+void TzPhaseBar::mouseDown(const MouseEvent& e) {
+    grab = zoneAt(e.position);
+    if (grab != Zone::Waves && grab != Zone::Slider) return;
+    begin();
+    dragAngle = angle();
+    lastX = e.position.x;
+    if (grab == Zone::Slider) mouseDrag(e);
+}
+
+void TzPhaseBar::mouseDrag(const MouseEvent& e) {
+    if (grab == Zone::Slider) {
+        phase.setNorm((e.position.x - kPhaseTrack.getX()) / kPhaseTrack.getWidth());
+    } else if (grab == Zone::Waves) {
+        // one 60 Hz cycle is 360 degrees, so the wave stays under the pointer
+        const float perPx = 360.0f * (float) (kShown / Engine::kSnapRate * Engine::kRefHz) / kPhaseWaves.getWidth();
+        dragAngle += (e.position.x - lastX) * perPx * (e.mods.isShiftDown() ? 0.25f : 1.0f);
+        lastX = e.position.x;
+        setAngle(dragAngle);
+    }
+}
+
+void TzPhaseBar::mouseUp(const MouseEvent& e) {
+    if (grab == Zone::Waves || grab == Zone::Slider) phase.end();
+    else if (grab == Zone::Value && zoneAt(e.position) == Zone::Value) {
+        if (autoOn.value() > 0.5f) autoOn.setValue(0.0f);
+        entry.open(kPhaseValue);
+    }
+    grab = Zone::None;
+}
+
+void TzPhaseBar::mouseDoubleClick(const MouseEvent& e) { // comes after the second mouseUp
+    const auto z = zoneAt(e.position);
+    if (z != Zone::Waves && z != Zone::Slider) return;
+    begin();
+    if (z == Zone::Waves) setAngle(0.0f);
+    else phase.setNorm(0.0f);
+    phase.end();
+}
+
+void TzPhaseBar::mouseWheelMove(const MouseEvent& e, const MouseWheelDetails& w) {
+    const auto z = zoneAt(e.position);
+    if (grab != Zone::None || z == Zone::None || w.deltaY == 0.0f) return;
+    const float by = (w.deltaY > 0.0f ? 1.0f : -1.0f) * (e.mods.isShiftDown() ? 1.0f : 3.0f);
+    begin();
+    if (z == Zone::Waves) setAngle(angle() + by);
+    else phase.setNorm((phase.value() + by) / 180.0f);
+    phase.end();
+}
+
+void TzPhaseBar::tick() {
+    const double now = uiClock();
+    const bool jump = lastMs <= 0.0 || v6::reduceMotion();
+    const double dt = jlimit(0.0, 0.1, (now - lastMs) / 1000.0);
+    lastMs = now;
+    auto ease = [&](float& v, float to, double tau) {
+        v = jump || std::abs(to - v) < 1e-4f ? to : v + (to - v) * (float) (1.0 - std::exp(-dt / tau));
+    };
+
+    const auto& e = proc.engine().phase();
+    const bool heard = proc.sidechainConnected() && e.hearsKick(), automatic = autoOn.value() > 0.5f;
+    if (angle() != aimed) { aimed = angle(); glide.aim(aimed); }
+    if (jump || grab == Zone::Waves) glide.snap(aimed); // the wave stays under the pointer
+    else glide.step(dt, automatic);
+    slider.goal = phase.value();
+    if (jump || grab == Zone::Slider) slider.snap(slider.goal);
+    else slider.step(dt, automatic);
+
+    // the buttons light up softly; AUTO gives off a pulse when it starts and breathes while it listens
+    ease(flipAt, flip.value() > 0.5f ? 1.0f : 0.0f, 0.09);
+    ease(autoAt, automatic ? 1.0f : 0.0f, 0.09);
+    flipButton.fade(flipAt);
+    autoButton.fade(autoAt);
+    if (automatic && !wasAuto && !jump) pulse = 1.0f;
+    wasAuto = automatic;
+    const bool listening = automatic && heard && e.listening();
+    ease(pulse, listening && !jump ? 0.35f + 0.25f * (float) std::sin(now * 0.005) : 0.0f, listening ? 0.12 : 0.35);
+
+    // the reading at the angle now drawn, so it turns with the wave instead of a kick later
+    bypassed = proc.apvts.getRawParameterValue(TzIds::bypass)->load() > 0.5f;
+    const float m = heard ? e.postMatch(shownAngle()) : 0.0f;
+    clash = m < (clash ? -0.08f : -0.15f);
+    ease(pre, heard ? e.preMatch() : 0.0f, 0.12);
+    ease(post, m, glide.moving() ? 0.03 : 0.12);
+    ease(clashAt, clash ? 1.0f : 0.0f, 0.15);
+    ease(live, heard ? 1.0f : 0.0f, 0.15);
+    ease(hoverAt, hover == Zone::Waves || grab == Zone::Waves ? 1.0f : 0.0f, 0.06);
+    float k[Engine::kSnap], b[Engine::kSnap];
+    e.snapshot(k, b);
+    for (int i = 0; i < Engine::kSnap; ++i) { ease(kick[i], k[i], 0.1); ease(bass[i], b[i], 0.1); }
+    const String word = !heard ? "NO KICK" : listening ? "LISTENING" : clash ? "CLASH" : m > 0.15f ? "IN PHASE" : "NO CLASH";
+    if (word != state) {
+        ease(stateAt, 0.0f, 0.05);
+        if (jump || stateAt < 0.06f) state = word;
+    }
+    if (word == state) ease(stateAt, 1.0f, 0.08);
+
+    gate.begin();
+    for (double v : { glide.now, slider.now, (double) pulse, (double) stateAt, (double) pre, (double) post, (double) clashAt, (double) live, (double) hoverAt,
+                      (double) phase.value(), (double) state.hashCode() }) gate.value(v);
+    gate.track(kick, Engine::kSnap, 5e-4f);
+    gate.track(bass, Engine::kSnap, 5e-4f);
+    vblank.setFps(rate.fps(now / 1000.0, glide.moving() || pulse > 0.01f || grab != Zone::None)); // between turns the waves only drift: 30 fps
+    if (gate.end()) repaint();
+}
+
+namespace {
+// the V6 meter's sunken track (v6::meterBar), also right for the wave window
+void sunkenWell(Graphics& g, Rectangle<float> r, float radius) {
+    g.setColour(Colour(0xff040507));
+    g.fillRoundedRectangle(r, radius);
+    g.setGradientFill(ColourGradient(col::black(0.8f), 0, r.getY(), col::black(0), 0, r.getY() + 4, false));
+    g.fillRoundedRectangle(r, radius);
+    g.setColour(col::white(0.08f));
+    g.drawRoundedRectangle(r.reduced(0.5f), radius - 0.5f, 1);
+}
+void glowTip(Graphics& g, Rectangle<float> tip, Colour halo) {
+    g.setColour(halo.withAlpha(0.25f));
+    g.fillRoundedRectangle(tip.expanded(2.5f), 3);
+    g.setColour(Colour(0xffffffff));
+    g.fillRoundedRectangle(tip, 1);
+}
+// a line with Velvet's light: wide faint halo, tighter halo, body
+void litLine(Graphics& g, const Path& p, Colour halo, Colour body, float width, float light) {
+    const auto j = PathStrokeType::curved;
+    g.setColour(halo.withAlpha(0.13f * light));
+    g.strokePath(p, PathStrokeType(width + 7.0f, j));
+    g.setColour(halo.withAlpha(0.28f * light));
+    g.strokePath(p, PathStrokeType(width + 2.8f, j));
+    g.setColour(body);
+    g.strokePath(p, PathStrokeType(width, j));
+}
+} // namespace
+
+void TzPhaseBar::paintWaves(Graphics& g) {
+    const auto r = kPhaseWaves;
+    sunkenWell(g, r, 4);
+    g.setColour(col::line.interpolatedWith(kClash.withAlpha(0.45f), clashAt).interpolatedWith(col::lineHi, hoverAt * (1.0f - clashAt)));
+    g.drawRoundedRectangle(r.reduced(0.5f), 4, 1);
+
+    float turned[Engine::kSnap];
+    Engine::turn(bass, turned, Engine::kSnap, glide.now, Engine::kSnapRate);
+    float kPk = 1e-4f, bPk = 1e-4f;
+    for (int i = 0; i < Engine::kSnap; ++i) { kPk = jmax(kPk, std::abs(kick[i])); bPk = jmax(bPk, std::abs(bass[i])); }
+    const auto in = r.reduced(1, 4);
+    const float mid = in.getCentreY(), half = in.getHeight() * 0.5f;
+    constexpr int kN = kShown / 2; // nothing here is above 150 Hz: every other sample draws the same curve
+    float xs[kN], yk[kN], yb[kN], ys[kN];
+    for (int i = 0; i < kN; ++i) {
+        const int at = 2 * i + Engine::kSnapLead;
+        xs[i] = in.getX() + in.getWidth() * (float) i / (float) (kN - 1);
+        yk[i] = mid - half * kick[at] / kPk;
+        yb[i] = mid - half * jlimit(-1.0f, 1.0f, turned[at] / bPk);
+        ys[i] = mid - half * jlimit(-1.0f, 1.0f, (kick[at] + turned[at]) / (kPk + bPk));
+    }
+    Graphics::ScopedSaveState clip(g);
+    g.reduceClipRegion(r.reduced(1).toNearestInt());
+    g.setColour(col::white(0.07f));
+    g.fillRect(in.getX(), mid - 0.5f, in.getWidth(), 1.0f);
+    // the two together: this body swells as they line up and collapses as they cancel
+    Path sum, kickLine, bassLine;
+    sum.startNewSubPath(xs[0], mid);
+    for (int i = 0; i < kN; ++i) sum.lineTo(xs[i], ys[i]);
+    sum.lineTo(xs[kN - 1], mid);
+    sum.closeSubPath();
+    const float a = 0.35f + 0.65f * live;
+    const auto light = col::cryo.interpolatedWith(kClash, clashAt);
+    ColourGradient curtain(light.withAlpha(0.62f * a), 0, in.getY(), light.withAlpha(0.62f * a), 0, in.getBottom(), false); // bright at the crests, dark at the centre
+    curtain.addColour(0.5, light.withAlpha(0.05f * a));
+    g.setGradientFill(curtain);
+    g.fillPath(sum);
+    v6::smoothLines(kickLine, xs, yk, kN);
+    litLine(g, kickLine, col::cryo, col::cryoHi.withAlpha(a), 1.2f, live);
+    v6::smoothLines(bassLine, xs, yb, kN);
+    litLine(g, bassLine, kWaveOut.interpolatedWith(kClash, clashAt), kWaveOut.interpolatedWith(Colour(0xffffffff), jmax(hoverAt, clashAt)).withAlpha(a),
+            1.3f + 0.5f * hoverAt, jmax(clashAt, 0.6f * hoverAt) * live);
+}
+
+void TzPhaseBar::paintMatch(Graphics& g, float y, const char* label, float m) const {
+    v6::text(g, label, { 572, y - 7, 34, 14 }, labelFont(), col::ink3, Justification::centredLeft);
+    const Rectangle<float> track(610, y - 3, 110, 6);
+    sunkenWell(g, track, 3);
+    const auto in = track.reduced(1);
+    const float c = in.getCentreX(), x = c + jlimit(-1.0f, 1.0f, m) * in.getWidth() * 0.5f;
+    const auto light = m < 0.0f ? kClash : col::cryo;
+    if (std::abs(x - c) > 0.5f) {
+        g.setGradientFill(ColourGradient(light.withAlpha(0.3f), c, 0, light, x, 0, false));
+        g.fillRect(Rectangle<float>::leftTopRightBottom(jmin(c, x), in.getY(), jmax(c, x), in.getBottom()));
+    }
+    g.setColour(col::white(0.22f));
+    g.fillRect(std::round(c), y - 5, 1.0f, 10.0f);
+    if (live > 0.5f) glowTip(g, { x - 1, y - 4, 2, 8 }, light);
+    v6::text(g, live > 0.5f ? matchDb(m) : String("--"), { 726, y - 7, 62, 14 }, v6::mono(10.5f, 500), live > 0.5f ? col::ink1 : col::ink3, Justification::centredRight);
+}
+
+void TzPhaseBar::paint(Graphics& g) {
+    g.fillAll(col::well);
+    if (clashAt > 0.0f) { // light spilling from the wave window
+        g.setGradientFill(ColourGradient(kClash.withAlpha(0.11f * clashAt), kPhaseWaves.getCentreX(), (float) getHeight() * 0.5f,
+                                         kClash.withAlpha(0.0f), kPhaseWaves.getCentreX() + 420.0f, (float) getHeight() * 0.5f, true));
+        g.fillAll();
+    }
+    g.setColour(col::line);
+    g.fillRect(0.0f, (float) getHeight() - 1.0f, (float) getWidth(), 1.0f);
+
+    const auto lit = col::cryoHi.interpolatedWith(kClash, clashAt);
+    g.setColour(col::ink4.interpolatedWith(lit, live));
+    g.fillRect(18.0f, 22.0f, 5.0f, 5.0f);
+    v6::text(g, state, { 31, 17.5f, 88, 14 }, labelFont(), col::ink3.interpolatedWith(lit, live).withMultipliedAlpha(stateAt), Justification::centredLeft);
+
+    paintWaves(g);
+    paintMatch(g, 15.0f, "PRE", pre);
+    paintMatch(g, 34.0f, "POST", post);
+
+    if (pulse > 0.0f) { // light around AUTO, spreading as it fades
+        const auto b = autoButton.getBounds().toFloat();
+        for (int i = 1; i <= 4; ++i) {
+            g.setColour(col::cryoA(0.16f * pulse));
+            g.fillRoundedRectangle(b.expanded((float) i * (2.0f + 1.5f * (1.0f - pulse))), 5.0f + (float) i * 2.0f);
+        }
+    }
+
+    v6::text(g, "PHASE", { 804, 17.5f, 44, 14 }, labelFont(), col::ink2, Justification::centredLeft);
+    sunkenWell(g, kPhaseTrack, 3);
+    const auto in = kPhaseTrack.reduced(1);
+    const float sliderAt = (float) slider.now / 180.0f, x = in.getX() + in.getWidth() * sliderAt;
+    if (sliderAt > 0.0f) {
+        g.setGradientFill(ColourGradient(col::cryoA(0.35f), in.getX(), 0, col::cryo, x, 0, false));
+        g.fillRoundedRectangle(in.withRight(x), jmin(2.0f, (x - in.getX()) * 0.5f));
+    }
+    glowTip(g, { x - 1, in.getY() - 3, 2, 10 }, col::cryoHi);
+    if (!entry.isBeingEdited())
+        v6::text(g, String(roundToInt(sliderAt * 180.0f)) + String::charToString((juce_wchar) 0xb0), kPhaseValue, v6::mono(11.5f, 500), col::ink1, Justification::centredLeft);
+}
+
 // ------------------------------------------------------------------------------------ panel
 
 namespace {
@@ -949,7 +1419,7 @@ String signedDb(float v) { return (std::abs(v) < 0.05f ? String("0.0") : (v > 0 
 RecoilPanel::RecoilPanel(RecoilAudioProcessor& p)
     : proc(p),
       header(CuaV6Data::recoil_svg, CuaV6Data::recoil_svgSize, p.undo),
-      scope(p), leds(p.outLevel) {
+      scope(p), phase(p), leds(p.outLevel) {
     auto& s = proc.apvts;
     auto* u = &proc.undo;
     auto bind = [&](auto& c, const char* id, const char* tip) { c.attach(s, id, u); c.setTooltip(tip); };
@@ -1011,7 +1481,8 @@ RecoilPanel::RecoilPanel(RecoilAudioProcessor& p)
                     "Meter: levels, the threshold and the cut over the last 3 seconds. "
                     "Spectrum: the bass in and out and the kick by frequency, with the cut and a spectrogram");
 
-    for (Component* c : std::initializer_list<Component*> { &header, &scope, &view, &footer, &depth, &trigger, &curve, &length, &threshold, &range,
+    scope.phaseBar = &phase;
+    for (Component* c : std::initializer_list<Component*> { &header, &scope, &phase, &view, &footer, &depth, &trigger, &curve, &length, &threshold, &range,
                                                             &precision, &attack, &hold, &release, &split, &splitFreq, &lookahead })
         addAndMakeVisible(c);
 
@@ -1024,11 +1495,11 @@ RecoilPanel::RecoilPanel(RecoilAudioProcessor& p)
 RecoilPanel::~RecoilPanel() { stopTimer(); }
 
 void RecoilPanel::timerCallback() {
-    if (Time::getMillisecondCounterHiRes() - lastTickMs > 100.0) tick(); // the vblank stops while hidden
+    if (uiClock() - lastTickMs > 100.0) tick(); // the vblank stops while hidden
 }
 
 void RecoilPanel::tick() {
-    const double now = Time::getMillisecondCounterHiRes();
+    const double now = uiClock();
     const float dt = lastTickMs > 0.0 ? (float) jlimit(0.0, 0.1, (now - lastTickMs) / 1000.0) : 1.0f;
     lastTickMs = now;
     leds.step(dt);
@@ -1069,7 +1540,8 @@ void RecoilPanel::paintOverChildren(Graphics& g) { v6::panelBorder(g, getLocalBo
 
 void RecoilPanel::resized() {
     header.setBounds(1, 1, 1158, 56);
-    scope.setBounds(1, 57, 1158, 434);
+    scope.setBounds(1, 57, 1158, 384);
+    phase.setBounds(1, 441, 1158, 50);
     const int vw = roundToInt(view.naturalWidth());
     view.setBounds(1143 - vw, 66, vw, 24); // .stage .util
     footer.setBounds(1, 701, 1158, 40);
