@@ -20,7 +20,7 @@ The Hub screenshot shows v3.0.3. Hosts list the plug-ins in lowercase (velvet, r
 | Plug-in | What it does |
 |---|---|
 | [**Velvet**](#velvet) | Multiband resonance suppressor |
-| [**Recoil**](#recoil) | Kick/bass ducker with a drawable curve |
+| [**Recoil**](#recoil) | Kick/bass ducker with phase alignment |
 | [**Weld**](#weld) | Glues sub and mid bass together |
 | [**Inhale**](#inhale) | Builds a reverse-reverb swell into a hit |
 | [**Bite**](#bite) | Softens or boosts attacks by frequency |
@@ -42,6 +42,8 @@ Turn down harsh resonances as they appear. Use the low and high cuts to keep the
 ### Recoil
 
 Put Recoil on the bass and route the kick to its sidechain. Draw the ducking curve and set how much of the low end moves. For zero lookahead, choose **Off** in Audio mode. Sync follows the song tempo without a sidechain.
+
+The phase bar shows how the kick and bass meet before (PRE) and after (POST) the duck, and lights up pink when they cancel. Every graph view marks where that happens. Drag the bass wave, use **FLIP** and **PHASE**, or click **AUTO** to jump to the best angle and hold it.
 
 ![Recoil](docs/images/recoil.png)
 

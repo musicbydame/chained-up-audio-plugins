@@ -5,7 +5,7 @@ import { EditorPreview } from "./EditorPreview";
 
 const highlights: Record<string, string[]> = {
   velvet: ["Dynamic resonance suppression", "Adjustable low and high cuts"],
-  recoil: ["Draw your own ducking curve", "Trigger from the sidechain or tempo"],
+  recoil: ["Draw your own ducking curve", "Spot phase clashes and fix them with AUTO"],
   weld: ["Linked compression and phase alignment", "Harmonic bridge with a cohesion meter"],
   inhale: ["Seven reverb spaces", "Tempo-synced swells and accelerating tremolo"],
   bite: ["Adaptive attack detection by frequency band", "Cut clicks or boost punch"],
