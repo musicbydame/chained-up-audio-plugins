@@ -194,28 +194,7 @@ void FzScope::paintStatic(Graphics& g) const {
     g.fillAll(v6::col::well);
     g.setColour(v6::col::line);
     g.fillRect(0, getHeight() - 1, getWidth(), 1);
-    // the key: each layer's own wave, a slow swell for the sub and tight spikes for the top bass
-    float keyX = 20.0f;
-    const auto key = [&](Colour c, const char* label, std::initializer_list<float> heights, bool smooth) {
-        constexpr float width = 22.0f, midY = 20.0f;
-        float xs[16], ys[16];
-        int n = 0;
-        for (const float h : heights) {
-            xs[n] = keyX + width * (float) n / (float) (heights.size() - 1);
-            ys[n++] = midY - h * 5.5f;
-        }
-        Path wave;
-        if (smooth) v6::smoothLines(wave, xs, ys, n);
-        else for (int i = 0; i < n; ++i) i == 0 ? wave.startNewSubPath(xs[i], ys[i]) : wave.lineTo(xs[i], ys[i]);
-        g.setColour(c);
-        g.strokePath(wave, PathStrokeType(1.5f, PathStrokeType::curved, PathStrokeType::rounded));
-        const auto font = v6::sans(10.5f, 500, 0.08f);
-        const float w = v6::textWidth(font, label);
-        v6::text(g, label, { keyX + width + 8.0f, 13.0f, w + 4.0f, 14.0f }, font, v6::col::ink2, Justification::centredLeft);
-        keyX += width + 8.0f + w + 20.0f;
-    };
-    key(kSub, "SUB (PHASE LOCKED)", { 0.0f, 0.7f, 1.0f, 0.7f, 0.0f, -0.7f, -1.0f, -0.7f, 0.0f, 0.7f, 1.0f, 0.7f, 0.0f }, true);
-    key(kTop, "TOP BASS", { 0.0f, 0.35f, -0.4f, 1.0f, -0.9f, 0.45f, -0.3f, 0.8f, -1.0f, 0.5f, -0.3f, 0.0f }, false);
+    v6::legend(g, 20, 13, { { kSub, v6::LegendIcon::sub, "SUB (PHASE LOCKED)" }, { kTop, v6::LegendIcon::top, "TOP BASS" } });
 
     const auto wave = wavesArea();
     v6::stageLine(g, wave, wave.getCentreY(), true);

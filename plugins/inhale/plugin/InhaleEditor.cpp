@@ -224,7 +224,7 @@ void RiserView::paintBackdrop(Graphics& g) {
     g.fillAll(v6::col::well);
     g.setColour(v6::col::line);
     g.fillRect(0, getHeight() - 1, getWidth(), 1);
-    v6::legend(g, 18, 13, { { v6::col::cryo, "RISER" }, { kHit, "HIT" } });
+    v6::legend(g, 18, 13, { { v6::col::cryo, v6::LegendIcon::riser, "RISER" }, { kHit, v6::LegendIcon::hit, "HIT" } });
 
     // the data to draw
     const std::vector<float>* rLo, * rHi, * hLo, * hHi;

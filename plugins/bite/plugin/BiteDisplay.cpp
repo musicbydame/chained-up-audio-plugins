@@ -97,7 +97,9 @@ void BiteDisplay::paintStatic(Graphics& g) const {
     v6::stageFreqGrid(g, r, [this](double f) { return spectrum.xForFreq(f); });
     v6::stageScale(g, "dB", r.getX() - 10, r.getY(), Justification::right);
     for (int db : { 5, 10, 15 }) v6::stageScale(g, String(db), r.getX() - 10, spectrum.yForGain((float) db), Justification::right);
-    v6::legend(g, 18, 13, { { Colour(0xffeef2f7), "OUTPUT" }, { Colour(0xff7c8596), "INPUT" }, { col::cryo, "SHAPING" }, { col::cryoA(0.55f), "RANGE" } });
+    using Icon = v6::LegendIcon;
+    v6::legend(g, 18, 13, { { Colour(0xffeef2f7), Icon::tamed, "OUTPUT" }, { Colour(0xff7c8596), Icon::spectrum, "INPUT" },
+                            { col::cryo, Icon::cut, "SHAPING" }, { col::cryoA(0.55f), Icon::range, "RANGE" } });
 }
 
 void BiteDisplay::paint(Graphics& g) {

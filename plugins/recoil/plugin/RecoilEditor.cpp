@@ -261,6 +261,7 @@ void RecoilScope::paint(Graphics& g) {
 }
 
 void RecoilScope::paintStatic(Graphics& g) const {
+    using Icon = v6::LegendIcon;
     g.fillAll(col::well);
     g.setColour(col::line);
     g.fillRect(0.0f, (float) getHeight() - 1.0f, (float) getWidth(), 1.0f); // .stage border-bottom
@@ -274,7 +275,7 @@ void RecoilScope::paintStatic(Graphics& g) const {
         for (int k = 0; k <= 4; ++k) v6::stageLine(g, p, yOfV((float) k / 4.0f), k % 2 == 0);
         const char* frac[] = { "0", "1/4", "1/2", "3/4" };
         for (int k = 0; k < 4; ++k) v6::stageScale(g, frac[k], xOfT((float) k / 4.0f), p.getBottom() + 15, Justification::horizontallyCentred);
-        v6::legend(g, 18, 13, { { kWaveOut, "OUTPUT" }, { kWaveIn, "INPUT" }, { col::cryo, "KICK" }, { col::cryoHi, "CURVE" } });
+        v6::legend(g, 18, 13, { { kWaveOut, Icon::ducked, "OUTPUT" }, { kWaveIn, Icon::wave, "INPUT" }, { col::cryo, Icon::kick, "KICK" }, { col::cryoHi, Icon::duckCurve, "CURVE" } });
     } else if (view == View::Timeline) {
         const int sixteenths = roundToInt(beats * 4.0);
         for (int k = 0; k <= sixteenths; ++k) {
@@ -286,7 +287,7 @@ void RecoilScope::paintStatic(Graphics& g) const {
                            Justification::horizontallyCentred);
         }
         v6::stageLine(g, p, kWaveLane.getCentreY(), true);
-        v6::legend(g, 18, 13, { { kWaveOut, "OUTPUT" }, { kWaveIn, "INPUT" }, { col::cryo, "KICK" } });
+        v6::legend(g, 18, 13, { { kWaveOut, Icon::ducked, "OUTPUT" }, { kWaveIn, Icon::wave, "INPUT" }, { col::cryo, Icon::kick, "KICK" } });
     } else if (view == View::Meter) {
         const auto m = kMeterPlot;
         for (int db = 0; db >= -60; db -= 12) {
@@ -297,8 +298,8 @@ void RecoilScope::paintStatic(Graphics& g) const {
         for (int k = 1; k <= 3; ++k)
             v6::stageScale(g, "-" + String(k) + " s", m.getRight() - m.getWidth() * (float) k / 3.0f, m.getBottom() + 15, Justification::horizontallyCentred);
         v6::stageScale(g, "NOW", m.getRight(), m.getBottom() + 15, Justification::horizontallyCentred);
-        if (audio) v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { kKick, "KICK AT THE THRESHOLD" }, { col::cryo, "CUT" } });
-        else v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { col::cryo, "CUT" } });
+        if (audio) v6::legend(g, 18, 13, { { kOut, Icon::ducked, "OUTPUT" }, { kIn, Icon::wave, "INPUT" }, { kKick, Icon::kick, "KICK AT THE THRESHOLD" }, { col::cryo, Icon::cut, "CUT" } });
+        else v6::legend(g, 18, 13, { { kOut, Icon::ducked, "OUTPUT" }, { kIn, Icon::wave, "INPUT" }, { col::cryo, Icon::cut, "CUT" } });
     } else {
         for (int db = -12; db >= -84; db -= 12) {
             const float y = p.getY() + p.getHeight() * (-6.0f - (float) db) / 90.0f;
@@ -308,8 +309,8 @@ void RecoilScope::paintStatic(Graphics& g) const {
         v6::stageFreqGrid(g, p, [&](double f) { return p.getX() + (float) (std::log(f / 20.0) / std::log(1000.0)) * p.getWidth(); });
         v6::stageScale(g, "CUT", p.getX() - 10, p.getY(), Justification::right);
         for (int c : { 6, 12, 18, 24 }) v6::stageScale(g, String(-c), p.getX() - 10, p.getY() + p.getHeight() * 0.3f * (float) c / 24.0f, Justification::right);
-        if (proc.sidechainConnected()) v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { kKick, "KICK" }, { col::cryo, "CUT" } });
-        else v6::legend(g, 18, 13, { { kOut, "OUTPUT" }, { kIn, "INPUT" }, { col::cryo, "CUT" } });
+        if (proc.sidechainConnected()) v6::legend(g, 18, 13, { { kOut, Icon::tamed, "OUTPUT" }, { kIn, Icon::spectrum, "INPUT" }, { kKick, Icon::kick, "KICK" }, { col::cryo, Icon::cut, "CUT" } });
+        else v6::legend(g, 18, 13, { { kOut, Icon::tamed, "OUTPUT" }, { kIn, Icon::spectrum, "INPUT" }, { col::cryo, Icon::cut, "CUT" } });
     }
 }
 

@@ -45,7 +45,7 @@ middle knob row y 546.5 (557.5 with a 26 px toggle row at y 520 above it); right
 ## Stage (each plug-in's own display, drawn the V6 way)
 
 - Use `col::well` with a 1 px `col::line` bottom border. Cache static parts at device scale.
-  Draw the legend at (18, 13) and use `stageLine`, `stageScale` and `stageFreqGrid`.
+  Draw the legend at (18, 13), giving each item the `LegendIcon` that looks like its trace, and use `stageLine`, `stageScale` and `stageFreqGrid`.
   Axis labels use 10.5 px mono in `col::axis` or `col::ink2`.
 - `stagePlot(y, height)` gives every 20 Hz–20 kHz spectrum the same x range (48–1116).
   Keep the vertical scale, analysis resolution, gain and range controls specific to the effect.

@@ -168,7 +168,9 @@ void SpectrumDisplay::paintStatic(Graphics& g) const {
     v6::stageScale(g, "GR", PL.getX() - 10, PL.getY(), Justification::right);
     for (int gdb : { -6, -12, -18, -24 }) v6::stageScale(g, String(gdb), PL.getX() - 10, spectrum.yForGain((float) gdb), Justification::right);
     for (int db : { -18, -30, -54, -66 }) v6::stageScale(g, String(db), PL.getRight() + 9, spectrum.yForSpec((float) db), Justification::left, true);
-    v6::legend(g, 18, 13, { { Colour(0xffeef2f7), "OUTPUT" }, { Colour(0xff7c8596), "INPUT" }, { col::cryo, "SHAPING" }, { col::cryoA(0.55f), "RANGE" } });
+    using Icon = v6::LegendIcon;
+    v6::legend(g, 18, 13, { { Colour(0xffeef2f7), Icon::tamed, "OUTPUT" }, { Colour(0xff7c8596), Icon::spectrum, "INPUT" },
+                            { col::cryo, Icon::cut, "SHAPING" }, { col::cryoA(0.55f), Icon::range, "RANGE" } });
 }
 
 void SpectrumDisplay::paint(Graphics& g) {

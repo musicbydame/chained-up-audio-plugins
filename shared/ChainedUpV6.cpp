@@ -143,14 +143,52 @@ void footerBg(Graphics& g, Rectangle<float> r) {
     g.fillRect(r.getX(), r.getY(), r.getWidth(), 1.0f);
 }
 
-void legend(Graphics& g, float x, float y, std::initializer_list<std::pair<Colour, const char*>> items) {
+// Each icon's outline, left to right: -1 bottom, 1 top
+static Path legendIcon(LegendIcon icon, Rectangle<float> box) {
+    Path p;
+    const auto draw = [&](std::initializer_list<float> heights, bool smooth = true) {
+        float xs[24], ys[24];
+        jassert(heights.size() <= std::size(xs));
+        int n = 0;
+        for (const float h : heights) {
+            xs[n] = box.getX() + box.getWidth() * (float) n / (float) (heights.size() - 1);
+            ys[n++] = box.getCentreY() - h * box.getHeight() * 0.5f;
+        }
+        if (smooth) smoothLines(p, xs, ys, n);
+        else for (int i = 0; i < n; ++i) i == 0 ? p.startNewSubPath(xs[i], ys[i]) : p.lineTo(xs[i], ys[i]);
+    };
+    switch (icon) {
+        case LegendIcon::sub:       draw({ 0, 0.7f, 1, 0.7f, 0, -0.7f, -1, -0.7f, 0, 0.7f, 1, 0.7f, 0 }); break;
+        case LegendIcon::top:       draw({ 0, 0.35f, -0.4f, 1, -0.9f, 0.45f, -0.3f, 0.8f, -1, 0.5f, -0.3f, 0 }, false); break;
+        case LegendIcon::spectrum:  draw({ -1, -0.7f, -0.1f, 0.2f, -0.2f, 0.1f, 1, 0.1f, -0.3f, 0, 0.5f, -0.1f, -0.6f, -1 }); break;
+        case LegendIcon::tamed:     draw({ -1, -0.7f, -0.1f, 0.2f, 0, 0.05f, 0.2f, 0.05f, -0.15f, -0.1f, 0, -0.2f, -0.6f, -1 }); break;
+        case LegendIcon::cut:       draw({ 1, 1, 1, 0.8f, -0.2f, -1, -0.2f, 0.8f, 1, 1, 1 }); break;
+        case LegendIcon::wave:      draw({ 0, 1, 0, -1, 0, 1, 0, -1, 0, 1, 0, -1, 0 }); break;
+        case LegendIcon::ducked:    draw({ 0, 0.12f, 0, -0.2f, 0, 0.4f, 0, -0.65f, 0, 0.9f, 0, -1, 0 }); break;
+        case LegendIcon::kick:      draw({ 0, 1, -1, 0.75f, 0.1f, -0.6f, -0.35f, 0.25f, 0.35f, 0.05f, -0.15f, -0.1f, 0 }); break;
+        case LegendIcon::duckCurve: draw({ -1, -1, -1, -0.85f, -0.3f, 0.4f, 0.85f, 1, 1, 1 }); break;
+        case LegendIcon::riser:     draw({ 0, 0.05f, -0.08f, 0.14f, -0.2f, 0.3f, -0.42f, 0.56f, -0.72f, 0.88f, -1, 1 }, false); break;
+        case LegendIcon::hit:       draw({ 0, 1, -1, 0.75f, -0.6f, 0.45f, -0.35f, 0.25f, -0.18f, 0.12f, -0.06f, 0 }, false); break;
+        case LegendIcon::range: // the two cut lines with their drag handles
+            for (const float x : { box.getX() + 4.0f, box.getRight() - 4.0f }) {
+                p.startNewSubPath(x, box.getY());
+                p.lineTo(x, box.getBottom() - 4.0f);
+                p.addEllipse(x - 2.0f, box.getBottom() - 4.0f, 4.0f, 4.0f);
+            }
+            break;
+    }
+    return p;
+}
+
+void legend(Graphics& g, float x, float y, std::initializer_list<LegendItem> items) {
+    constexpr float width = 22.0f, height = 11.0f;
     const auto f = sans(10.5f, 500, 0.08f);
-    for (const auto& [c, label] : items) {
+    for (const auto& [c, icon, label] : items) {
         g.setColour(c);
-        g.fillRoundedRectangle(x, y + 6.0f, 9.0f, 2.0f, 1.0f);
+        g.strokePath(legendIcon(icon, { x, y + 1.5f, width, height }), PathStrokeType(1.5f, PathStrokeType::curved, PathStrokeType::rounded));
         const float w = textWidth(f, label);
-        text(g, label, { x + 15.0f, y, w + 4.0f, 14.0f }, f, col::ink2, Justification::centredLeft);
-        x += 15.0f + w + 16.0f;
+        text(g, label, { x + width + 8.0f, y, w + 4.0f, 14.0f }, f, col::ink2, Justification::centredLeft);
+        x += width + 8.0f + w + 20.0f;
     }
 }
 
