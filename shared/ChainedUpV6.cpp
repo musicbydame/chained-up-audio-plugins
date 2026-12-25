@@ -144,7 +144,7 @@ void footerBg(Graphics& g, Rectangle<float> r) {
 }
 
 // Each icon's outline, left to right: -1 bottom, 1 top
-static Path legendIcon(LegendIcon icon, Rectangle<float> box) {
+Path legendIcon(LegendIcon icon, Rectangle<float> box) {
     Path p;
     const auto draw = [&](std::initializer_list<float> heights, bool smooth = true) {
         float xs[24], ys[24];
@@ -173,7 +173,7 @@ static Path legendIcon(LegendIcon icon, Rectangle<float> box) {
             for (const float s : { 1.0f, -1.0f }) draw({ 0, 0.7f * s, s, 0.7f * s, 0, -0.7f * s, -s, -0.7f * s, 0, 0.7f * s, s, 0.7f * s, 0 });
             break;
         case LegendIcon::range: // the two cut lines with their drag handles
-            for (const float x : { box.getX() + 4.0f, box.getRight() - 4.0f }) {
+            for (const float x : { box.getX() + 2.0f, box.getRight() - 2.0f }) {
                 p.startNewSubPath(x, box.getY());
                 p.lineTo(x, box.getBottom() - 4.0f);
                 p.addEllipse(x - 2.0f, box.getBottom() - 4.0f, 4.0f, 4.0f);

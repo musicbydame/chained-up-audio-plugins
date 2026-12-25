@@ -1381,9 +1381,10 @@ void TzPhaseBar::paint(Graphics& g) {
     g.fillRect(0.0f, (float) getHeight() - 1.0f, (float) getWidth(), 1.0f);
 
     const auto lit = col::cryoHi.interpolatedWith(kClash, clashAt);
-    g.setColour(col::ink4.interpolatedWith(lit, live));
-    g.fillRect(18.0f, 22.0f, 5.0f, 5.0f);
-    v6::text(g, state, { 31, 17.5f, 88, 14 }, labelFont(), col::ink3.interpolatedWith(lit, live).withMultipliedAlpha(stateAt), Justification::centredLeft);
+    g.setColour(col::ink4.interpolatedWith(lit, live).withMultipliedAlpha(stateAt));
+    const auto icon = v6::legendIcon(state == "CLASH" ? v6::LegendIcon::clash : v6::LegendIcon::sub, { 18, 19, 20, 11 });
+    g.strokePath(icon, PathStrokeType(1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+    v6::text(g, state, { 45, 17.5f, 76, 14 }, labelFont(), col::ink3.interpolatedWith(lit, live).withMultipliedAlpha(stateAt), Justification::centredLeft);
 
     paintWaves(g);
     paintMatch(g, 15.0f, "PRE", pre);
