@@ -1,6 +1,6 @@
 [package]
 name = "chained-up-audio-hub"
-version = "4.0.0"
+version = "4.1.0"
 description = "Chained Up Audio plugin manager, selective installer, and license hub"
 authors = ["Chained Up Audio"]
 edition = "2021"
