@@ -8,7 +8,9 @@ namespace v6 = cua::v6;
 // ------------------------------------------------------------------------------------ scope
 
 namespace {
-constexpr double kWindowSeconds = 2.0;
+constexpr double kWindowSeconds = 1.5;
+// Recoil's silver and blue: the sub is silver, the top bass blue, in every lane and the legend
+const Colour kSub { 0xffd6deea }, kTop = v6::col::cryo, kBase = v6::col::rgba(162, 174, 192, 0.58f);
 constexpr float kSpectrumTop = -6.0f, kSpectrumBottom = -96.0f;
 float sstep(float a, float b, float x) { const float t = jlimit(0.0f, 1.0f, (x - a) / (b - a)); return t * t * (3 - 2 * t); }
 
@@ -28,8 +30,45 @@ float gainY(Rectangle<float> plot, float db) {
 
 FzScope::FzScope(WeldAudioProcessor& p) : proc(p) {
     setOpaque(true);
-    setInterceptsMouseClicks(false, false);
+    xover.bind(p.apvts, FzIds::xover, {}, &p.undo);
+    shownXover = xover.value(); // the host can paint before the first tick
+    shownBridge = p.apvts.getRawParameterValue(FzIds::bridge)->load();
 }
+
+float FzScope::crossoverX() const { return frequencyX(spectrumArea(), xover.value()); }
+bool FzScope::overCrossover(Point<float> pos) const {
+    return spectrumArea().contains(pos) && std::abs(pos.x - crossoverX()) <= 8.0f;
+}
+
+void FzScope::mouseMove(const MouseEvent& e) {
+    overXover = overCrossover(e.position);
+    setMouseCursor(overXover ? MouseCursor::LeftRightResizeCursor : MouseCursor::NormalCursor);
+}
+void FzScope::mouseExit(const MouseEvent&) { overXover = false; }
+
+void FzScope::mouseDown(const MouseEvent& e) {
+    if (draggingXover || !e.mods.isLeftButtonDown() || !overCrossover(e.position)) return;
+    draggingXover = true;
+    grabOffset = crossoverX() - e.position.x;
+    xover.begin();
+}
+
+void FzScope::mouseDrag(const MouseEvent& e) {
+    if (!draggingXover) return;
+    const auto p = spectrumArea();
+    const float hz = 20.0f * std::pow(1000.0f, (e.position.x + grabOffset - p.getX()) / p.getWidth());
+    xover.setNorm(xover.param->convertTo0to1(jlimit(40.0f, 300.0f, hz)));
+}
+
+void FzScope::mouseUp(const MouseEvent& e) {
+    if (!draggingXover) return;
+    draggingXover = false;
+    ripple = 0.0f;
+    xover.end();
+    mouseMove(e);
+}
+
+void FzScope::mouseDoubleClick(const MouseEvent& e) { if (overCrossover(e.position)) xover.reset(); }
 
 Rectangle<float> FzScope::wavesArea() const { return { 20, 39, (float) getWidth() - 40, 132 }; }
 Rectangle<float> FzScope::spectrumArea() const { return v6::stagePlot(205, 112); }
@@ -90,11 +129,20 @@ void FzScope::tick(double now) {
     const bool specMoved = updateSpectrum(dt);
     // nothing visibly new and zoom settled: keep the last picture without burning CPU
     const bool cohMoved = std::abs(cohIn - oldCohIn) > 1e-3f || std::abs(cohOut - oldCohOut) > 1e-3f;
-    const float crossover = proc.apvts.getRawParameterValue(FzIds::xover)->load();
-    const float bridge = proc.apvts.getRawParameterValue(FzIds::bridge)->load();
-    const bool markersMoved = std::abs(crossover - lastCrossover) > 1.0e-3f || std::abs(bridge - lastBridge) > 1.0e-3f;
-    lastCrossover = crossover;
-    lastBridge = bridge;
+    bool markersMoved = false;
+    auto glide = [&](float& shown, float target, float tau, float step) {
+        if (shown == target) return;
+        shown = dt < 0.0f || std::abs(target - shown) < step || v6::reduceMotion() ? target : shown + (target - shown) * k(tau);
+        markersMoved = true;
+    };
+    glide(shownXover, xover.value(), draggingXover ? 0.012f : 0.07f, 0.05f);
+    glide(shownBridge, proc.apvts.getRawParameterValue(FzIds::bridge)->load(), 0.09f, 0.1f);
+    glide(xoverLight, draggingXover ? 1.0f : overXover ? 0.55f : 0.0f, draggingXover || overXover ? 0.05f : 0.16f, 0.01f);
+
+    if (ripple < 1.0f) {
+        ripple = dt < 0.0f || v6::reduceMotion() ? 1.0f : jmin(1.0f, ripple + dt / 0.45f);
+        markersMoved = true;
+    }
 
     if (dt < 0.0f) {
         repaint();
@@ -103,7 +151,7 @@ void FzScope::tick(double now) {
     if (wavesMoved || (peak > 0.0f && std::abs(scale - oldScale) > 1e-3f * scale))
         repaint(wavesArea().getSmallestIntegerContainer());
     if (wavesMoved)
-        repaint(gainsArea().getSmallestIntegerContainer());
+        repaint(gainsArea().withTop(343).getSmallestIntegerContainer()); // with the values above it
     // the spectrum at Velvet's rate: 60 fps while it moves fast, else 30 (the waves keep scrolling at 60)
     specPending = specPending || specMoved || markersMoved;
     const bool specFast = specRate.fps(now, (specMoved && specGate.motion() > 10.0f) || markersMoved) > 30.0;
@@ -120,24 +168,15 @@ void FzScope::tick(double now) {
 // Crossover spectrum: reads the engine's band tap (copies of audio written after output).
 bool FzScope::updateSpectrum(float dt) {
     using Tap = weld::BandTap;
-    constexpr int fftN = cua::RingSpectrum::kFft, hop = cua::RingSpectrum::kHop;
-    static_assert(hop == Tap::kHop);
     const auto& tap = proc.bandTap();
     const double fs = proc.sampleRateNow();
     const long long now = tap.read(spectrumHistory);
-    if (now < fftN) return false;
+    if (now < cua::RingSpectrum::kFft) return false;
     if (now == lastWritten && specReady && dt >= 0.0f) return false;
     lastWritten = now;
-    const long long oldest = now - Tap::kSize + fftN + hop;
-    if (specPos < 0 || specPos < oldest || specPos > now) specPos = jmax(oldest, now - (long long) kSpecRows * hop);
-    bool moved = false;
-    for (int added = 0; specPos + hop <= now && added < kSpecRows; ++added) {
-        specPos += hop;
-        analyzer.analyse(spectrumHistory.audio[2].data(), Tap::kMask, specPos, fs, tOut);
-        moved = spectro.push(tOut, kSpecPts) || moved;
-    }
     analyzer.analyse(spectrumHistory.audio[0].data(), Tap::kMask, now, fs, tSub);
     analyzer.analyse(spectrumHistory.audio[1].data(), Tap::kMask, now, fs, tTop);
+    analyzer.analyse(spectrumHistory.audio[2].data(), Tap::kMask, now, fs, tOut);
 
     const bool jump = !specReady || dt < 0.0f;
     const cua::spec::SpectrumEase ease(dt, jump);
@@ -148,14 +187,35 @@ bool FzScope::updateSpectrum(float dt) {
     // lines: a visible step is 0.05 dB; below the plot floor (-96 dB) everything looks the same
     specGate.begin();
     for (const float* s : { sSub, sTop, sOut }) specGate.track(s, kSpecPts, 0.05f, -97.0f);
-    return specGate.end() || moved || jump;
+    return specGate.end() || jump;
 }
 
 void FzScope::paintStatic(Graphics& g) const {
     g.fillAll(v6::col::well);
     g.setColour(v6::col::line);
     g.fillRect(0, getHeight() - 1, getWidth(), 1);
-    v6::legend(g, 18, 13, { { v6::col::cryo, "SUB (PHASE LOCKED)" }, { v6::col::ink2, "TOP BASS" } });
+    // the key: each layer's own wave, a slow swell for the sub and tight spikes for the top bass
+    float keyX = 20.0f;
+    const auto key = [&](Colour c, const char* label, std::initializer_list<float> heights, bool smooth) {
+        constexpr float width = 22.0f, midY = 20.0f;
+        float xs[16], ys[16];
+        int n = 0;
+        for (const float h : heights) {
+            xs[n] = keyX + width * (float) n / (float) (heights.size() - 1);
+            ys[n++] = midY - h * 5.5f;
+        }
+        Path wave;
+        if (smooth) v6::smoothLines(wave, xs, ys, n);
+        else for (int i = 0; i < n; ++i) i == 0 ? wave.startNewSubPath(xs[i], ys[i]) : wave.lineTo(xs[i], ys[i]);
+        g.setColour(c);
+        g.strokePath(wave, PathStrokeType(1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+        const auto font = v6::sans(10.5f, 500, 0.08f);
+        const float w = v6::textWidth(font, label);
+        v6::text(g, label, { keyX + width + 8.0f, 13.0f, w + 4.0f, 14.0f }, font, v6::col::ink2, Justification::centredLeft);
+        keyX += width + 8.0f + w + 20.0f;
+    };
+    key(kSub, "SUB (PHASE LOCKED)", { 0.0f, 0.7f, 1.0f, 0.7f, 0.0f, -0.7f, -1.0f, -0.7f, 0.0f, 0.7f, 1.0f, 0.7f, 0.0f }, true);
+    key(kTop, "TOP BASS", { 0.0f, 0.35f, -0.4f, 1.0f, -0.9f, 0.45f, -0.3f, 0.8f, -1.0f, 0.5f, -0.3f, 0.0f }, false);
 
     const auto wave = wavesArea();
     v6::stageLine(g, wave, wave.getCentreY(), true);
@@ -177,8 +237,6 @@ void FzScope::paintStatic(Graphics& g) const {
     const auto gains = gainsArea();
     v6::text(g, "GAIN REDUCTION", gains.withY(343).withHeight(16),
              v6::sans(11, 600, 0.08f), v6::col::ink2, Justification::centredLeft);
-    g.setColour(v6::col::chassis);
-    g.fillRoundedRectangle(gains, 4.0f);
     g.setColour(v6::col::line);
     g.drawRoundedRectangle(gains.reduced(0.5f), 4.0f, 1.0f);
     for (float db : { 0.0f, -6.0f, -12.0f, -18.0f })
@@ -200,7 +258,7 @@ void FzScope::paint(Graphics& g) {
     const auto wave = wavesArea(), spectrum = spectrumArea(), gains = gainsArea();
     if (g.clipRegionIntersects(wave.getSmallestIntegerContainer())) paintWaves(g, wave);
     if (g.clipRegionIntersects(spectrum.getSmallestIntegerContainer())) paintSpectrum(g, spectrum);
-    if (g.clipRegionIntersects(gains.getSmallestIntegerContainer())) paintGains(g, gains);
+    if (g.clipRegionIntersects(gains.withTop(343).getSmallestIntegerContainer())) paintGains(g, gains);
     const Rectangle<float> cohesion((float) getWidth() - 172, 43, 152, 83);
     if (g.clipRegionIntersects(cohesion.getSmallestIntegerContainer())) paintCohesion(g, cohesion);
 }
@@ -211,34 +269,93 @@ void FzScope::paintWaves(Graphics& g, Rectangle<float> lane) {
     if (w <= 0) return;
     const float mid = lane.getCentreY(), half = lane.getHeight() * 0.5f;
 
-    auto band = [&](auto getMin, auto getMax, v6::WaveRole role) {
-        waveTrace.clear();
-        for (int x = 0; x < w; ++x) {
-            const int f0 = (int) ((double) x / w * total), f1 = jmax(f0 + 1, (int) ((double) (x + 1) / w * total));
-            float lo = 0, hi = 0;
-            bool any = false;
-            for (int k = f0; k < f1; ++k) {
-                const int age = total - 1 - k;
-                if (age >= frames) continue;
-                const auto& f = ring[(size_t) ((head - 1 - age + kCap) % kCap)];
-                lo = any ? jmin(lo, getMin(f)) : getMin(f);
-                hi = any ? jmax(hi, getMax(f)) : getMax(f);
-                any = true;
-            }
-            if (!any) continue;
-            const float yTop = mid - jlimit(-1.0f, 1.0f, hi * scale) * half;
-            const float yBot = mid - jlimit(-1.0f, 1.0f, lo * scale) * half;
-            const float cx = lane.getX() + (float) x + 0.5f;
-            waveTrace.add(cx, yTop, yBot);
+    if (frames < 2) return;
+    // the frames behind each pixel column, all four signals in one pass
+    struct Column { float x; Range<float> sub, top, subIn, topIn; };
+    thread_local std::vector<Column> cols;
+    cols.clear();
+    for (int x = 0; x < w; ++x) {
+        const int f0 = (int) ((double) x / w * total), f1 = jmax(f0 + 1, (int) ((double) (x + 1) / w * total));
+        const int from = jmax(f0, total - frames);
+        if (from >= f1) continue;
+        Column c;
+        for (int i = from; i < f1; ++i) {
+            const auto& f = ring[(size_t) ((head - total + i + kCap) % kCap)];
+            const auto add = [first = i == from](Range<float>& r, float lo, float hi) {
+                r = first ? Range<float>(lo, hi) : r.getUnionWith(Range<float>(lo, hi));
+            };
+            add(c.sub, f.subMin, f.subMax);
+            add(c.top, f.topMin, f.topMax);
+            add(c.subIn, f.subInMin, f.subInMax);
+            add(c.topIn, f.topInMin, f.topInMax);
         }
-        waveTrace.paint(g, lane, role);
+        c.x = lane.getX() + (float) x + 0.5f;
+        cols.push_back(c);
+    }
+    if (cols.size() < 2) return;
+
+    const auto yOf = [&](float v) { return mid - jlimit(-1.0f, 1.0f, v * scale) * half; };
+    // the area between a signal and the centre line, grown by `spread` px
+    const auto addArea = [&](Range<float> Column::* r, float spread = 0.0f) {
+        wavePath.startNewSubPath(cols.front().x, mid);
+        for (const auto& c : cols) wavePath.lineTo(c.x, jmin(mid, yOf((c.*r).getEnd())) - spread);
+        for (size_t i = cols.size(); i-- > 0;) wavePath.lineTo(cols[i].x, jmax(mid, yOf((cols[i].*r).getStart())) + spread);
+        wavePath.closeSubPath();
+    };
+    // light at the crests falling to shadow at the core, as in Recoil
+    const auto body = [&](Range<float> Column::* r, Colour c, float crest, float core) {
+        wavePath.clear();
+        addArea(r);
+        ColourGradient fill(c.withAlpha(crest), 0, lane.getY(), c.withAlpha(crest), 0, lane.getBottom(), false);
+        fill.addColour(0.28, c.withAlpha(crest));
+        fill.addColour(0.5, c.withAlpha(core));
+        fill.addColour(0.72, c.withAlpha(crest));
+        g.setGradientFill(fill);
+        g.fillPath(wavePath);
     };
 
-    using F = const weld::ScopeFrame&;
-    band([](F f) { return f.subInMin; }, [](F f) { return f.subInMax; }, v6::WaveRole::ghost);
-    band([](F f) { return f.topInMin; }, [](F f) { return f.topInMax; }, v6::WaveRole::ghost);
-    band([](F f) { return f.subMin; }, [](F f) { return f.subMax; }, v6::WaveRole::active);
-    band([](F f) { return f.topMin; }, [](F f) { return f.topMax; }, v6::WaveRole::output);
+    wavePath.clear(); // the two inputs: one flat shadow
+    addArea(&Column::subIn);
+    addArea(&Column::topIn);
+    g.setColour(v6::col::rgba(154, 166, 186, 0.07f));
+    g.fillPath(wavePath);
+
+    body(&Column::sub, kSub, 0.44f, 0.05f); // the phase-locked sub: silver, with a clean contour
+    // filtered below the crossover, so a column spans little more than the line itself
+    waveLine.clear();
+    waveLine.startNewSubPath(cols.front().x, yOf(cols.front().sub.getStart() + cols.front().sub.getLength() * 0.5f));
+    for (size_t i = 1; i < cols.size(); ++i) waveLine.lineTo(cols[i].x, yOf(cols[i].sub.getStart() + cols[i].sub.getLength() * 0.5f));
+    g.setColour(kSub.withAlpha(0.85f));
+    g.strokePath(waveLine, PathStrokeType(1.15f, PathStrokeType::curved));
+
+    // the top bass: blue, in a soft light that swells with its loudness. The light is its envelope
+    // every 6 px, blurred: a few points, where a wide stroke of the wave itself is by far the slowest part
+    constexpr size_t kStep = 6;
+    halo.clear();
+    for (size_t i = 0; i < cols.size(); i += kStep) {
+        float e = 0.0f;
+        for (size_t k = i; k < jmin(cols.size(), i + kStep); ++k) e = jmax(e, cols[k].top.getEnd(), -cols[k].top.getStart());
+        halo.push_back(jmin(1.0f, e * scale) * half);
+    }
+    for (int pass = 0; pass < 2; ++pass) {
+        float prev = halo.front();
+        for (size_t k = 0; k < halo.size(); ++k) {
+            const float here = halo[k];
+            halo[k] = (prev + 2.0f * here + halo[jmin(halo.size() - 1, k + 1)]) * 0.25f;
+            prev = here;
+        }
+    }
+    const auto haloX = [&](size_t k) { return cols[jmin(cols.size() - 1, k * kStep + kStep / 2)].x; };
+    for (const float size : { 1.35f, 0.95f, 0.6f }) {
+        wavePath.clear();
+        wavePath.startNewSubPath(haloX(0), mid);
+        for (size_t k = 0; k < halo.size(); ++k) wavePath.lineTo(haloX(k), mid - halo[k] * size);
+        for (size_t k = halo.size(); k-- > 0;) wavePath.lineTo(haloX(k), mid + halo[k] * size);
+        wavePath.closeSubPath();
+        g.setColour(v6::col::cryoA(0.075f));
+        g.fillPath(wavePath);
+    }
+    body(&Column::top, kTop, 0.95f, 0.70f);
 }
 
 void FzScope::paintSpectrum(Graphics& g, Rectangle<float> p) {
@@ -247,92 +364,178 @@ void FzScope::paintSpectrum(Graphics& g, Rectangle<float> p) {
 
     Graphics::ScopedSaveState clip(g);
     g.reduceClipRegion(p.getSmallestIntegerContainer());
-    if (specReady) {
-        g.setOpacity(cua::spec::heatOpacity);
-        g.drawImage(spectro.image(), p);
-        g.setOpacity(1.0f);
-    }
+    const float xo = shownXover, xx = xOf(xo), light = xoverLight;
+    const float b1 = xOf(jmin(5.0f * xo, 20000.0f)); // where the harmonic bridge ends
+    // on whole pixels at rest, between them while it glides
+    const float lineX = shownXover == xover.value() ? (float) roundToInt(xx) : xx;
+    const float bridge = shownBridge / 100.0f, bridgeOn = jmin(1.0f, bridge * 12.0f);
 
-    // harmonic bridge band and crossover
-    const auto& apv = proc.apvts;
-    const float xo = apv.getRawParameterValue(FzIds::xover)->load();
-    const float bridge = apv.getRawParameterValue(FzIds::bridge)->load();
-    const float xx = xOf(xo);
-    if (bridge > 0.5f) {
-        const float b0 = xOf(0.8f * xo), b1 = xOf(jmin(5.0f * xo, 20000.0f));
-        g.setGradientFill(ColourGradient(v6::col::cryo.withAlpha(0.02f), 0, p.getBottom(), v6::col::cryo.withAlpha(0.09f), 0, p.getY(), false));
-        g.fillRect(Rectangle<float>(b0, p.getY(), b1 - b0, p.getHeight()));
+    if (light > 0.004f) { // while you hold the crossover: which side is whose
+        const auto side = [&](float to, Colour c) {
+            g.setGradientFill(ColourGradient(c, xx, 0.0f, c.withAlpha(0.0f), to, 0.0f, false));
+            g.fillRect(Rectangle<float>::leftTopRightBottom(jmin(xx, to), p.getY(), jmax(xx, to), p.getBottom()));
+        };
+        side(xx - 150.0f, kSub.withAlpha(0.07f * light));
+        side(xx + 150.0f, kTop.withAlpha(0.13f * light));
     }
 
     if (specReady) {
-        // Velvet's look: the output as its calm contour and body, the top bass as a quiet line, and light
-        // only where the phase-locked sub carries the output
-        float x[kSpecPts], smOut[kSpecPts], smTop[kSpecPts], smSub[kSpecPts], yOut[kSpecPts], yTop[kSpecPts], gain[kSpecPts], act[kSpecPts];
+        // Velvet's look: a calm silver contour over a faint body, and light only where Weld works,
+        // here from the crossover up across the bridge's range. It stops at the line, as at Velvet's range
+        float x[kSpecPts], smOut[kSpecPts], smTop[kSpecPts], smSub[kSpecPts], yOut[kSpecPts], yTop[kSpecPts], ySub[kSpecPts], yLit[kSpecPts], gain[kSpecPts], act[kSpecPts];
         cua::spec::smoothDisplay(smOut, sOut, kSpecPts);
         cua::spec::smoothDisplay(smTop, sTop, kSpecPts);
         cua::spec::smoothDisplay(smSub, sSub, kSpecPts);
+        const float reach = 30.0f + 24.0f * light;
         for (int i = 0; i < kSpecPts; ++i) {
             x[i] = xPt(i);
             yOut[i] = spectrumY(p, smOut[i]);
             yTop[i] = spectrumY(p, smTop[i]);
+            ySub[i] = spectrumY(p, smSub[i]);
             gain[i] = 0.0f;
-            act[i] = sstep(-9.0f, -1.0f, smSub[i] - smOut[i]) * sstep(-68.0f, -32.0f, smOut[i]);
+            const float loud = sstep(-84.0f, -36.0f, smOut[i]);
+            const float past = jmax(0.0f, x[i] - xx); // full at the line, whose clip below does the cutting
+            const float near = sstep(reach, 0.0f, past) * (0.55f + 0.45f * light);
+            const float across = (1.0f - sstep(xx, b1, x[i])) * bridgeOn * (0.45f + 0.55f * bridge);
+            act[i] = x[i] > xx - 12.0f ? jmax(near, across) * loud : 0.0f;
+            // the light hangs from the curve and falls into shadow, deeper with more bridge
+            yLit[i] = jmin(p.getBottom(), yOut[i] + act[i] * (26.0f + 34.0f * bridge + 14.0f * light));
         }
-        v6::litSpectrum(g, p, pocket, x, yOut, yOut, gain, act, kSpecPts, p.getX(), p.getRight());
-        Path topL;
-        v6::smoothLines(topL, x, yTop, kSpecPts);
-        g.setColour(v6::col::rgba(154, 166, 186, 0.34f));
-        g.strokePath(topL, PathStrokeType(1.05f));
+        Path body;
+        body.startNewSubPath(x[0], p.getBottom());
+        v6::smoothLines(body, x, yOut, kSpecPts, false);
+        body.lineTo(x[kSpecPts - 1], p.getBottom());
+        body.closeSubPath();
+        ColourGradient shade(v6::col::rgba(150, 165, 190, 0.16f), 0, p.getY(), v6::col::rgba(120, 135, 160, 0.0f), 0, p.getBottom(), false);
+        shade.addColour(0.6, v6::col::rgba(120, 135, 160, 0.05f));
+        g.setGradientFill(shade);
+        g.fillPath(body);
+
+        const auto lit = p.withLeft(lineX).toNearestInt();
+        {
+            Graphics::ScopedSaveState cut(g);
+            g.reduceClipRegion(lit);
+            pocket.paint(g, p, x, yLit, yOut, gain, kSpecPts, p.getX(), p.getRight(), act, 8.5f, true);
+        }
+        const auto layer = [&](const float* ys, Colour c, float width) {
+            int n = kSpecPts;
+            while (n > 0 && ys[n - 1] >= p.getBottom() - 0.5f) --n; // stop where the layer sinks below the plot
+            if (n < 2) return;
+            Path line;
+            v6::smoothLines(line, x, ys, n);
+            g.setColour(c);
+            g.strokePath(line, PathStrokeType(width));
+        };
+        layer(yTop, kTop.withAlpha(0.60f), 1.05f);
+        layer(ySub, kSub.withAlpha(0.60f), 1.05f);
+        layer(yOut, kBase, 1.35f);
+        Graphics::ScopedSaveState cut(g);
+        g.reduceClipRegion(lit);
+        v6::strokeGlowCurve(g, p, x, yOut, act, kSpecPts, 1.6f, false);
     }
 
-    g.setColour(v6::col::white(0.26f));
-    g.drawVerticalLine(roundToInt(xx), p.getY(), p.getBottom());
-    v6::pill(g, p, "XO " + String(roundToInt(xo)) + " Hz", xx + 6, p.getY() + 6, -1);
+    if (bridgeOn > 0.005f) { // its range along the floor
+        g.setGradientFill(ColourGradient(v6::col::cryoA(0.85f * bridgeOn), lineX, 0.0f, v6::col::cryoA(0.0f), b1, 0.0f, false));
+        g.fillRect(Rectangle<float>(lineX, p.getBottom() - 2.0f, b1 - lineX, 2.0f));
+    }
+
+    // the crossover: Velvet and Bite's range handle
+    const auto beam = v6::col::cryo.interpolatedWith(v6::col::cryoHi, light);
+    const Point<float> ring(lineX + 0.5f, p.getBottom() - 13.0f);
+    if (light > 0.004f) {
+        g.setColour(v6::col::cryoA(0.16f * light));
+        g.fillRect(Rectangle<float>(lineX - 2.0f, p.getY(), 5.0f, p.getHeight()));
+    }
+    g.setColour(beam.withAlpha(0.62f + 0.38f * light));
+    g.fillRect(Rectangle<float>(lineX, p.getY(), 1.0f, p.getHeight()));
+    if (ripple < 1.0f) {
+        g.setColour(v6::col::cryoA(0.55f * (1.0f - ripple)));
+        const float d = 11.0f + 26.0f * ripple * (2.0f - ripple);
+        g.drawEllipse(Rectangle<float>(d, d).withCentre(ring), 1.4f);
+    }
+    const float d = 11.0f + 2.5f * light;
+    g.setColour(v6::col::cryoA(0.28f * light));
+    g.fillEllipse(Rectangle<float>(d + 8.0f, d + 8.0f).withCentre(ring));
+    g.setColour(v6::col::well);
+    g.fillEllipse(Rectangle<float>(d, d).withCentre(ring));
+    g.setColour(beam);
+    g.drawEllipse(Rectangle<float>(d, d).withCentre(ring), 1.8f);
+    if (light > 0.02f) {
+        const auto label = v6::sans(10.5f, 600, 0.1f);
+        const float y = p.getBottom() - 20.0f, slide = 6.0f * (1.0f - light);
+        v6::text(g, "SUB", { xx - 62.0f + slide, y, 48.0f, 14.0f }, label, kSub.withAlpha(light), Justification::centredRight);
+        v6::text(g, "TOP", { xx + 15.0f - slide, y, 48.0f, 14.0f }, label, kTop.withAlpha(light), Justification::centredLeft);
+    }
+    v6::pill(g, p, "XO " + String(roundToInt(xo)) + " Hz", xx - 8, p.getY() + 6, 1); // on the dark side, clear of the light
 }
 
 void FzScope::paintGains(Graphics& g, Rectangle<float> box) {
     const int frames = jmin(filled, framesShown()), total = framesShown();
-    const int w = (int) box.getWidth();
-    const auto yOf = [box](float db) { return gainY(box, db); };
+    if (frames < 2) return;
+    const float y0 = gainY(box, 0.0f);
+    const auto at = [&](int age) -> const weld::ScopeFrame& { return ring[(size_t) ((head - 1 - age + kCap) % kCap)]; };
+
+    // deepest cuts of the last 0.3 s, over the lane
+    float sub = 0.0f, top = 0.0f;
+    for (int age = 0; age < jmin(frames, total / 5); ++age) {
+        sub = jmin(sub, at(age).subGainDb);
+        top = jmin(top, at(age).topGainDb);
+    }
+    const auto readout = [&](const char* name, float db, Colour c, float right) {
+        v6::text(g, name, { right - 98.0f, 343, 40, 16 }, v6::sans(10.5f, 600, 0.1f), c, Justification::centredLeft);
+        v6::text(g, String(db > -0.05f ? 0.0f : db, 1) + " dB", { right - 66.0f, 343, 66, 16 }, v6::mono(11, 500), v6::col::ink1, Justification::centredRight);
+    };
+    readout("SUB", sub, kSub, box.getRight() - 118.0f);
+    readout("TOP", top, kTop, box.getRight());
+
     Graphics::ScopedSaveState clip(g);
     g.reduceClipRegion(box.reduced(1).getSmallestIntegerContainer());
 
-    const float y0 = yOf(0.0f);
-    auto line = [&](auto get, Colour c, float thick, bool fill) {
-        Path p;
-        bool started = false;
-        float lastX = 0.0f;
-        for (int x = 0; x < w; x += 2) {
-            const int k = (int) ((double) x / w * total), age = total - 1 - k;
-            if (age >= frames) continue;
-            const auto& f = ring[(size_t) ((head - 1 - age + kCap) % kCap)];
-            const float px = box.getX() + (float) x, py = yOf(get(f));
-            if (!started) {
-                p.startNewSubPath(px, fill ? y0 : py);
-                if (fill) p.lineTo(px, py);
-                started = true;
-            } else {
-                p.lineTo(px, py);
-            }
-            lastX = px;
+    // one point every 3 px, holding the deepest cut in between
+    constexpr int kMax = 400;
+    float xs[kMax], ySub[kMax], yTop[kMax], yGlue[kMax], act[kMax];
+    const int points = jmin(kMax, (int) box.getWidth() / 3 + 1);
+    int n = 0;
+    for (int i = 0; i < points; ++i) {
+        const int f0 = (int) ((double) i / points * total), f1 = jmax(f0 + 1, (int) ((double) (i + 1) / points * total));
+        if (total - f1 >= frames) continue;
+        float s = 0.0f, t = 0.0f, u = 0.0f;
+        for (int k = jmax(f0, total - frames); k < f1; ++k) {
+            const auto& f = at(total - 1 - k);
+            s = jmin(s, f.subGainDb);
+            t = jmin(t, f.topGainDb);
+            u = jmin(u, f.glueDb);
         }
-        if (!started) return;
-        if (fill) {
-            p.lineTo(lastX, y0);
-            p.closeSubPath();
-            g.setGradientFill(ColourGradient(c.withAlpha(0.06f), 0.0f, y0, c.withAlpha(0.24f), 0.0f, box.getBottom(), false));
-            g.fillPath(p);
-        } else {
-            g.setColour(c);
-            g.strokePath(p, PathStrokeType(thick, PathStrokeType::curved, PathStrokeType::rounded));
-        }
-    };
+        xs[n] = box.getX() + box.getWidth() * (float) i / (float) (points - 1);
+        ySub[n] = gainY(box, s);
+        yTop[n] = gainY(box, t);
+        yGlue[n] = gainY(box, u);
+        act[n++] = jlimit(0.0f, 1.0f, -s / 4.5f); // Velvet and Recoil's light: full from 4.5 dB
+    }
+    if (n < 2) return;
 
-    using F = const weld::ScopeFrame&;
-    line([](F f) { return f.subGainDb; }, v6::col::cryo, 0.0f, true);
-    line([](F f) { return f.glueDb; }, v6::col::ink3.withAlpha(0.45f), 1.0f, false);
-    line([](F f) { return f.topGainDb; }, v6::col::ink2.withAlpha(0.75f), 1.2f, false);
-    line([](F f) { return f.subGainDb; }, v6::col::cryoHi.withAlpha(0.88f), 1.4f, false);
+    // the cut hangs from 0 dB and glows at its edge; the curve is silver where nothing happens
+    const auto line = [&](const float* ys, Colour c, float width) {
+        waveLine.clear();
+        v6::smoothLines(waveLine, xs, ys, n);
+        g.setColour(c);
+        g.strokePath(waveLine, PathStrokeType(width, PathStrokeType::curved));
+    };
+    wavePath.clear();
+    wavePath.startNewSubPath(xs[0], y0);
+    v6::smoothLines(wavePath, xs, ySub, n, false);
+    wavePath.lineTo(xs[n - 1], y0);
+    wavePath.closeSubPath();
+    ColourGradient cut(v6::col::cryoA(0.02f), 0, y0, v6::col::rgba(155, 228, 255, 0.42f), 0, gainY(box, -24.0f), false);
+    cut.addColour(0.55, v6::col::cryoA(0.17f));
+    g.setGradientFill(cut);
+    g.fillPath(wavePath);
+    line(yGlue, v6::col::ink3.withAlpha(0.55f), 1.0f);
+    line(ySub, kBase, 1.1f);
+    const float none[kMax] {}; // no pocket of its own, just the soft halo
+    gainGlow.paint(g, box, xs, ySub, ySub, none, n, box.getX(), box.getRight(), act, 11.0f, true);
+    v6::strokeGlowCurve(g, box, xs, ySub, act, n, 1.4f, false);
+    line(yTop, kTop.withAlpha(0.85f), 1.2f);
 }
 
 void FzScope::paintCohesion(Graphics& g, Rectangle<float> box) {

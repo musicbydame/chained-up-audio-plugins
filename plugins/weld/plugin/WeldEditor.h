@@ -17,10 +17,16 @@ class FzScope : public juce::Component {
 public:
     explicit FzScope(WeldAudioProcessor&);
     void paint(juce::Graphics&) override;
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseExit(const juce::MouseEvent&) override;
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
     void tick(double now = 0.0); // 0: jump to the current values (snapshot tool)
 
 private:
-    static constexpr int kCap = 1 << 14;
+    static constexpr int kCap = 1 << 13; // 1.5 s at 192 kHz is 6000 frames
     juce::Rectangle<float> wavesArea() const;
     juce::Rectangle<float> spectrumArea() const;
     juce::Rectangle<float> gainsArea() const;
@@ -29,12 +35,18 @@ private:
     void paintSpectrum(juce::Graphics&, juce::Rectangle<float> lane);
     void paintGains(juce::Graphics&, juce::Rectangle<float> lane);
     void paintCohesion(juce::Graphics&, juce::Rectangle<float> box);
-    bool updateSpectrum(float dt); // true when the spectrum or spectrogram visibly moved
+    bool updateSpectrum(float dt); // true when the spectrum visibly moved
     int framesShown() const;
+    float crossoverX() const;
+    bool overCrossover(juce::Point<float>) const;
 
     WeldAudioProcessor& proc;
+    cua::v6::Binding xover; // the crossover line is a drag handle
+    bool overXover = false, draggingXover = false;
+    float grabOffset = 0.0f;
     std::vector<weld::ScopeFrame> ring = std::vector<weld::ScopeFrame>(kCap);
-    cua::v6::WaveTrace waveTrace;
+    juce::Path wavePath, waveLine; // reused every frame
+    std::vector<float> halo;
     int head = 0, filled = 0;
     bool wasConstant = false;
     int stillRun = 0; // newest frames in a row identical to the one before (silence, settled gains)
@@ -43,18 +55,19 @@ private:
     double lastTick = 0.0;
     juce::Image staticLayer;
     float staticScale = 0.0f;
-    float lastCrossover = 0.0f, lastBridge = 0.0f;
+    // eased on screen: the crossover glides to a new value, its light follows hover and drag
+    float shownXover = 0.0f, shownBridge = 0.0f, xoverLight = 0.0f;
+    float ripple = 1.0f; // 0..1: the ring that spreads from the handle on release, 1: done
 
     // crossover spectrum: sub, top and summed output, analysed from the engine's band tap
-    static constexpr int kSpecPts = cua::RingSpectrum::kPoints, kSpecRows = 96;
+    static constexpr int kSpecPts = cua::RingSpectrum::kPoints;
     weld::BandTap::Snapshot spectrumHistory;
     cua::RingSpectrum analyzer;
-    cua::spec::SpectroImage spectro { kSpecPts, kSpecRows };
     float tSub[kSpecPts] {}, tTop[kSpecPts] {}, tOut[kSpecPts] {}, sSub[kSpecPts] {}, sTop[kSpecPts] {}, sOut[kSpecPts] {};
-    long long specPos = -1, lastWritten = -1;
+    long long lastWritten = -1;
     bool specReady = false;
     cua::spec::RedrawGate specGate;
-    cua::v6::PocketGlow pocket;
+    cua::v6::PocketGlow pocket, gainGlow;
     cua::AdaptiveRate specRate;
     bool specPending = false;
     double lastSpecPaint = 0.0;

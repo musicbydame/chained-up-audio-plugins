@@ -75,6 +75,61 @@ int checkEditor(const juce::File& fixture) {
     check(!phase->isOn() && rotate->isEnabled(), "disarming Auto Phase makes manual Rotate reachable");
     p.presetManager().loadFactory(0);
     check(p.layersMode() && restored(), "preset recall leaves Layers, Listen and alignment alone");
+
+    {
+        // projects saved with the longer 4.0.0 list: found by name, and a removed preset keeps its name and sound
+        const auto reopen = [&](const char* name, int oldIndex) {
+            WeldAudioProcessor source, opened;
+            set(source, FzIds::thresh, -14.0f);
+            auto tree = source.apvts.copyState();
+            tree.setProperty("presetName", name, nullptr);
+            tree.setProperty("presetFactory", oldIndex, nullptr);
+            MemoryBlock block;
+            AudioProcessor::copyXmlToBinary(*tree.createXml(), block);
+            opened.setStateInformation(block.getData(), (int) block.getSize());
+            const bool kept = opened.presetManager().name() == name && std::abs(raw(opened, FzIds::thresh) + 14.0f) < 0.01f;
+            return kept ? opened.presetManager().factoryIndex() : -2;
+        };
+        check(reopen("Reese Bind", 10) == 6 && reopen("Lock & Align", 19) == 7, "old projects find their preset by name");
+        check(reopen("Tech House Rumble", 15) == -1 && reopen("Locked Balance", 5) == -1, "a removed preset keeps its name and sound");
+        check(reopen("One Unit", -1) == -1, "a user preset named like a factory one stays a user preset");
+    }
+    const auto findScope = [](auto&& self, juce::Component& c) -> FzScope* {
+        if (auto* scope = dynamic_cast<FzScope*>(&c)) return scope;
+        for (auto* child : c.getChildren())
+            if (auto* hit = self(self, *child)) return hit;
+        return nullptr;
+    };
+    auto* scope = findScope(findScope, *fz);
+    if (scope == nullptr) return 1;
+    const auto plot = cua::v6::stagePlot(205, 112);
+    const auto mouseAt = [&](double hz, float dx = 0.0f) {
+        const juce::Point<float> pos(plot.getX() + (float) (std::log10(hz / 20.0) / 3.0) * plot.getWidth() + dx, plot.getCentreY());
+        return MouseEvent(Desktop::getInstance().getMainMouseSource(), pos, ModifierKeys::leftButtonModifier, 0.0f, 0.0f, 0.0f,
+                          0.0f, 0.0f, scope, scope, Time(), pos, Time(), 1, true);
+    };
+    const auto drag = [&](double from, double to, float dx = 0.0f) {
+        scope->mouseDown(mouseAt(from, dx));
+        scope->mouseDrag(mouseAt(to, dx));
+        scope->mouseUp(mouseAt(to, dx));
+        return raw(p, FzIds::xover);
+    };
+    {
+        // hosts can paint a new editor before its first tick: the crossover line is already in place
+        set(p, FzIds::xover, 110.0f);
+        FzScope fresh(p);
+        fresh.setSize(scope->getWidth(), scope->getHeight());
+        const auto first = fresh.createComponentSnapshot(fresh.getLocalBounds(), true, 1.0f);
+        const int lineX = roundToInt(mouseAt(110).position.x), y = roundToInt(plot.getCentreY()) + 20;
+        check(first.getPixelAt(lineX, y).getBrightness() > first.getPixelAt(lineX - 5, y).getBrightness() + 0.1f,
+              "the crossover line is in place on the first paint");
+    }
+    set(p, FzIds::xover, 110.0f);
+    check(std::abs(drag(110, 200, 5.0f) - 200.0f) < 1.0f, "dragging the crossover line moves the crossover without a jump");
+    check(std::abs(drag(1000, 100) - 200.0f) < 1.0f, "dragging elsewhere on the graph changes nothing");
+    check(std::abs(drag(200, 5000) - 300.0f) < 0.5f, "the crossover drag stops at the parameter's limit");
+    scope->mouseDoubleClick(mouseAt(300));
+    check(std::abs(raw(p, FzIds::xover) - 110.0f) < 0.5f, "double-clicking the line resets the crossover");
     p.editorBeingDeleted(editor.get());
     return failures == 0 ? 0 : 1;
 }
