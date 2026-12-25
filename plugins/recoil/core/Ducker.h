@@ -4,14 +4,16 @@
 //
 // Signal path (per channel, stereo-linked):
 //
-//   main ──► lookahead delay ──► 16 dynamic bell cuts (1/3 octave, 20..640 Hz) ──► mix/delta ──► out
+//   main ──► lookahead delay ──► 16 dynamic bell cuts (1/3 octave, 20..640 Hz) ──► mix ──► phase ──► out
 //   sidechain (kick) ──► 16 band-pass detectors ──► threshold/range ──► attack/hold/release ─┘
 //
 // The cuts are TPT bells, the same filters Velvet's EQ uses. A bell at 0 dB is an exact
 // identity, so while the kick is silent the output is bit-identical to the (delayed) input:
-// no crossover, no phase shift, no latency beyond the lookahead you choose.
+// no crossover, no phase shift, no latency beyond the lookahead you choose. The phase stage
+// (PhaseAlign.h) is an exact bypass at 0 degrees too.
 
 #include "CurveShape.h"
+#include "PhaseAlign.h"
 
 #include <array>
 #include <atomic>
@@ -27,6 +29,7 @@ struct ScopeFrame {
     float cutDb = 0;               // deepest cut across the bands (<= 0)
     double ppq = 0;                // timeline position in beats at the end of the column
     bool playing = false;
+    PhaseAlign::Local phase;       // how kick and bass meet right here (in this struct's padding: no extra memory)
     float bpm = 120;
     float bassHz = 0;              // rough pitch of the bass (0 when silent), for colouring
     float curvePhase = 2;          // 0..1 position along the curve since the last trigger (>= 1: past it)
@@ -63,6 +66,9 @@ struct DuckerParams {
     Trigger trigger   = Trigger::Audio;
     Curve curve       = Curve::Follow;  // Follow falls back to Pump in Sync mode
     float lengthBeats = 1.0f;           // curve length (and, in Sync mode, the repeat rate)
+    float phaseDeg    = 0.0f;           // 0..360: turns the bass against the kick (180 = polarity flip)
+    bool  phaseAuto   = false;          // look for the best phaseDeg: PhaseAlign::takeSuggestion()
+    bool  phaseWaits  = false;          // but not now
 };
 
 class Ducker {
@@ -104,6 +110,8 @@ public:
     static double splitWeight(double hz, const DuckerParams& p);
     // With the split off, a high shelf above the top band ducks everything up there too.
     static constexpr double kShelfHz = 820.0;
+    const PhaseAlign& phase() const { return phase_; }
+    PhaseAlign& phase() { return phase_; }
     // Ducking amount 0..1 for a kick level, threshold and range.
     static double amountFor(double levelDb, double thresholdDb, double rangeDb);
     // Duck amount 0..1 of a preset curve at t = 0..1 of its length (t >= 1 gives 0).
@@ -166,6 +174,7 @@ private:
     std::vector<float> ring_[kMaxChannels];
     int ringPos_ = 0, delay_ = 0;
     double mix_ = 1.0, out_ = 1.0, aSmooth_ = 0.0;
+    PhaseAlign phase_;
 
     // waveform view
     std::vector<float> scRing_;

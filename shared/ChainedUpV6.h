@@ -61,7 +61,7 @@ void panelBorder(juce::Graphics&, juce::Rectangle<float> panel); // .plugin bord
 void titleStrip(juce::Graphics&, juce::Rectangle<float> strip, float panelW);
 void setPanelInTitleBar(bool); // once it is painted, the panel drops its own top edge and corners
 // The graph's key: each item's icon is a small drawing of what the graph shows for it.
-enum class LegendIcon { sub, top, spectrum, tamed, cut, range, wave, ducked, kick, duckCurve, riser, hit };
+enum class LegendIcon { sub, top, spectrum, tamed, cut, range, wave, ducked, kick, duckCurve, riser, hit, clash };
 struct LegendItem { juce::Colour colour; LegendIcon icon; const char* label; };
 void legend(juce::Graphics&, float x, float y, std::initializer_list<LegendItem>);
 // A knob face (canvas of drawKnob) for a value 0..1 at `size` px; hero: 25 ticks, majors every 6.

@@ -27,9 +27,12 @@ inline constexpr const char* curve = "curve";
 inline constexpr const char* length = "length";
 inline constexpr const char* split = "split";
 inline constexpr const char* splitFreq = "split_freq";
+inline constexpr const char* phaseFlip = "phase_flip";
+inline constexpr const char* phase = "phase";
+inline constexpr const char* phaseAuto = "phase_auto";
 } // namespace TzIds
 
-class RecoilAudioProcessor : public juce::AudioProcessor {
+class RecoilAudioProcessor : public juce::AudioProcessor, private juce::Timer {
 public:
     // Lookahead choices (ms). Index is the parameter value.
     static constexpr float kLookaheads[] = { 0.0f, 2.0f, 5.0f, 10.0f, 20.0f };
@@ -37,9 +40,10 @@ public:
     static constexpr float kLengths[] = { 0.25f, 0.5f, 1.0f, 2.0f, 4.0f };
 
     RecoilAudioProcessor();
+    ~RecoilAudioProcessor() override { stopTimer(); }
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
-    void releaseResources() override { latencyReporter.release(); }
+    void releaseResources() override { latencyReporter.release(); stopTimer(); }
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -71,6 +75,7 @@ public:
     juce::UndoManager undo; // before apvts, which keeps a pointer to it
     juce::AudioProcessorValueTreeState apvts;
     const recoil::Ducker& engine() const { return ducker; }
+    void watchPhase(bool on) { ducker.phase().watch(on); } // while the phase bar is up
     int popScope(recoil::ScopeFrame* out, int maxFrames) { return ducker.popScope(out, maxFrames); }
 
     // The curve shown in the editor (message thread): the selected preset, or the drawn one.
@@ -95,6 +100,7 @@ public:
 private:
     void run(juce::AudioBuffer<float>&, bool forceBypass);
     recoil::DuckerParams readParams(bool bypassed) const;
+    void timerCallback() override; // moves the phase controls to the angle Auto found
 
     recoil::Ducker ducker;
     cua::CleanSidechain scClean;
@@ -105,6 +111,7 @@ private:
     std::atomic<float>* listen = nullptr; std::atomic<float>* output = nullptr; std::atomic<float>* bypass = nullptr;
     std::atomic<float>* trigger = nullptr; std::atomic<float>* curve = nullptr; std::atomic<float>* length = nullptr;
     std::atomic<float>* split = nullptr; std::atomic<float>* splitFreq = nullptr;
+    std::atomic<float>* phaseFlip = nullptr; std::atomic<float>* phase = nullptr; std::atomic<float>* phaseAuto = nullptr;
     juce::AudioParameterBool* bypassParam = nullptr;
 
     void storeCustom(const recoil::CurveShape& shape);

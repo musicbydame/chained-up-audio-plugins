@@ -6,7 +6,13 @@
 //   --view N    0 curve, 1 one bar, 2 two bars, 3 meter, 4 spectrum
 //   --height N  window height (with --width; otherwise the default size)
 //   --no-split  duck the whole signal (turn "duck below" off)
-//   --check     no image: checks that undo and sessions carry the drawn curve
+//   --clash     the bass is the kick's own low end upside down (phase bar)
+//   --phase N   phase angle 0..359
+//   --hover X Y hold the mouse there (design px)
+//   --preview DIR  record the Hub's 8 s preview loop: 240 frames, 1740 x 1110, 30 a second. The bass clashes,
+//               AUTO turns it into phase, the curve moves, and it all returns to where it began. Then:
+//               ffmpeg -framerate 30 -i DIR/%03d.png -c:v libx264 -crf 20 -pix_fmt yuv420p -movflags +faststart recoil.mp4
+//   --check     no image: checks that undo and sessions carry the drawn curve, and Auto phase
 
 #include "ChainedUpLayoutAudit.h"
 #include <cstdlib>
@@ -46,6 +52,8 @@ static int checkState() {
     };
 
     RecoilAudioProcessor p;
+    check(idx(p, TzIds::phaseAuto) == 0 && idx(p, TzIds::phaseFlip) == 0 && idx(p, TzIds::phase) == 0, "a new Recoil starts with the phase controls off");
+    check(!p.apvts.state.hasProperty("scopeView2"), "and on the Curve view");
     const auto pump = juce::String(recoil::CurveShape::preset(recoil::Curve::Pump).toString());
 
     draw(p, 0.4f, 0.8f);
@@ -89,15 +97,163 @@ static int checkState() {
                 if (std::abs(x->getValue() - p.apvts.getParameter(x->getParameterID())->getValue()) > 1e-6f) check(false, x->getParameterID().toRawUTF8());
         check(!r.undo.canUndo(), "nothing to undo after loading");
     }
+    { // Auto phase, through the message thread as in a host
+        auto play = [](RecoilAudioProcessor& q, double seconds) {
+            juce::AudioBuffer<float> buf(4, 512);
+            juce::MidiBuffer midi;
+            double ph = 0;
+            for (int block = 0, n = 0; block < (int) (seconds * 48000 / 512); ++block) {
+                for (int i = 0; i < 512; ++i, ++n) {
+                    const double t = std::fmod(n / 48000.0, 0.5);
+                    ph += juce::MathConstants<double>::twoPi * (48.0 + 112.0 * std::exp(-t * 40.0)) / 48000.0;
+                    const float kick = (float) (0.9 * std::sin(ph) * std::exp(-t * 9.0));
+                    for (int c = 0; c < 4; ++c) buf.setSample(c, i, c < 2 ? -kick : kick);
+                }
+                q.processBlock(buf, midi);
+                if (block % 20 == 0) juce::MessageManager::getInstance()->runDispatchLoopUntil(60);
+            }
+        };
+        RecoilAudioProcessor q;
+        set(q, TzIds::depth, 0.0f);
+        q.prepareToPlay(48000.0, 512);
+        play(q, 4.0);
+        check(idx(q, TzIds::phase) == 0 && idx(q, TzIds::phaseFlip) == 0, "phase stays put with Auto off");
+        set(q, TzIds::phaseAuto, 1.0f);
+        q.setNonRealtime(true);
+        play(q, 4.0);
+        check(idx(q, TzIds::phase) == 0 && idx(q, TzIds::phaseFlip) == 0, "an export never moves the phase");
+        q.setNonRealtime(false);
+        set(q, TzIds::phaseAuto, 0.0f);
+        play(q, 0.5);
+        set(q, TzIds::phaseAuto, 1.0f);
+        play(q, 5.0);
+        { // a hand on the bar
+            auto pump = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil(250); }; // APVTS records changes on a timer
+            auto angle = [&] { return idx(q, TzIds::phase) + 180 * idx(q, TzIds::phaseFlip); };
+            pump();
+            const int before = angle();
+            q.undo.clearUndoHistory();
+            TzPhaseBar bar(q);
+            bar.setSize(1158, 50);
+            bar.tick();
+            const auto src = juce::Desktop::getInstance().getMainMouseSource();
+            auto at = [&](float x, float downX) {
+                return juce::MouseEvent(src, { x, 25.0f }, juce::ModifierKeys::leftButtonModifier, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                        &bar, &bar, juce::Time::getCurrentTime(), { downX, 25.0f }, juce::Time::getCurrentTime(), 1, x != downX);
+            };
+            const float cycle = 430.0f / 3.6f; // px per 360 degrees on the waves
+            bar.mouseDown(at(200, 200));
+            for (int i = 1; i <= 10; ++i) bar.mouseDrag(at(200 + cycle * 0.025f * (float) i, 200));
+            bar.mouseUp(at(200 + cycle * 0.25f, 200));
+            check(std::abs(angle() - (before + 90) % 360) <= 1, "dragging the bass a quarter cycle turns it 90 degrees");
+            check(idx(q, TzIds::phaseAuto) == 0, "a hand on the bar switches Auto off");
+            pump();
+            q.undo.undo();
+            check(angle() == before && idx(q, TzIds::phaseAuto) == 1, "one undo takes the drag and the Auto switch back");
+            bar.mouseDown(at(850 + 60, 910)); // the slider's middle
+            bar.mouseUp(at(910, 910));
+            check(idx(q, TzIds::phase) == 90, "the slider sets the angle");
+            pump();
+            q.undo.undo();
+            pump();
+            check(angle() == before && idx(q, TzIds::phaseAuto) == 1, "and undoes");
+        }
+        { // the editor open, then Auto clicked: no waiting for more kicks
+            RecoilAudioProcessor r2;
+            set(r2, TzIds::depth, 0.0f);
+            r2.watchPhase(true);
+            r2.prepareToPlay(48000.0, 512);
+            play(r2, 3.0);
+            set(r2, TzIds::phaseAuto, 1.0f);
+            play(r2, 0.25);
+            check(std::abs(idx(r2, TzIds::phase) + 180 * idx(r2, TzIds::phaseFlip) - 180) < 10, "Auto fixes a clash it already heard at once");
+        }
+        const int found = idx(q, TzIds::phase) + 180 * idx(q, TzIds::phaseFlip);
+        check(std::abs(found - 180) < 10, "Auto turns an upside-down bass over");
+        juce::MemoryBlock saved;
+        q.getStateInformation(saved);
+        RecoilAudioProcessor w;
+        w.setStateInformation(saved.getData(), (int) saved.getSize());
+        w.prepareToPlay(48000.0, 512);
+        play(w, 4.0);
+        check(idx(w, TzIds::phaseAuto) == 1 && idx(w, TzIds::phase) + 180 * idx(w, TzIds::phaseFlip) == found, "a session keeps the angle Auto found");
+    }
     std::printf("%d failed\n", failed);
     return failed;
 }
 
+static int recordPreview(const juce::File& dir) {
+    constexpr double fs = 48000.0, twoPi = juce::MathConstants<double>::twoPi;
+    constexpr int kFps = 30, kFrames = 8 * kFps, kWarmUp = 3 * kFps, block = 64, perFrame = (int) fs / kFps / block;
+    RecoilAudioProcessor proc;
+    auto set = [&](const char* id, float v) { auto* prm = proc.apvts.getParameter(id); prm->setValueNotifyingHost(prm->convertTo0to1(v)); };
+    const auto rest = recoil::CurveShape::preset(recoil::Curve::Tight);
+    proc.editCurve(rest);
+    set(TzIds::depth, 9.0f);
+    FakePlayHead head;
+    head.bpm = 120.0;
+    proc.setPlayHead(&head);
+    proc.setRateAndBufferSizeDetails(fs, block);
+    proc.prepareToPlay(fs, block);
+    std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditorAndMakeActive());
+    auto* tz = dynamic_cast<RecoilEditor*>(ed.get());
+
+    juce::AudioBuffer<float> buf(4, block);
+    juce::MidiBuffer midi;
+    std::vector<juce::Image> shots;
+    juce::Image still;
+    long n = -(long) kWarmUp * perFrame * block; // the loop starts on a downbeat
+    static double clock = 1.0e6;
+    uiClock = [] { return clock; };
+    for (int f = -kWarmUp; f < kFrames; ++f) {
+        const double t = (double) f / kFps;
+        if (f == 45) set(TzIds::phaseAuto, 1.0f);
+        if (f == 195) { set(TzIds::phaseAuto, 0.0f); set(TzIds::phaseFlip, 0.0f); set(TzIds::phase, 0.0f); }
+        if (t >= 3.2 && t <= 6.2) {
+            const float s = (float) std::pow(std::sin(juce::MathConstants<double>::pi * (t - 3.2) / 3.0), 2.0);
+            auto shape = rest;
+            for (int i = 1; i + 1 < shape.count; ++i) shape.move(i, rest.pts[(size_t) i].t + 0.13f * s, rest.pts[(size_t) i].v);
+            proc.editCurve(shape);
+            set(TzIds::depth, 9.0f + 5.0f * s);
+        }
+        for (int k = 0; k < perFrame; ++k) {
+            head.samples = n;
+            for (int i = 0; i < block; ++i, ++n) {
+                const double tb = std::fmod((double) n / fs + 8.0, 0.5), ph = twoPi * 48.0 * tb;
+                const double kick = 0.9 * std::sin(ph + twoPi * 1.5 * (1.0 - std::exp(-tb * 60.0))) * std::exp(-tb * 9.0);
+                double bass = 0.0; // a held note, 140 degrees off the kick's tail
+                for (int h = 1; h <= 5; ++h) bass += 0.45 * std::sin(h * (ph + twoPi * (1.5 + 140.0 / 360.0))) / (h * h);
+                for (int c = 0; c < 4; ++c) buf.setSample(c, i, (float) (c < 2 ? bass : kick));
+            }
+            proc.processBlock(buf, midi);
+        }
+        tz->refresh();
+        if (f == 0) still = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
+        if (f >= 0) shots.push_back(ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.5f));
+        clock += 1000.0 / kFps;
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(f >= 45 && f < 50 ? 60 : 1); // Auto's answer comes on a timer
+    }
+    dir.createDirectory();
+    auto write = [&dir](const juce::Image& img, const juce::String& name) {
+        const auto file = dir.getChildFile(name);
+        file.deleteFile(); // a stream appends
+        juce::FileOutputStream os(file);
+        juce::PNGImageFormat().writeImageToStream(img, os);
+    };
+    write(still, "still.png");
+    for (size_t i = 0; i < shots.size(); ++i) write(shots[i], juce::String((int) i).paddedLeft('0', 3) + ".png");
+    proc.editorBeingDeleted(ed.get());
+    return 0;
+}
+
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 2 && juce::String(argv[1]) == "--preview") return recordPreview(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]));
     if (argc > 1 && juce::String(argv[1]) == "--check") return checkState();
     const juce::File out(juce::File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "recoil-snapshot.png"));
-    bool noSc = false, sync = false, scf = false;
+    bool noSc = false, sync = false, scf = false, clash = false;
+    int phase = 0;
+    juce::Point<int> hoverAt { -1, -1 };
     int width = 0, height = 0, curve = -1, viewIndex = -1;
     double fps = 0.0;
     std::vector<juce::AudioBuffer<float>> recorded;
@@ -106,6 +262,9 @@ int main(int argc, char** argv) {
         if (a == "--no-sidechain") noSc = true;
         else if (a == "--width" && i + 1 < argc) width = juce::String(argv[++i]).getIntValue();
         else if (a == "--sync") sync = true;
+        else if (a == "--clash") clash = true;
+        else if (a == "--hover" && i + 2 < argc) { hoverAt.x = juce::String(argv[++i]).getIntValue(); hoverAt.y = juce::String(argv[++i]).getIntValue(); }
+        else if (a == "--phase" && i + 1 < argc) phase = juce::String(argv[++i]).getIntValue();
         else if (a == "--curve" && i + 1 < argc) curve = juce::String(argv[++i]).getIntValue();
         else if (a == "--view" && i + 1 < argc) viewIndex = juce::String(argv[++i]).getIntValue();
         else if (a == "--height" && i + 1 < argc) height = juce::String(argv[++i]).getIntValue();
@@ -126,10 +285,13 @@ int main(int argc, char** argv) {
     if (sync) set(TzIds::trigger, 1);
     if (curve >= 0) set(TzIds::curve, (float) curve);
     if (scf) set(TzIds::split, 0);
+    set(TzIds::phaseFlip, phase >= 180 ? 1.0f : 0.0f);
+    set(TzIds::phase, (float) (phase % 180));
     if (viewIndex >= 0) proc.apvts.state.setProperty("scopeView2", viewIndex, nullptr);
     const double fs = 48000.0;
     const int block = 128;
     proc.setRateAndBufferSizeDetails(fs, block);
+    proc.watchPhase(true); // as if the editor had been open all along
     proc.prepareToPlay(fs, block);
 
     FakePlayHead head;
@@ -161,6 +323,7 @@ int main(int argc, char** argv) {
             double bass = 0;
             for (int h = 1; h <= 6; ++h) bass += std::sin(bassPh * h) / (h * h * 0.8 + 0.2);
             bass *= 0.32 * (0.6 + 0.4 * std::sin(twoPi * t / beat));
+            if (clash) bass = -0.8 * kick;
             buf.setSample(0, i, (float) bass);
             buf.setSample(1, i, (float) bass);
             if (buf.getNumChannels() > 3) {
@@ -176,6 +339,12 @@ int main(int argc, char** argv) {
     auto* tz = dynamic_cast<RecoilEditor*>(ed.get());
     if (width > 0) ed->setSize(width, height > 0 ? height : juce::roundToInt(width * 740.0 / 1160.0));
     tz->refresh();
+    if (hoverAt.x >= 0)
+        if (auto* c = ed->getChildComponent(0)->getComponentAt(hoverAt)) { // the panel: the editor itself isn't on screen
+            const auto at = c->getLocalPoint(ed.get(), hoverAt).toFloat();
+            c->mouseMove(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), at, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, c, c,
+                                          juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 0, false));
+        }
     if (std::getenv("CUA_AUDIT") != nullptr) cua::audit::run(*ed, "Recoil");
     const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 2.0f);
     out.deleteFile();

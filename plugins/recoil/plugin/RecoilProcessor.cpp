@@ -14,6 +14,7 @@ juce::NormalisableRange<float> logRange(float lo, float hi) {
 }
 
 using Attr = juce::AudioParameterFloatAttributes;
+const juce::String degreeSign = juce::String::charToString((juce::juce_wchar) 0xb0);
 
 std::unique_ptr<juce::AudioParameterFloat> floatParam(const char* id, const juce::String& name, juce::NormalisableRange<float> range,
                                                       float def, const juce::String& unit, int decimals) {
@@ -65,6 +66,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout RecoilAudioProcessor::create
                                                        juce::StringArray { "1/16", "1/8", "1/4", "1/2", "1/1" }, 2));
     l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::split, 1 }, "Duck Below", true));
     l.add(hzParam(TzIds::splitFreq, "Duck Below Frequency", 320.0f, 640.0f));
+    // version hint 2: Audio Unit hosts keep the older parameters' order
+    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::phaseFlip, 2 }, "Phase Flip", false));
+    l.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID { TzIds::phase, 2 }, "Phase", juce::NormalisableRange<float> { 0.0f, 180.0f, 1.0f }, 0.0f,
+        Attr().withLabel(degreeSign).withStringFromValueFunction([](float v, int) { return juce::String(juce::roundToInt(v)) + degreeSign; })));
+    l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { TzIds::phaseAuto, 2 }, "Phase Auto", false));
     return l;
 }
 
@@ -82,6 +89,7 @@ RecoilAudioProcessor::RecoilAudioProcessor()
     listen = get(TzIds::listen); output = get(TzIds::output); bypass = get(TzIds::bypass);
     trigger = get(TzIds::trigger); curve = get(TzIds::curve); length = get(TzIds::length);
     split = get(TzIds::split); splitFreq = get(TzIds::splitFreq);
+    phaseFlip = get(TzIds::phaseFlip); phase = get(TzIds::phase); phaseAuto = get(TzIds::phaseAuto);
     bypassParam = dynamic_cast<juce::AudioParameterBool*>(apvts.getParameter(TzIds::bypass));
     for (int c = 0; c < (int) Curve::Count; ++c) CurveShape::preset((Curve) c).toTable(presetTables[c]);
     storeCustom(CurveShape::preset(Curve::Pump));
@@ -169,6 +177,9 @@ DuckerParams RecoilAudioProcessor::readParams(bool bypassed) const {
     p.lengthBeats = kLengths[juce::jlimit(0, 4, juce::roundToInt(length->load()))];
     p.split = split->load() > 0.5f;
     p.splitHz = splitFreq->load();
+    p.phaseDeg = bypassed ? 0.0f : phase->load() + (phaseFlip->load() > 0.5f ? 180.0f : 0.0f);
+    p.phaseAuto = phaseAuto->load() > 0.5f;
+    p.phaseWaits = bypassed || isNonRealtime();
     return p;
 }
 
@@ -180,6 +191,23 @@ void RecoilAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     ducker.prepare(sampleRate, juce::jlimit(1, 2, getMainBusNumInputChannels()));
     latencyReporter.prepare(ducker.latencySamples());
     lastTableCurve = -1;
+    startTimerHz(20);
+}
+
+void RecoilAudioProcessor::timerCallback() {
+    if (phaseAuto->load() < 0.5f) return ducker.phase().holdAuto(false);
+    const int deg = ducker.phase().takeSuggestion();
+    // An export keeps the angle you heard: it outruns this timer, so a move would land anywhere.
+    if (deg < 0 || bypass->load() > 0.5f || licence.locked() || isNonRealtime()) return;
+    auto set = [this](const char* id, float v) {
+        auto* prm = apvts.getParameter(id);
+        prm->setValueNotifyingHost(prm->convertTo0to1(v));
+        // as v6::Binding does without undo: the tree already has it, so Auto's moves never become undo steps
+        if (auto t = apvts.state.getChildWithProperty("id", id); t.isValid())
+            t.setProperty("value", apvts.getRawParameterValue(id)->load(), nullptr);
+    };
+    set(TzIds::phaseFlip, deg >= 180 ? 1.0f : 0.0f);
+    set(TzIds::phase, (float) (deg % 180));
 }
 
 void RecoilAudioProcessor::run(juce::AudioBuffer<float>& buffer, bool forceBypass) {
@@ -267,6 +295,7 @@ void RecoilAudioProcessor::setStateInformation(const void* data, int sizeInBytes
             // a state with no drawn curve gets the default one back, not whatever this instance had
             if (CurveShape::fromString(apvts.state.getProperty("curvePoints").toString().toStdString(), drawn)) storeCustom(drawn);
             else storeCustom(CurveShape::preset(Curve::Pump));
+            ducker.phase().holdAuto(phaseAuto->load() > 0.5f);
             undo.clearUndoHistory();
         }
 }

@@ -147,6 +147,7 @@ void Ducker::prepare(double sampleRate, int numChannels) {
     aDeclick_ = std::exp(-(double) kControlInterval / (fs_ * 0.00035));
     pitchA_ = 1.0 - std::exp(-2.0 * M_PI * 180.0 / fs_); // two one-poles at 180 Hz: fundamentals only
     pitchDecay_ = std::exp(-1.0 / (fs_ * 0.1));
+    phase_.prepare(fs_);
     reset();
 }
 
@@ -182,6 +183,7 @@ void Ducker::reset() {
     delay_ = target_.trigger == Trigger::Sync ? 0 : lookaheadSamples(target_.lookaheadMs, fs_);
     mix_ = std::clamp((double) target_.mix, 0.0, 1.0);
     out_ = dbToGain(target_.outputDb);
+    phase_.reset(target_.phaseDeg);
     ctrl_ = 0;
     scSeen_ = false;
     scQuiet_ = 0;
@@ -340,6 +342,7 @@ void Ducker::controlTick() {
     out_ = outT + (out_ - outT) * aSmooth_;
     if (std::fabs(mix_ - mixT) < 1e-6) mix_ = mixT;
     if (std::fabs(out_ - outT) < 1e-7) out_ = outT;
+    phase_.tick(p.phaseDeg, p.phaseAuto, p.phaseWaits, dt);
 }
 
 void Ducker::process(float* const* io, int numChannels, const float* const* sc, int numSc, int numSamples) {
@@ -397,6 +400,9 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
 
         // ---- waveform view: the kick, delayed like the main signal
         float kickMin = acc_.kickMin, kickMax = acc_.kickMax;
+        float monoKick[kControlInterval], monoIn[kControlInterval], monoDucked[kControlInterval];
+        const bool turning = phase_.active(), measuring = phase_.measuring();
+        if (measuring) std::fill_n(monoIn, n, 0.0f), std::fill_n(monoDucked, n, 0.0f);
         {
             int pos = ringPos_;
             for (int i = 0; i < n; ++i) {
@@ -405,6 +411,7 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
                 scRing_[(size_t) pos] = S > 0 ? k / (float) S : 0.0f;
                 int rd = pos - delay_;
                 if (rd < 0) rd += ringSize;
+                monoKick[i] = scRing_[(size_t) rd];
                 kickMin = std::min(kickMin, scRing_[(size_t) rd]);
                 kickMax = std::max(kickMax, scRing_[(size_t) rd]);
                 if (++pos == ringSize) pos = 0;
@@ -466,7 +473,10 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
                     i2 = 2.0 * v2 - i2;
                     v = s.m0 * v + s.m1 * v1 + s.m2 * v2;
                 }
-                double y = delta ? dry - v : dry + mix * (v - dry);
+                const double ducked = dry + mix * (v - dry);
+                const double turned = !turning ? ducked : phase_.process(c, ducked, (ctrl0 + i + 1) * kInv, ctrl0 + i == 0);
+                if (measuring) { monoIn[i] += (float) dry; monoDucked[i] += (float) ducked; }
+                double y = delta ? dry - v : turned;
                 if (listen) y = S > 0 ? scc[std::min(c, S - 1)][i] : 0.0;
                 x[i] = (float) (y * out);
                 inMin = std::min(inMin, (float) dry); inMax = std::max(inMax, (float) dry);
@@ -493,6 +503,9 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
             }
         }
         ringPos_ = (ringPos_ + n) % ringSize;
+        if (measuring && C == 2)
+            for (int i = 0; i < n; ++i) { monoIn[i] *= 0.5f; monoDucked[i] *= 0.5f; }
+        if (measuring) phase_.analyse(monoKick, monoIn, monoDucked, n);
 
         double deepest = 0.0;
         for (int b = 0; b < kBands; ++b) deepest = std::min(deepest, cutDb_[b]);
@@ -503,6 +516,7 @@ void Ducker::process(float* const* io, int numChannels, const float* const* sc, 
         if ((accN_ += n) >= kScopeStride) {
             acc_.ppq = ppq_;
             acc_.playing = playing_;
+            acc_.phase = phase_.local();
             acc_.bpm = (float) bpm_;
             acc_.bassHz = (float) pitchHz_;
             // The scope shows delayed audio. Delay its trigger marker by the same

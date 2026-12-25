@@ -169,6 +169,9 @@ static Path legendIcon(LegendIcon icon, Rectangle<float> box) {
         case LegendIcon::duckCurve: draw({ -1, -1, -1, -0.85f, -0.3f, 0.4f, 0.85f, 1, 1, 1 }); break;
         case LegendIcon::riser:     draw({ 0, 0.05f, -0.08f, 0.14f, -0.2f, 0.3f, -0.42f, 0.56f, -0.72f, 0.88f, -1, 1 }, false); break;
         case LegendIcon::hit:       draw({ 0, 1, -1, 0.75f, -0.6f, 0.45f, -0.35f, 0.25f, -0.18f, 0.12f, -0.06f, 0 }, false); break;
+        case LegendIcon::clash: // two waves pulling against each other
+            for (const float s : { 1.0f, -1.0f }) draw({ 0, 0.7f * s, s, 0.7f * s, 0, -0.7f * s, -s, -0.7f * s, 0, 0.7f * s, s, 0.7f * s, 0 });
+            break;
         case LegendIcon::range: // the two cut lines with their drag handles
             for (const float x : { box.getX() + 4.0f, box.getRight() - 4.0f }) {
                 p.startNewSubPath(x, box.getY());

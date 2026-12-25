@@ -90,7 +90,8 @@ endif()
 # ---------------------------------------------------------------- Recoil core + tests
 add_library(recoil_core STATIC
   plugins/recoil/core/Ducker.cpp
-  plugins/recoil/core/CurveShape.cpp)
+  plugins/recoil/core/CurveShape.cpp
+  plugins/recoil/core/PhaseAlign.cpp)
 target_include_directories(recoil_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/plugins/recoil/core)
 set_target_properties(recoil_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
