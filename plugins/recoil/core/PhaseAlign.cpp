@@ -22,6 +22,7 @@ double PhaseAlign::gain(double deg, double tanRef) {
 }
 
 void PhaseAlign::prepare(double fs) {
+    if (fs != fs_) clearMeasurement();
     fs_ = fs;
     tan_ = std::tan(M_PI * kRefHz / fs);
     bumpDecay_ = std::exp(-1.0 / (fs * 0.005));
@@ -49,30 +50,43 @@ void PhaseAlign::reset(double targetDeg) {
     active_ = sign_ < 0.0 || g1_ != 1.0;
     swap_ = false;
     s_[0] = s_[1] = bump_[0] = bump_[1] = 0.0;
-    clearMeasurement();
+    // Hosts reset on every start, stop or loop: while Auto listens, the kicks it heard still count.
+    if (!auto_ || settled_ || hold_.load() || autoOff_.load()) return clearMeasurement();
+    if (open_) cut_ = (int) (0.05 * kSnapRate);
+    clearSignal();
+    carried_ = true;
 }
 
 void PhaseAlign::clearMeasurement() {
+    clearSignal();
+    peak_ = kk_ = bb_ = 0.0;
+    std::fill(std::begin(kb_), std::end(kb_), 0.0);
+    kicks_ = cut_ = 0;
+    carried_ = false;
+}
+
+// The audio running through and the readings, but not what Auto has learnt.
+void PhaseAlign::clearSignal() {
     lowKick_ = lowIn_ = lowDuck_ = {};
     count_ = 0;
-    env_ = peak_ = 0.0;
+    env_ = 0.0;
     open_ = false;
     sinceKick_ = quiet_ = 0;
     std::fill(std::begin(angleState_), std::end(angleState_), 0.0);
-    std::fill(std::begin(kb_), std::end(kb_), 0.0);
-    kk_ = bb_ = fKk_ = fIn_ = fKin_ = fBb_ = 0.0;
+    fKk_ = fIn_ = fKin_ = fBb_ = 0.0;
     std::fill(std::begin(fKb_), std::end(fKb_), 0.0);
     local_ = {};
     lKk_ = lBb_ = lKb_ = lKb90_ = 0.0;
-    kicks_ = 0;
     kickOn_.store(false);
     pre_.store(0.0f);
     for (auto& v : post_) v.store(0.0f);
 }
 
 void PhaseAlign::tick(double targetDeg, bool autoOn, bool autoWaits, double dt) {
+    if (autoOff_.exchange(false)) auto_ = false;
     if (autoOn != auto_) {
         auto_ = autoOn;
+        if (carried_) clearMeasurement(); // a new request: nothing from before a reset
         settled_ = false;
         worse_ = 0;
         suggestion_.store(-1);
@@ -177,6 +191,7 @@ void PhaseAlign::measure(double k, double in, double ducked) {
     ringBass_[ringPos_] = (float) ducked;
     ringPos_ = (ringPos_ + 1) % kSnap;
 
+    if (cut_ > 0) --cut_;
     env_ = std::max(std::fabs(k), env_ * envRel_);
     peak_ = std::max(env_, peak_ * peakRel_);
     const bool open = peak_ > 0.003 && env_ > peak_ * (open_ ? 0.15 : 0.35);
@@ -249,7 +264,8 @@ float PhaseAlign::postMatch(double deg) const {
 
 // A new kick starts: find the best angle from what the kicks before it showed.
 void PhaseAlign::onKick() {
-    kicks_ = std::min(kicks_ + 1, 5);
+    if (cut_ == 0) kicks_ = std::min(kicks_ + 1, 5);
+    cut_ = 0;
     if (kk_ <= 0.0) return;
     int best = 0;
     for (int i = 1; i < 2 * kAngles; ++i)

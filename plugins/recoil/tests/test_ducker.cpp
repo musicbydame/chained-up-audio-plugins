@@ -640,6 +640,104 @@ TEST(phase_auto_moves_again_when_the_bass_changes) {
     CHECK(after > 0.9);
 }
 
+// Hosts reset a plug-in when the transport starts, stops or loops, sometimes before Auto has heard enough.
+TEST(phase_auto_settles_although_the_host_keeps_resetting) {
+    const auto kick = kickTrain((size_t) kFs * 12, 0.5);
+    const auto bass = turnedKick(kick, 180.0);
+    for (bool prepare : { false, true })
+        for (double every : { 0.05, 0.55, 1.0, 1.9 }) {
+            DuckerParams p;
+            p.depthDb = 0.0f;
+            p.phaseAuto = true;
+            Ducker d;
+            d.setParams(p);
+            d.prepare(kFs, 1);
+            auto y = bass;
+            int moves = 0;
+            double settled = 0.0;
+            size_t next = (size_t) (every * kFs);
+            for (size_t pos = 0; pos + 240 <= y.size(); pos += 240) {
+                if (pos >= next) {
+                    prepare ? d.prepare(kFs, 1) : d.reset();
+                    next += (size_t) (every * kFs);
+                }
+                float* io = y.data() + pos;
+                const float* s = kick.data() + pos;
+                d.process(&io, 1, &s, 1, 240);
+                if (const int deg = d.phase().takeSuggestion(); deg >= 0) {
+                    if (++moves == 1) settled = (double) pos / kFs;
+                    p.phaseDeg = (float) deg;
+                    d.setParams(p);
+                }
+            }
+            NOTE("%s every %.2f s: %d moves, first after %.2f s, to %.0f degrees", prepare ? "prepare" : "reset", every, moves, settled, p.phaseDeg);
+            CHECK(moves == 1 && !d.phase().listening());
+            CHECK(std::fabs(p.phaseDeg - 180.0f) < 10.0f);
+            CHECK(settled > 1.9); // four whole kicks: a kick cut up by resets counts once
+        }
+}
+
+TEST(phase_auto_settles_in_a_one_beat_loop_starting_anywhere_in_the_kick) {
+    const auto kick = kickTrain((size_t) kFs, 0.5);
+    const size_t beat = (size_t) kFs / 2;
+    for (size_t start = 0; start < beat; start += 480) { // every 10 ms, and a reset each time round
+        DuckerParams p;
+        p.depthDb = 0.0f;
+        p.phaseAuto = true;
+        Ducker d;
+        d.setParams(p);
+        d.prepare(kFs, 1);
+        int loops = 0;
+        for (int deg = -1; deg < 0 && loops < 12; ++loops) {
+            std::vector<float> k(kick.begin() + (long) start, kick.begin() + (long) (start + beat)), b(k);
+            for (auto& v : b) v = -v;
+            d.reset();
+            float* io = b.data();
+            const float* s = k.data();
+            d.process(&io, 1, &s, 1, (int) beat);
+            deg = d.phase().takeSuggestion();
+        }
+        CHECK_MSG(loops >= 4 && loops <= 8, "starting %zu ms in: %d loops", start / 48, loops);
+    }
+}
+
+TEST(phase_auto_starts_fresh_after_a_rate_change_or_a_new_request) {
+    const auto kick = kickTrain((size_t) kFs * 8, 0.5);
+    const auto clash = turnedKick(kick, 180.0);
+    enum { None, Rate, Clicked, ClickedWhileStopped, Loaded };
+    for (int what : { None, Rate, Clicked, ClickedWhileStopped, Loaded }) {
+        DuckerParams p;
+        p.depthDb = 0.0f;
+        p.phaseAuto = true;
+        Ducker d;
+        d.phase().watch(true); // the editor is open: the measurement runs on with Auto off
+        d.setParams(p);
+        d.prepare(kFs, 1);
+        auto play = [&](std::vector<float> io, size_t from, size_t to) {
+            for (size_t pos = from; pos < to; pos += 240) {
+                float* b = io.data() + pos;
+                const float* s = kick.data() + pos;
+                d.process(&b, 1, &s, 1, 240);
+            }
+        };
+        play(clash, 0, 86400); // 1.8 s: four kicks, one too few
+        CHECK(d.phase().listening());
+        d.reset();
+        if (what == Rate) d.prepare(44100.0, 1);
+        if (what == Clicked) {
+            p.phaseAuto = false; d.setParams(p); play(clash, 86400, 86640);
+            p.phaseAuto = true;  d.setParams(p);
+        }
+        if (what == ClickedWhileStopped) d.phase().holdAuto(false); // what the plug-in's timer does
+        if (what == Loaded) d.phase().holdAuto(true);
+        d.reset();
+        play(clash, 86640, 110400); // one more kick
+        const int deg = d.phase().takeSuggestion();
+        CHECK_MSG((deg >= 0) == (what == None), "case %d: suggestion %d", what, deg);
+        CHECK(d.phase().listening() == (what != None && what != Loaded));
+    }
+}
+
 TEST(scope_shows_the_clash_and_what_turning_would_do) {
     const auto kick = kickTrain((size_t) kFs, 0.5);
     DuckerParams p;

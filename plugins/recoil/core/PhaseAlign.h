@@ -52,8 +52,8 @@ public:
     void analyse(const float* kick, const float* in, const float* ducked, int n);
 
     // A session was loaded with Auto on: hold the angle it was saved with instead of listening again.
-    // With false, forget that: Auto went off before it was heard.
-    void holdAuto(bool on) { hold_.store(on); suggestion_.store(-1); }
+    // With false, forget that: Auto went off, maybe with no audio running to notice it.
+    void holdAuto(bool on) { hold_.store(on); suggestion_.store(-1); if (!on) autoOff_.store(true); }
     // Message thread: the angle Auto wants (0..359), or -1 for nothing new.
     int takeSuggestion() { return suggestion_.exchange(-1); }
 
@@ -75,6 +75,7 @@ private:
     struct Low { double s1 = 0, s2 = 0; };
     double low(Low&, double x) const;
     void clearMeasurement();
+    void clearSignal();
     void measure(double k, double in, double ducked);
     void onKick();
     double matchAt(double deg) const;
@@ -105,8 +106,10 @@ private:
     int ringPos_ = 0;
 
     bool measuring_ = false, auto_ = false, settled_ = false;
+    bool carried_ = false;               // some of the measurement is from before a reset
+    int cut_ = 0;                        // a reset cut a kick short: opening again before this runs out is still that kick
     int kicks_ = 0, worse_ = 0, best_ = 0; // best_: the angle that adds up best, 0..359
-    std::atomic<bool> watched_ { false }, hold_ { false }, kickOn_ { false }, listening_ { false };
+    std::atomic<bool> watched_ { false }, hold_ { false }, autoOff_ { false }, kickOn_ { false }, listening_ { false };
     std::atomic<int> suggestion_ { -1 };
     std::atomic<float> pre_ { 0.0f };
     std::array<std::atomic<float>, kAngles> post_ {};
